@@ -1,0 +1,47 @@
+<!--
+  Control scene: two copies of ur10_cb3.xml
+    real_*   : mirrors the real robot (/joint_states)
+    target_* : the commanded pose (sliders or IK drag), drawn translucent green
+  plus a mocap marker "ik_target" you can drag (double-click to select, then Ctrl + mouse drag).
+  The "actuators" have zero gain: they exist only to get sliders in the Control panel.
+-->
+<mujoco model="ur10_control_scene">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002"/>
+
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+    <headlight ambient="0.35 0.35 0.35" diffuse="0.6 0.6 0.6"/>
+  </visual>
+
+  <asset>
+    <model name="ur" file="ur10_cb3.xml"/>
+    <texture name="grid" type="2d" builtin="checker" rgb1=".2 .3 .4" rgb2=".1 .15 .2" width="512" height="512"/>
+    <material name="grid" texture="grid" texrepeat="8 8" reflectance=".1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="1 -1 3" dir="-0.3 0.3 -1" diffuse="0.7 0.7 0.7" castshadow="true"/>
+    <geom name="floor" type="plane" size="3 3 0.1" material="grid" contype="0" conaffinity="0"/>
+
+    <attach model="ur" body="base_link_inertia" prefix="real_"/>
+    <attach model="ur" body="base_link_inertia" prefix="target_"/>
+
+    <!-- IK goal: double-click to select, Ctrl+right-drag = move (+Shift: horizontal), Ctrl+left-drag = rotate -->
+    <body name="ik_target" mocap="true" pos="0 -0.256 1.427">
+      <geom type="sphere" size="0.045" rgba="1 0.6 0 0.9" contype="0" conaffinity="0"/>
+      <geom type="cylinder" fromto="0 0 0 0.12 0 0" size="0.005" rgba="1 0 0 1" contype="0" conaffinity="0"/>
+      <geom type="cylinder" fromto="0 0 0 0 0.12 0" size="0.005" rgba="0 1 0 1" contype="0" conaffinity="0"/>
+      <geom type="cylinder" fromto="0 0 0 0 0 0.12" size="0.005" rgba="0 0 1 1" contype="0" conaffinity="0"/>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <general name="pan"    joint="target_shoulder_pan_joint"  ctrlrange="-6.2832 6.2832" gainprm="0" biasprm="0 0 0"/>
+    <general name="lift"   joint="target_shoulder_lift_joint" ctrlrange="-6.2832 6.2832" gainprm="0" biasprm="0 0 0"/>
+    <general name="elbow"  joint="target_elbow_joint"         ctrlrange="-3.1416 3.1416" gainprm="0" biasprm="0 0 0"/>
+    <general name="wrist1" joint="target_wrist_1_joint"       ctrlrange="-6.2832 6.2832" gainprm="0" biasprm="0 0 0"/>
+    <general name="wrist2" joint="target_wrist_2_joint"       ctrlrange="-6.2832 6.2832" gainprm="0" biasprm="0 0 0"/>
+    <general name="wrist3" joint="target_wrist_3_joint"       ctrlrange="-6.2832 6.2832" gainprm="0" biasprm="0 0 0"/>
+  </actuator>
+</mujoco>
