@@ -1,0 +1,27 @@
+<!--
+  Obstacles around the robot, used for collision checking before any motion is sent.
+  Coordinates: robot base frame (same as the pendant's "Base" feature), meters.
+    x/y = horizontal, z = up, origin = center of the robot base mounting face.
+  Box: pos = center, size = HALF lengths (x y z).
+
+  Add one <geom class="obstacle" .../> per object. Example (uncomment and edit):
+
+    table the robot stands on, top surface at z = 0, 1.2 x 0.8 m, 0.75 m tall:
+    <geom class="obstacle" name="table" type="box" pos="0 0 -0.375" size="0.6 0.4 0.375"/>
+
+    wall 0.6 m behind the robot (-y side):
+    <geom class="obstacle" name="wall" type="box" pos="0 -0.65 0.8" size="1.5 0.05 1.0"/>
+
+  Changes take effect the next time mujoco_control.py starts.
+-->
+<mujoco>
+  <default>
+    <default class="obstacle">
+      <!-- margin = safety clearance: anything closer than 3 cm counts as a collision -->
+      <geom type="box" rgba="0.85 0.55 0.2 0.35" contype="2" conaffinity="2" margin="0.03" group="1"/>
+    </default>
+  </default>
+
+  <worldbody>
+  </worldbody>
+</mujoco>

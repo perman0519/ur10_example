@@ -37,6 +37,8 @@ Z_CHECK = ["forearm_link", "wrist_1_link", "wrist_2_link", "wrist_3_link"]
 
 KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_GRAVE = 257, 335, 32, 96
 GHOST_RGBA = np.array([0.2, 0.9, 0.35, 0.35])
+GHOST_BAD_RGBA = np.array([1.0, 0.15, 0.1, 0.45])  # target in collision / too low
+PATH_SAMPLES = 40  # points checked along a joint-space move
 STALE_S = 0.5
 
 # demo motion: same per-joint frequencies as mujoco_mirror.py --demo
@@ -85,10 +87,33 @@ class Controller:
         self.z_bodies = [m.body("target_" + b).id for b in Z_CHECK]
 
         # translucent green target robot
+        self.ghost_geoms = []
         for g in range(m.ngeom):
             if m.body(m.geom_bodyid[g]).name.startswith("target_") and m.geom_group[g] == 2:
                 m.geom_matid[g] = -1
                 m.geom_rgba[g] = GHOST_RGBA
+                self.ghost_geoms.append(g)
+
+        # collision filtering: only the TARGET robot's collision meshes (group 3) collide,
+        # with each other (bit 1) and with workspace obstacles (bit 2, contype=2 in workspace.xml).
+        # Adjacent links are excluded automatically (parent/child filter).
+        self.n_obstacles = 0
+        for g in range(m.ngeom):
+            body = m.body(m.geom_bodyid[g]).name
+            if m.geom_contype[g] == 2:  # workspace obstacle
+                self.n_obstacles += 1
+            elif m.geom_group[g] == 3 and body.startswith("target_"):
+                m.geom_contype[g], m.geom_conaffinity[g] = 1, 3
+            else:
+                m.geom_contype[g], m.geom_conaffinity[g] = 0, 0
+        # the broad phase filters with per-body bits compiled from the XML: recompute them
+        m.body_contype[:] = 0
+        m.body_conaffinity[:] = 0
+        for g in range(m.ngeom):
+            b = m.geom_bodyid[g]
+            m.body_contype[b] |= m.geom_contype[g]
+            m.body_conaffinity[b] |= m.geom_conaffinity[g]
+        self.bad = None
 
         self.real_q = None
         self.target_q = np.array([0.0, -np.pi / 2, 0.0, -np.pi / 2, 0.0, 0.0])
@@ -105,6 +130,25 @@ class Controller:
         d.ctrl[:] = self.target_q
         self.last_ctrl = d.ctrl.copy()
         mujoco.mj_forward(self.m, d)
+        self.color_ghost()
+
+    def color_ghost(self):
+        """Ghost turns red when the current target is not allowed."""
+        bad = self.check_target()
+        if (bad is None) != (self.bad is None):
+            self.m.geom_rgba[self.ghost_geoms] = GHOST_RGBA if bad is None else GHOST_BAD_RGBA
+        self.bad = bad
+
+    def collisions(self):
+        """Colliding (or closer than the obstacle margin) pairs for the current d (after mj_forward)."""
+        m, d = self.m, self.d
+        out = set()
+        for c in d.contact[:d.ncon]:
+            if c.dist < c.includemargin:
+                a, b = (m.body(m.geom_bodyid[c.geom1]).name, m.body(m.geom_bodyid[c.geom2]).name)
+                name = lambda body, g: m.geom(g).name or body if not body.startswith("target_") else body[7:]
+                out.add(" / ".join(sorted((name(a, c.geom1), name(b, c.geom2)))))
+        return sorted(out)
 
     def snap_marker(self):
         """Put the IK marker on the target tool flange."""
@@ -161,10 +205,17 @@ class Controller:
         d.ctrl[:] = q
         self.last_ctrl = d.ctrl.copy()
         mujoco.mj_forward(m, d)
+        self.color_ghost()
         return float(np.linalg.norm(err_p))
 
     # -------- safety check before sending --------
-    def check_trajectory(self, qs):
+    def check_path(self, q_from, q_to, n=PATH_SAMPLES):
+        """A single-point trajectory moves on a straight line in joint space: check samples along it."""
+        qs = [q_from + (q_to - q_from) * s for s in np.linspace(0, 1, n + 1)[1:]]
+        why = self.check_trajectory(qs, label=lambda i: f"{100 * (i + 1) / n:.0f}% of the way")
+        return why
+
+    def check_trajectory(self, qs, label=None):
         """Run check_target on every point (restores the target afterwards)."""
         keep = self.target_q.copy()
         try:
@@ -173,7 +224,8 @@ class Controller:
                 self.apply()
                 why = self.check_target()
                 if why:
-                    return f"point {i} ({i * DEMO_DT:.1f} s): {why}"
+                    where = label(i) if label else f"point {i} ({i * DEMO_DT:.1f} s)"
+                    return f"{where}: {why}"
             return None
         finally:
             self.target_q = keep
@@ -187,6 +239,9 @@ class Controller:
             return f"target too low: {low * 1000:.0f} mm < zmin {self.zmin * 1000:.0f} mm"
         if np.any(self.target_q < self.lo) or np.any(self.target_q > self.hi):
             return "target outside joint limits"
+        hits = self.collisions()
+        if hits:
+            return "collision: " + ", ".join(hits[:3])
         return None
 
 
@@ -326,7 +381,7 @@ def main():
                         elif status.get("require_program", True) and status.get("program_running") is not True:
                             problem = "External Control program is not running (pendant: Play)"
                         else:
-                            problem = c.check_target()
+                            problem = c.check_path(c.real_q, c.target_q)
                         if problem is None and np.max(np.abs(c.target_q - c.real_q)) < np.radians(0.2):
                             problem = "target equals current pose"
                         if problem:
