@@ -14,6 +14,8 @@ Keys
 
 Demo mode (sine-wave motion around the CURRENT pose, previewed by the green robot):
     mjpython mac/mujoco_control.py --demo [--amp 15] [--duration 30]
+Pick-and-place demo (no gripper: pause + virtual blue box), 3-5 min, see mac/pick_demo.py:
+    mjpython mac/mujoco_control.py --pick [--at -0.70,-0.16,0.30] [--turn 90] [--lift 0.15] [--zspeed 0.03] [--cycles 2]
   Enter sends the whole demo trajectory, Space stops it.
 
 Nothing moves unless you press Enter. Keep the pendant speed slider low and the e-stop at hand.
@@ -22,6 +24,7 @@ import argparse
 import json
 import queue
 import socket
+import sys
 import time
 from pathlib import Path
 
@@ -58,14 +61,6 @@ def demo_trajectory(q0, amp_deg, duration, dt=DEMO_DT):
     q = q0[None, :] + amp * w[:, None] * np.sin(t[:, None] * DEMO_OMEGA[None, :])
     q[-1] = q0  # w(T) = 0 -> back at the start pose
     return t, q
-
-
-def demo_pose(q0, amp_deg, duration, t):
-    t = t % duration
-    ramp = min(DEMO_RAMP, duration / 2)
-    x = np.clip(min(t, duration - t) / ramp, 0, 1)
-    w = x * x * (3 - 2 * x)
-    return q0 + np.radians(amp_deg) * w * np.sin(t * DEMO_OMEGA)
 
 
 class Controller:
@@ -215,7 +210,7 @@ class Controller:
         why = self.check_trajectory(qs, label=lambda i: f"{100 * (i + 1) / n:.0f}% of the way")
         return why
 
-    def check_trajectory(self, qs, label=None):
+    def check_trajectory(self, qs, label=None, dt=DEMO_DT):
         """Run check_target on every point (restores the target afterwards)."""
         keep = self.target_q.copy()
         try:
@@ -224,7 +219,7 @@ class Controller:
                 self.apply()
                 why = self.check_target()
                 if why:
-                    where = label(i) if label else f"point {i} ({i * DEMO_DT:.1f} s)"
+                    where = label(i) if label else f"point {i} ({i * dt:.1f} s)"
                     return f"{where}: {why}"
             return None
         finally:
@@ -255,13 +250,59 @@ def main():
                     help="preview the sine-wave demo around the current pose; Enter sends it to the robot")
     ap.add_argument("--amp", type=float, default=15.0, help="demo amplitude per joint (deg, max 25)")
     ap.add_argument("--duration", type=float, default=30.0, help="demo length (s, 8..120)")
-    args = ap.parse_args()
+    ap.add_argument("--pick", action="store_true",
+                    help="pick-and-place demo (tool straight down, grip = pause); Enter sends it")
+    ap.add_argument("--at", default="-0.70,-0.16,0.30",
+                    help="pick point A: flange (tool0) position x,y,z in m, robot base frame")
+    ap.add_argument("--turn", type=float, default=90.0, help="base rotation from A to B (deg, max 120)")
+    ap.add_argument("--lift", type=float, default=0.15, help="vertical approach / lift height (m, 0.05..0.6)")
+    ap.add_argument("--zspeed", type=float, default=0.03, help="peak speed of the vertical moves (m/s, 0.01..0.1)")
+    ap.add_argument("--cycles", type=int, default=2, help="A->B->A cycles (1..3, about 95 s each)")
+    ap.add_argument("--speed", type=float, default=0.7, help="fraction of the bridge joint-speed limit (0.2..0.9)")
+    # "--at -0.70,..." : argparse would take the leading "-" for an option -> glue it to --at
+    argv = sys.argv[1:]
+    for i in range(len(argv) - 1):
+        if argv[i] == "--at":
+            argv[i:i + 2] = [f"--at={argv[i + 1]}"]
+            break
+    args = ap.parse_args(argv)
+    if args.demo and args.pick:
+        ap.error("use either --demo or --pick")
     if args.demo and not (0 < args.amp <= 25 and 8 <= args.duration <= 120):
         ap.error("--amp must be in (0, 25] deg and --duration in [8, 120] s")
+    if args.pick:
+        try:
+            pick_at = [float(v) for v in args.at.split(",")]
+            assert len(pick_at) == 3
+        except (ValueError, AssertionError):
+            ap.error("--at must be x,y,z in metres, e.g. -0.70,-0.16,0.30")
+        if not (0 < abs(args.turn) <= 120 and 0.05 <= args.lift <= 0.6 and 0.01 <= args.zspeed <= 0.1 and 1 <= args.cycles <= 3
+                and 0.2 <= args.speed <= 0.9):
+            ap.error("--turn (0,120] deg, --lift [0.05,0.6] m, --zspeed [0.01,0.1] m/s, --cycles 1..3, --speed [0.2,0.9]")
+    plan_mode = args.demo or args.pick
     cmd_host, cmd_port = args.cmd.split(":")
     cmd_addr = (cmd_host, int(cmd_port))
 
     c = Controller(zmin=args.zmin)
+    m = c.m
+    box_mocap = m.body_mocapid[m.body("demo_box").id]
+    pad_mocap = [m.body_mocapid[m.body(n).id] for n in ("demo_pad_a", "demo_pad_b")]
+    planner = None
+    if args.pick:
+        from pick_demo import DT as PICK_DT, PickPlan
+        planner = PickPlan(c, pick_at, turn_deg=args.turn, lift=args.lift, cycles=args.cycles,
+                           speed=args.speed, cart_speed=args.zspeed)
+
+    def make_plan(q0, vlimit):
+        """Whole demo from q0: dict with dt, qs [N,6], phase names, box poses (pick only)."""
+        if not args.pick:
+            _, qs = demo_trajectory(q0, args.amp, args.duration)
+            return {"dt": DEMO_DT, "qs": qs, "phase": None, "problem": None}
+        planner.vmax = args.speed * vlimit
+        qs, grip, phase = planner.build(q0)
+        box_p, box_q, pad_a, pad_b = planner.box_poses(qs, grip)
+        return {"dt": PICK_DT, "qs": qs, "phase": phase, "box_p": box_p, "box_q": box_q,
+                "pads": (pad_a, pad_b), "problem": planner.problem}
     rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     rx.bind(("0.0.0.0", args.port))
     rx.setblocking(False)
@@ -276,8 +317,9 @@ def main():
     was_dragging = False
     initialized = False
     ik_err = 0.0
-    demo_center = None   # pose the demo oscillates around (snapshot of the real pose)
-    demo_t0 = time.time()
+    plan = None          # demo trajectory starting at the real pose (rebuilt while idle)
+    plan_t0 = time.time()
+    phase_now = "-"
     sent_at = 0.0        # bridge status arrives at 2 Hz; treat the robot as busy right after sending
 
     def on_key(k):
@@ -309,21 +351,30 @@ def main():
                 if fresh and not initialized:
                     c.reset_target_to_real()
                     initialized = True
-                    note = ("DEMO preview around current pose: Enter = play on robot" if args.demo else
+                    note = ("DEMO preview from current pose: Enter = play on robot" if plan_mode else
                             "ready: move sliders or drag the orange ball, Enter = send")
 
                 pert = viewer.perturb
                 dragging = bool(pert.active) and pert.select == c.mocap_body
                 busy = status.get("goal") in ("accepted", "executing") or now - sent_at < 1.5
-                if args.demo:
-                    if c.real_q is not None and (demo_center is None or not busy):
-                        # follow the real robot while idle; freeze the center while it plays
-                        if demo_center is None or np.max(np.abs(c.real_q - demo_center)) > np.radians(0.5):
-                            demo_center = c.real_q.copy()
-                            demo_t0 = now
-                    if demo_center is not None:
-                        c.target_q = np.clip(demo_pose(demo_center, args.amp, args.duration, now - demo_t0),
-                                             c.lo, c.hi)
+                if plan_mode:
+                    if c.real_q is not None and (plan is None or not busy):
+                        # follow the real robot while idle; freeze the plan while it plays
+                        if plan is None or np.max(np.abs(c.real_q - plan["qs"][0])) > np.radians(0.5):
+                            plan = make_plan(c.real_q.copy(), status.get("max_joint_vel", 0.26))
+                            plan_t0 = now
+                    if plan is not None:
+                        # preview: play the plan in a loop (in sync with the robot after Enter)
+                        qs, dt = plan["qs"], plan["dt"]
+                        x = ((now - plan_t0) % ((len(qs) - 1) * dt)) / dt
+                        i = min(int(x), len(qs) - 2)
+                        c.target_q = qs[i] + (qs[i + 1] - qs[i]) * (x - i)
+                        if args.pick:
+                            c.d.mocap_pos[box_mocap] = plan["box_p"][i]
+                            c.d.mocap_quat[box_mocap] = plan["box_q"][i]
+                            for k in range(2):
+                                c.d.mocap_pos[pad_mocap[k]] = plan["pads"][k]
+                            phase_now = plan["phase"][i]
                     c.apply()
                 elif c.sliders_changed():
                     c.from_sliders()
@@ -341,10 +392,10 @@ def main():
                     if k == KEY_SPACE:
                         tx.sendto(json.dumps({"cmd": "stop"}).encode(), cmd_addr)
                         note = "STOP sent"
-                    elif k == KEY_GRAVE and not args.demo:
+                    elif k == KEY_GRAVE and not plan_mode:
                         c.reset_target_to_real()
                         note = "target reset to real pose"
-                    elif k in (KEY_ENTER, KEY_KP_ENTER) and args.demo:
+                    elif k in (KEY_ENTER, KEY_KP_ENTER) and plan_mode:
                         problem = None
                         if not fresh:
                             problem = "no live robot data"
@@ -355,23 +406,27 @@ def main():
                         elif busy:
                             problem = "robot is still moving (Space = stop)"
                         if problem is None:
-                            _, qs = demo_trajectory(c.real_q, args.amp, args.duration)
-                            vmax = np.max(np.abs(np.diff(qs, axis=0))) / DEMO_DT
                             limit = status.get("max_joint_vel", 0.26)
-                            if vmax > 0.95 * limit:
+                            new = make_plan(c.real_q.copy(), limit)  # must start exactly at the real pose
+                            qs, dt = new["qs"], new["dt"]
+                            vmax = np.max(np.abs(np.diff(qs, axis=0))) / dt
+                            if new["problem"]:
+                                problem = new["problem"]
+                            elif vmax > 0.95 * limit:
                                 problem = (f"demo peak {np.degrees(vmax):.1f} deg/s > limit "
-                                           f"{np.degrees(limit):.1f} deg/s: use a smaller --amp")
+                                           f"{np.degrees(limit):.1f} deg/s: use a smaller --amp / --speed")
                             else:
-                                problem = c.check_trajectory(qs)
+                                problem = c.check_trajectory(qs, dt=dt)
                         if problem:
                             note = "NOT sent: " + problem
                         else:
-                            demo_center, demo_t0 = c.real_q.copy(), now  # preview in sync with the robot
-                            pkt = json.dumps({"cmd": "traj", "dt": DEMO_DT,
+                            plan, plan_t0 = new, now  # preview in sync with the robot
+                            pkt = json.dumps({"cmd": "traj", "dt": dt,
                                               "points": np.round(qs, 5).tolist()}).encode()
                             tx.sendto(pkt, cmd_addr)
                             sent_at = now
-                            note = f"demo sent ({len(pkt) / 1000:.0f} kB): {args.duration:.0f} s, peak {np.degrees(vmax):.1f} deg/s"
+                            note = (f"demo sent ({len(pkt) / 1000:.0f} kB): {(len(qs) - 1) * dt:.0f} s, "
+                                    f"peak {np.degrees(vmax):.1f} deg/s")
                     elif k in (KEY_ENTER, KEY_KP_ENTER):
                         problem = None
                         if not fresh:
@@ -407,6 +462,11 @@ def main():
                 (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
                  "DEMO\nEnter\nSpace", f"+/-{args.amp:.0f} deg, {args.duration:.0f} s around current pose\n"
                  "play demo on robot\nSTOP") if args.demo else
+                (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
+                 "PICK DEMO\nlength\nnow\nEnter\nSpace",
+                 f"A {args.at}  turn {args.turn:.0f} deg  x{args.cycles}\n"
+                 f"{(len(plan['qs']) - 1) * plan['dt'] / 60:.1f} min\n{phase_now}\n"
+                 "play demo on robot\nSTOP") if args.pick and plan is not None else
                 (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
                  "Enter\nSpace\n`\ndouble-click ball\nCtrl + right-drag\nCtrl + left-drag", "send target\nSTOP\ntarget = real\nselect IK target\nmove (+Shift: horizontal)\nrotate"),
             ])

@@ -52,7 +52,7 @@ USE_MOCK = os.environ.get("USE_MOCK", "false").lower() == "true"  # mock hardwar
 ACTION = "/scaled_joint_trajectory_controller/follow_joint_trajectory"
 FROZEN_S = 2.0
 TRAJ_MAX_POINTS = 1500
-TRAJ_MAX_SECONDS = 180.0
+TRAJ_MAX_SECONDS = 360.0  # pick demo runs 3-5 min
 
 STATUS_NAMES = {
     GoalStatus.STATUS_UNKNOWN: "unknown",
