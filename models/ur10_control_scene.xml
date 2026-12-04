@@ -47,6 +47,10 @@
     <body name="demo_pad_a" mocap="true" pos="0 0 -5">
       <geom type="cylinder" size="0.07 0.004" rgba="1 0.85 0.2 0.8" contype="0" conaffinity="0"/>
     </body>
+    <!-- vision (--vision): object found by the camera; box size is set at runtime -->
+    <body name="vision_obj" mocap="true" pos="0 0 -5">
+      <geom name="vision_obj" type="box" size="0.07 0.035 0.005" rgba="1 0.2 0.8 0.85" contype="0" conaffinity="0"/>
+    </body>
     <body name="demo_pad_b" mocap="true" pos="0 0 -5">
       <geom type="cylinder" size="0.07 0.004" rgba="0.3 1 0.5 0.8" contype="0" conaffinity="0"/>
     </body>

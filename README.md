@@ -106,7 +106,7 @@ mjpython mac/mujoco_control.py --demo --amp 10 --duration 20
 - 진폭은 최대 25°, 길이는 8~120초까지 설정할 수 있습니다. 최고 속도는 ±15°일 때 약 7°/s이고, 여기에 펜던트 속도 슬라이더 비율이 곱해집니다.
 - 브리지는 궤적의 모든 점을 다시 검사합니다. 관절 범위와 구간별 속도(`MAX_JOINT_VEL`)를 확인하고, 시작점이 현재 자세에서 1° 넘게 떨어져 있거나 끝이 정지 상태가 아니면 거부합니다. 맥에서는 모든 점에 대해 높이(`--zmin`)를 검사합니다.
 
-### 픽앤플레이스 데모 (`--pick`, 3~5분)
+### 픽앤플레이스 데모 (`--pick`)
 ```bash
 mjpython mac/mujoco_control.py --pick                          # 기본: 2사이클, 약 3.7분
 mjpython mac/mujoco_control.py --pick --cycles 3               # 약 5.3분
@@ -123,14 +123,14 @@ mjpython mac/mujoco_control.py --pick --at -0.70,-0.16,0.30 --turn 90 --lift 0.1
   - 가상 상자는 한 변이 8 cm이고 플랜지 바로 아래에 붙습니다. 그래서 z = 0.08이면 상자가 바닥(z = 0, 로봇 설치면)에 놓입니다.
   - 기본값 `-0.70,-0.16,0.30`은 베이스 면에서 30 cm **위 허공**입니다. 실제로 물건을 놓을 위치를 쓰려면 펜던트에서 도구를 아래로 향하게 하고 플랜지를 그 위치로 옮깁니다. 이동 탭의 TCP X/Y/Z(베이스 기준, mm)를 읽어 m로 바꿔 넣으면 됩니다.
   - 테이블이나 물체는 `workspace.xml`에도 넣어야 충돌 검사가 됩니다. 하강 지점이 물체에 3 cm보다 가까우면 충돌로 판정됩니다.
-- 수직 이동 최고 속도는 `--zspeed`(기본 0.03 m/s, 최대 0.1)입니다. `--lift`를 크게(최대 0.6 m) 잡으면 시간이 길어지니 같이 올리세요. 예: `--lift 0.55 --zspeed 0.06`은 2사이클에 약 5.3분입니다.
-- 관절 속도는 브리지 제한(15°/s)의 `--speed`(기본 0.7)배로 계획합니다. 여기에 펜던트 속도 슬라이더 비율이 다시 곱해집니다. 슬라이더를 낮추면 데모가 그만큼 느려지고 길어집니다.
+- 수직 이동 최고 속도는 `--zspeed`(기본 0.1 m/s, 최대 0.5)입니다. 기본값으로 3사이클에 약 1분 걸립니다. 길게 보여 주려면 `--zspeed 0.03 --speed 0.3`처럼 낮추세요.
+- 관절 속도는 브리지 제한(`MAX_JOINT_VEL`, 115°/s)의 `--speed`(기본 0.7)배로 계획합니다. 여기에 펜던트 속도 슬라이더 비율이 다시 곱해집니다. 슬라이더를 낮추면 데모가 그만큼 느려지고 길어집니다.
 - 전체 길이는 350초 이하여야 합니다(브리지 제한 360초). 길면 `--cycles`를 줄이세요.
 - 미리보기, Enter 재생, Space 정지는 `--demo`와 같습니다. 왼쪽 아래에 현재 단계(예: `cycle 1/2: lift`)가 표시됩니다.
 
 ### 안전장치
 - 전송 전에 맥에서 검사합니다. 로봇 데이터가 들어오고 있는지, 펜던트 프로그램이 실행 중인지, 손목과 플랜지가 베이스 기준 높이 `--zmin`(기본 50 mm)보다 위에 있는지 확인합니다.
-- 브리지에서도 독립적으로 검사합니다. 관절 범위를 확인하고, **최대 15°/s, 최소 2초**로 시간을 늘려서 보냅니다. 펜던트 프로그램이 실행 중이 아니면 거부하고, 이동 중에 오는 새 명령도 거부합니다.
+- 브리지에서도 독립적으로 검사합니다. 관절 범위를 확인하고, **최대 115°/s(`MAX_JOINT_VEL=2.0`, UR10 하드웨어 최대는 베이스·어깨 120°/s), 최소 1초**로 시간을 늘려서 보냅니다. 계획보다 0.5 rad 넘게 뒤처지면 동작을 중단합니다(`PATH_TOLERANCE`). 펜던트 프로그램이 실행 중이 아니면 거부하고, 이동 중에 오는 새 명령도 거부합니다.
 - 실제 속도는 위 속도에 **펜던트 속도 슬라이더 비율**을 곱한 값입니다. 처음에는 10~20%로 시작하세요.
 - 제한값은 `.env`의 `MAX_JOINT_VEL`, `MIN_DURATION`에서 바꿀 수 있습니다. 바꾼 뒤에는 `docker compose up -d`로 다시 시작하세요.
 - **충돌 검사:** 공식 충돌 메시로 **자기 충돌**과 `models/workspace.xml`에 적은 **주변 물체**와의 충돌을 검사합니다. 주변 물체와는 3 cm 여유를 둡니다.
@@ -148,18 +148,64 @@ mjpython mac/mujoco_control.py --pick --at -0.70,-0.16,0.30 --turn 90 --lift 0.1
 - 파일을 저장하고 `mujoco_control.py`를 다시 실행하면 반영됩니다. 주황색 반투명 상자로 표시됩니다.
 - 위치를 잴 때 펜던트의 이동 탭이 편합니다. 플랜지를 물체 모서리에 대고 TCP 좌표(베이스 기준)를 읽으면 됩니다.
 
+## 5단계: 비전 (웹캠 C920)
+맥에서 직접 실행합니다. Docker는 USB 카메라를 쓸 수 없습니다. 터미널 앱에 카메라 권한이 필요합니다(시스템 설정 → 개인정보 보호 및 보안 → 카메라).
+설치: `pip install opencv-contrib-python ultralytics`. YOLO 모델(`models/yolo/yolo11s-seg.pt`)은 처음 실행할 때 자동으로 받습니다.
+
+### 1) 렌즈 보정 (처음 한 번)
+1. `python tools/make_charuco_sheet.py`로 만든 `docs/charuco_A4.pdf`를 **100% 크기로 인쇄**하고, 평평한 판에 붙입니다.
+2. `python mac/calibrate_camera.py`를 실행합니다.
+   - 카메라나 보드를 움직이며 멈춘 상태에서 **Space**로 25~30장 찍습니다. 파란 점이 화면 전체에 퍼지게 찍으세요.
+   - **c**를 누르면 `models/camera_c920.json`에 저장됩니다.
+3. rms가 0.5 px 이하면 좋습니다. 해상도가 달라도 자동으로 맞춰 씁니다(720p는 1080p를 축소한 같은 화면).
+
+### 2) 카메라와 로봇 좌표 맞추기 (카메라를 옮길 때마다)
+1. `docs/aruco_markers_A4.pdf`의 80 mm 마커 id 0~3을 상판(로봇 설치면)에 사각형 모양으로 붙입니다. 카메라에 가리지 않게 붙이세요.
+2. 카메라를 고정한 뒤 `python mac/calibrate_extrinsic.py`를 실행합니다. `mujoco_control.py`는 꺼 두세요(같은 UDP 포트).
+3. 마커마다 플랜지 중심을 마커 중심 바로 위 5~10 mm에 맞추고, 그 마커 번호 키(0~3)를 누릅니다. 펜던트 조그나 프리드라이브로 옮기면 됩니다.
+4. 팔을 빼고 **c**를 누르면 `models/camera_extrinsic.json`에 저장됩니다. 오차는 5 mm 안팎이면 정상입니다.
+
+### 3) 물체 인식 → 로봇이 물체 위로 가서 가리키기
+```bash
+python tools/fetch_object_assets.py              # 처음 한 번: 물체 3D 모델 다운로드 (약 80 MB)
+python mac/vision_yolo.py                        # 터미널 1: 아래 27종 인식 (--classes "cup,bottle"로 좁히기, all = COCO 80종)
+mjpython mac/mujoco_control.py --vision          # 터미널 2: 인식된 물체가 3D 모델로 상판 위에 보임
+```
+- **인식 대상 (기본 27종, `--classes`에 이 이름 그대로):**
+  - 사무용품: `cell phone`, `mouse`, `remote`, `keyboard`, `book`, `scissors`, `clock`, `laptop`
+  - 컵·식기: `cup`, `bottle`, `wine glass`, `bowl`, `fork`, `knife`, `spoon`, `vase`
+  - 과일·음식: `apple`, `orange`, `banana`, `carrot`, `broccoli`, `donut`, `sandwich`, `cake`
+  - 기타: `sports ball`, `teddy bear`, `toothbrush`
+- **MuJoCo 표시:** 1초 안에 본 물체는 종류별로 3D 모델이 인식된 위치와 방향에 놓입니다 (종류마다 신뢰도가 가장 높은 하나). 로봇이 갈 물체 아래에는 분홍 판이 깔립니다.
+- **3D 모델 출처 (`models/assets/objects/<종류>/SOURCE.txt`, git에는 안 올라감):**
+  - [YCB object set](https://www.ycbbenchmarks.com) 스캔, CC BY 4.0: cup, bowl, bottle, scissors, fork, spoon, knife, apple, orange, banana, sports ball
+  - [Google Scanned Objects](https://github.com/kevinzakka/mujoco_scanned_objects) 스캔, CC BY 4.0: mouse, keyboard, book, clock, laptop, teddy bear, sandwich, vase
+  - 맞는 스캔이 없어 MuJoCo 기본 도형으로 만든 것: cell phone, remote, wine glass, carrot, broccoli, donut, cake, toothbrush
+  - 모델 크기는 실제 물체와 다를 수 있습니다. 표시용일 뿐 충돌 검사에는 쓰지 않습니다.
+- **위치 계산:** YOLO 분할 마스크의 윤곽을 물체 윗면 높이의 평면(z = 종류별 기본 높이, 예: 폰 10 mm, 컵 100 mm, 병 200 mm. `--height`로 모두 덮어쓰기)으로 옮긴 뒤, 그 점들을 감싸는 가장 작은 사각형으로 중심 x, y와 방향을 구합니다.
+- **한계:** 웹캠은 깊이를 모릅니다. 그래서 물체가 상판 위에 놓여 있고 높이를 안다고 가정합니다. 비스듬히 보면 옆면까지 같이 잡혀서 크기는 실제보다 크게 나옵니다.
+- **동작:** Enter를 누르면 로봇이 손목을 물체 긴 변 방향에 맞춰 돌리면서 물체 윗면 위 `--approach`(15 cm)로 갑니다. 그다음 물체 위 `--hover`(5 cm)까지 수직으로 내려가 그 자리(물체 위 `--hover`)에서 멈춥니다 (`--go-back`이면 0.8초 뒤 다시 올라와 처음 자세로 돌아감). 4초 안팎 걸립니다. 아래에 멈춘 상태에서 다음 물체로 갈 때는 먼저 수직으로 올라간 뒤 이동합니다 (상판 위 다른 물체를 쓸고 지나가지 않게). 수직 속도는 `--zspeed`(기본 0.3 m/s)입니다.
+- **갈 물체 고르기:** `mujoco_control.py`를 띄운 **터미널**에 입력하고 Return을 누릅니다. MuJoCo 창 오른쪽 위에 지금 보이는 물체 목록이 번호와 함께 나오고, 지금 목표에는 `>`가 붙습니다.
+  - `2` → 목록의 2번 물체 (같은 종류가 여러 개일 때 특정 하나 고르기)
+  - `cup` → 컵 중 신뢰도가 가장 높은 것 (처음부터 정하려면 `--vision --target cup`)
+  - `any` 또는 그냥 Return → 종류 상관없이 신뢰도가 가장 높은 것 (기본값)
+- 물체가 1초 넘게 안 보이면 Enter를 거부합니다. 실행 중에는 그 순간의 물체 위치로 고정됩니다.
+
 ## 안전 주의
 - 지금 구성은 읽기 전용이지만, 드라이버가 연결된 상태에서는 ROS에서 로봇을 움직일 수 있습니다. 확인되지 않은 명령은 보내지 마세요.
 - 나중에 명령을 보낼 때는 펜던트의 속도 슬라이더를 10~20%로 낮추고, 비상정지 버튼에 손이 닿는 곳에서 시작하세요.
 
 ## 문제 해결
+`NO DATA`나 `FROZEN`이 뜨면 먼저 `./restart_robot.sh`를 실행하세요. 로봇 연결과 전원 상태를 확인하고, 드라이버와 브리지 컨테이너를 새로 띄운 뒤 관절 데이터가 들어올 때까지 기다립니다. 그다음 펜던트에서 Play를 누르세요 (`./restart_robot.sh --play`로 실행하면 대신 눌러 줍니다). 이 스크립트는 한 번에 하나만 실행하세요.
+
 | 증상 | 확인할 것 |
 |---|---|
+| 동작 중에 펜던트 프로그램이 멈춤 (`path tolerance violation` 뒤 `Connection to reverse interface dropped`) | 맥이나 Docker가 잠깐 멈춰 드라이버가 로봇 데이터를 제때 못 받은 것. 펜던트 Loop로는 해결되지 않음. `mujoco_control.py`에서 Enter를 누르면 프로그램을 원격으로 다시 Play하고, 한 번 더 Enter를 누르면 동작을 보냄. 자주 생기면 YOLO를 `--imgsz 960`으로 돌려 맥 부하를 줄이기 |
 | ping 실패 | 맥 이더넷 IP와 서브넷, 펜던트가 고정 주소인지, 랜선 |
 | 펜던트에서 External Control이 "Connection refused" | `docker compose up`이 먼저 실행됐는지, URCap Host IP가 192.168.0.20이고 Port가 32002인지, 맥 방화벽 |
 | MuJoCo에 `NO DATA` | `docker compose logs bridge`에서 joint_states Hz가 0이 아닌지, `.env`의 UDP_PORT |
 | 드라이버 로그에 `speed_slider_mask is currently controlled by another RTDE client` | 펜던트 설치 탭에서 EtherNet/IP·PROFINET 비활성화 후 설치 저장. 드라이버는 몇 번 재시도하다가 종료되므로 그다음 `docker compose down && docker compose up -d`로 다시 시작 |
-| 미러링이 멈춤, 화면에 `FROZEN` | 로봇이 재부팅되면(URCap 설치, 전원 재투입 등) 드라이버가 RTDE 재연결을 3번 시도하다 포기하고 마지막 값만 계속 보냄 → `docker compose restart driver bridge`. 브레이크가 잠긴 상태에서도 `FROZEN`으로 표시될 수 있음 |
+| 미러링이 멈춤, 화면에 `FROZEN` | 로봇이 재부팅되면(URCap 설치, 전원 재투입 등) 드라이버가 RTDE 재연결을 3번 시도하다 포기하고 마지막 값만 계속 보냄 → `docker compose up -d --force-recreate` (`restart`만 하면 브리지가 옛 네트워크에 붙어 꺼질 수 있음). 브레이크가 잠긴 상태에서도 `FROZEN`으로 표시될 수 있음 |
 | 펜던트 External Control 프로그램이 몇 초 만에 저절로 멈춤 (`Connection to reverse interface dropped`) | 로봇은 드라이버 명령을 `ROBOT_RECEIVE_TIMEOUT` 안에 못 받으면 프로그램을 끕니다. 드라이버 기본값 40 ms는 맥 Docker에는 짧아서 `.env`에서 0.2 s로 늘렸습니다(`ros/start_driver.sh`). 그래도 멈추면 0.3으로 올리고 `docker compose up -d` |
 | `calibration parameters ... don't match` 오류 로그 | 동작에는 지장 없는 경고. 정밀한 TCP가 필요하면 나중에 `ur_calibration`으로 로봇 고유 캘리브레이션 추출 |
 | 미러링 방향이 반대거나 어긋남 | `ur_type`이 `ur10`인지 (ur10e가 아님) |

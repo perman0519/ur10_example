@@ -14,9 +14,17 @@ Keys
 
 Demo mode (sine-wave motion around the CURRENT pose, previewed by the green robot):
     mjpython mac/mujoco_control.py --demo [--amp 15] [--duration 30]
+Vision (camera finds an object, robot goes above it and points at it; run mac/vision_yolo.py too):
+    mjpython mac/mujoco_control.py --vision [--target cup] [--hover 0.05] [--approach 0.15]
+  Choose the object while it runs: type in this terminal + Return
+    a number (list at the top right of the window) = that object, a class name (cup) = the most confident
+    one of that class, "any" or empty = the most confident object of any class.
 Pick-and-place demo (no gripper: pause + virtual blue box), 3-5 min, see mac/pick_demo.py:
     mjpython mac/mujoco_control.py --pick [--at -0.70,-0.16,0.30] [--turn 90] [--lift 0.15] [--zspeed 0.03] [--cycles 2]
   Enter sends the whole demo trajectory, Space stops it.
+
+If the pendant program (External Control) has stopped, the first Enter starts it over the robot's dashboard
+server (port 29999) and the second Enter sends the motion.
 
 Nothing moves unless you press Enter. Keep the pendant speed slider low and the e-stop at hand.
 """
@@ -25,6 +33,7 @@ import json
 import queue
 import socket
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -33,6 +42,70 @@ import mujoco.viewer
 import numpy as np
 
 SCENE = Path(__file__).resolve().parent.parent / "models" / "ur10_control_scene.xml"
+ENV = Path(__file__).resolve().parent.parent / ".env"
+
+
+def robot_ip():
+    for line in ENV.read_text().splitlines() if ENV.exists() else []:
+        if line.startswith("ROBOT_IP="):
+            return line.split("=", 1)[1].strip()
+    return "192.168.0.100"
+
+
+def start_pendant_program(ip):
+    """Play the program loaded on the pendant (External Control) over the dashboard server.
+    The program itself does not move the robot; it only lets the driver in. Returns a note."""
+    def ask(cmd):
+        with socket.create_connection((ip, 29999), timeout=2.0) as s:
+            s.recv(1024)  # welcome line
+            s.sendall((cmd + "\n").encode())
+            return s.recv(1024).decode().strip()
+    try:
+        mode, safety = ask("robotmode"), ask("safetymode")
+        if "RUNNING" not in mode:
+            return f"pendant program stopped and robot not ready ({mode}): power on + release brakes on the pendant"
+        if "NORMAL" not in safety:
+            return f"pendant program stopped, {safety}: clear the stop on the pendant"
+        ask("close popup")
+        reply = ask("play")
+    except OSError as e:
+        return f"pendant program stopped; dashboard server {ip}:29999 not reachable ({e})"
+    if reply.lower().startswith("starting"):
+        return "pendant program started -> press Enter again in a moment"
+    return f"pendant program stopped; play failed: {reply} (press Play on the pendant)"
+OBJECTS = Path(__file__).resolve().parent.parent / "models" / "assets" / "objects"  # tools/fetch_object_assets.py
+
+
+def add_object_models(spec):
+    """One hidden mocap body "obj_<class>" per detectable class, with its downloaded 3-D model
+    (or a primitive shape). Body frame = object bottom centre, long side along x. Visual only."""
+    manifest = OBJECTS / "manifest.json"
+    if not manifest.exists():
+        return {}
+    bodies = {}
+    for cls, e in json.loads(manifest.read_text()).items():
+        key = cls.replace(" ", "_")
+        body = spec.worldbody.add_body(name=f"obj_{key}", mocap=True, pos=[0, 0, -5])
+        if e["kind"] == "mesh":
+            d = OBJECTS / e["dir"]
+            if not (d / "mesh.obj").exists():
+                continue
+            spec.add_texture(name=f"objtex_{key}", file=str(d / "texture.png"), type=mujoco.mjtTexture.mjTEXTURE_2D)
+            mat = spec.add_material(name=f"objmat_{key}")
+            mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = f"objtex_{key}"
+            spec.add_mesh(name=f"objmesh_{key}", file=str(d / "mesh.obj"))
+            body.add_geom(type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"objmesh_{key}", material=f"objmat_{key}",
+                          pos=e["pos"], quat=e["quat"], contype=0, conaffinity=0, group=2)
+        else:
+            for part in e["parts"]:
+                quat = np.array([1.0, 0, 0, 0])
+                if "euler" in part:
+                    mujoco.mju_euler2Quat(quat, np.array(part["euler"], float), "XYZ")
+                size = (list(part["size"]) + [0, 0])[:3]
+                body.add_geom(type=getattr(mujoco.mjtGeom, "mjGEOM_" + part["type"].upper()), size=size,
+                              pos=part["pos"], quat=quat, rgba=part["rgba"], contype=0, conaffinity=0, group=2)
+        bodies[cls] = f"obj_{key}"
+    return bodies
 JOINTS = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
           "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
 # bodies/sites whose height is checked before sending (must stay above --zmin)
@@ -67,7 +140,9 @@ class Controller:
     """All model logic (no GUI) so it can be tested headless."""
 
     def __init__(self, zmin=0.05):
-        self.m = mujoco.MjModel.from_xml_path(str(SCENE))
+        spec = mujoco.MjSpec.from_file(str(SCENE))
+        object_bodies = add_object_models(spec)
+        self.m = spec.compile()
         self.d = mujoco.MjData(self.m)
         m = self.m
         self.real_adr = np.array([m.jnt_qposadr[m.joint("real_" + j).id] for j in JOINTS])
@@ -78,6 +153,7 @@ class Controller:
         self.tool = m.site("target_tool0").id
         self.mocap_body = m.body("ik_target").id
         self.mocap = m.body_mocapid[self.mocap_body]
+        self.obj_mocap = {cls: m.body_mocapid[m.body(b).id] for cls, b in object_bodies.items()}
         self.zmin = zmin
         self.z_bodies = [m.body("target_" + b).id for b in Z_CHECK]
 
@@ -244,6 +320,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=9870, help="UDP port for joint states from the bridge")
     ap.add_argument("--cmd", default="127.0.0.1:9871", help="bridge command address")
+    ap.add_argument("--robot-ip", default=robot_ip(), help="robot IP for the dashboard server (default: .env ROBOT_IP)")
     ap.add_argument("--zmin", type=float, default=0.05,
                     help="lowest allowed height (m, robot base frame) for wrist/flange in a target")
     ap.add_argument("--demo", action="store_true",
@@ -256,9 +333,19 @@ def main():
                     help="pick point A: flange (tool0) position x,y,z in m, robot base frame")
     ap.add_argument("--turn", type=float, default=90.0, help="base rotation from A to B (deg, max 120)")
     ap.add_argument("--lift", type=float, default=0.15, help="vertical approach / lift height (m, 0.05..0.6)")
-    ap.add_argument("--zspeed", type=float, default=0.03, help="peak speed of the vertical moves (m/s, 0.01..0.1)")
+    ap.add_argument("--zspeed", type=float, default=None,
+                    help="peak speed of the vertical moves (m/s, 0.01..0.5; default 0.1 pick, 0.3 vision)")
     ap.add_argument("--cycles", type=int, default=2, help="A->B->A cycles (1..3, about 95 s each)")
-    ap.add_argument("--speed", type=float, default=0.7, help="fraction of the bridge joint-speed limit (0.2..0.9)")
+    ap.add_argument("--speed", type=float, default=None,
+                    help="fraction of the bridge joint-speed limit (0.2..0.95; default 0.7 pick, 0.9 vision)")
+    ap.add_argument("--vision", action="store_true",
+                    help="go above the object found by vision_yolo.py (tool turned to it) and down to it, stay there")
+    ap.add_argument("--hover", type=float, default=0.05, help="vision: lowest flange height above the object top (m, >= 0.03)")
+    ap.add_argument("--approach", type=float, default=0.15, help="vision: vertical approach length (m, 0.05..0.4)")
+    ap.add_argument("--vision-port", type=int, default=9872, help="vision: UDP port of vision_yolo.py")
+    ap.add_argument("--go-back", action="store_true", help="vision: return to the start pose afterwards")
+    ap.add_argument("--target", default=None,
+                    help='vision: only go to this class (e.g. "cup"); change it live by typing in the terminal')
     # "--at -0.70,..." : argparse would take the leading "-" for an option -> glue it to --at
     argv = sys.argv[1:]
     for i in range(len(argv) - 1):
@@ -266,8 +353,16 @@ def main():
             argv[i:i + 2] = [f"--at={argv[i + 1]}"]
             break
     args = ap.parse_args(argv)
-    if args.demo and args.pick:
-        ap.error("use either --demo or --pick")
+    if args.speed is None:
+        args.speed = 0.9 if args.vision else 0.7
+    if args.zspeed is None:
+        args.zspeed = 0.3 if args.vision else 0.1
+    if not (0.2 <= args.speed <= 0.95 and 0.01 <= args.zspeed <= 0.5):
+        ap.error("--speed 0.2..0.95, --zspeed 0.01..0.5 m/s")
+    if args.demo + args.pick + args.vision > 1:
+        ap.error("use only one of --demo, --pick, --vision")
+    if args.vision and not (args.hover >= 0.03 and 0.05 <= args.approach <= 0.4):
+        ap.error("--hover >= 0.03 m, --approach 0.05..0.4 m")
     if args.demo and not (0 < args.amp <= 25 and 8 <= args.duration <= 120):
         ap.error("--amp must be in (0, 25] deg and --duration in [8, 120] s")
     if args.pick:
@@ -276,10 +371,9 @@ def main():
             assert len(pick_at) == 3
         except (ValueError, AssertionError):
             ap.error("--at must be x,y,z in metres, e.g. -0.70,-0.16,0.30")
-        if not (0 < abs(args.turn) <= 120 and 0.05 <= args.lift <= 0.6 and 0.01 <= args.zspeed <= 0.1 and 1 <= args.cycles <= 3
-                and 0.2 <= args.speed <= 0.9):
-            ap.error("--turn (0,120] deg, --lift [0.05,0.6] m, --zspeed [0.01,0.1] m/s, --cycles 1..3, --speed [0.2,0.9]")
-    plan_mode = args.demo or args.pick
+        if not (0 < abs(args.turn) <= 120 and 0.05 <= args.lift <= 0.6 and 1 <= args.cycles <= 3):
+            ap.error("--turn (0,120] deg, --lift [0.05,0.6] m, --cycles 1..3")
+    plan_mode = args.demo or args.pick or args.vision
     cmd_host, cmd_port = args.cmd.split(":")
     cmd_addr = (cmd_host, int(cmd_port))
 
@@ -287,14 +381,45 @@ def main():
     m = c.m
     box_mocap = m.body_mocapid[m.body("demo_box").id]
     pad_mocap = [m.body_mocapid[m.body(n).id] for n in ("demo_pad_a", "demo_pad_b")]
+    vis_mocap = m.body_mocapid[m.body("vision_obj").id]
+    vis_geom = m.geom("vision_obj").id
     planner = None
-    if args.pick:
+    if args.pick or args.vision:
         from pick_demo import DT as PICK_DT, PickPlan
-        planner = PickPlan(c, pick_at, turn_deg=args.turn, lift=args.lift, cycles=args.cycles,
-                           speed=args.speed, cart_speed=args.zspeed)
+        planner = PickPlan(c, pick_at if args.pick else (0, 0, 0), turn_deg=args.turn, lift=args.lift,
+                           cycles=args.cycles, speed=args.speed, cart_speed=args.zspeed)
+    vis_rx = None
+    if args.vision:
+        vis_rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        vis_rx.bind(("127.0.0.1", args.vision_port))
+        vis_rx.setblocking(False)
+    obj, obj_t = None, 0.0  # smoothed best object from vision_yolo.py (the robot's target)
+    seen = {}  # class -> (most confident detection in the last packet, time): drawn with its 3-D model
+    target = args.target  # class the robot goes to (None = any)
+    listed, listed_t = [], 0.0  # objects of the last packet, numbered for the terminal choice
+    picks = queue.Queue()
+    if args.vision:
+        def read_terminal():  # the viewer window has no text input -> choose the object in the terminal
+            for line in sys.stdin:
+                picks.put(line.strip())
+        threading.Thread(target=read_terminal, daemon=True).start()
+        print("choose the object: type a number (list at the top right of the window), a class name "
+              '(e.g. cup) or "any", then Return')
+
+    def obj_changed(a, b):
+        if a is None or b is None:
+            return a is not b
+        dyaw = abs((a["yaw"] - b["yaw"] + np.pi / 2) % np.pi - np.pi / 2)
+        return np.hypot(a["x"] - b["x"], a["y"] - b["y"]) > 0.01 or dyaw > np.radians(5)
 
     def make_plan(q0, vlimit):
         """Whole demo from q0: dict with dt, qs [N,6], phase names, box poses (pick only)."""
+        if args.vision:
+            planner.vmax = args.speed * vlimit
+            o = dict(obj)
+            qs, _, phase = planner.build_point(q0, (o["x"], o["y"]), o["z"], o["yaw"], args.approach, args.hover,
+                                               go_back=args.go_back)
+            return {"dt": PICK_DT, "qs": qs, "phase": phase, "problem": planner.problem, "obj": o}
         if not args.pick:
             _, qs = demo_trajectory(q0, args.amp, args.duration)
             return {"dt": DEMO_DT, "qs": qs, "phase": None, "problem": None}
@@ -345,6 +470,53 @@ def main():
                 elif "status" in msg:
                     status = msg["status"]
             fresh = last_rx is not None and now - last_rx < STALE_S
+            while not picks.empty():
+                p = picks.get().lower()
+                if p.isdigit() and 1 <= int(p) <= len(listed) and now - listed_t < 1.0:
+                    o = listed[int(p) - 1]
+                    target, obj, obj_t = o["name"], dict(o), now  # tracking keeps this exact one
+                    note = f"target: #{p} {target} ({o['x'] * 1000:.0f}, {o['y'] * 1000:.0f}) mm"
+                elif p in ("", "any", "all"):
+                    target, obj = None, None
+                    note = "target: any (most confident)"
+                elif p.isdigit():
+                    note = f"no object #{p} (see the list at the top right)"
+                else:
+                    target = p
+                    if obj is not None and obj["name"] != p:
+                        obj = None
+                    note = f"target: {p}" + ("" if p in seen or p in c.obj_mocap else
+                                             "  (not a known class name?)")
+                print(note, flush=True)
+            while vis_rx is not None:
+                try:
+                    vmsg = json.loads(vis_rx.recv(65535))
+                except BlockingIOError:
+                    break
+                cands = vmsg.get("objects", [])
+                for o in cands:
+                    if o["name"] not in seen or seen[o["name"]][1] < now or o["conf"] > seen[o["name"]][0]["conf"]:
+                        seen[o["name"]] = (o, now)
+                listed = sorted(cands, key=lambda o: (o["name"], o["y"]))  # stable numbering frame to frame
+                listed_t = now
+                if target is not None:
+                    cands = [o for o in cands if o["name"] == target]
+                if obj is not None and cands:  # keep tracking the same object if it is still there
+                    near = min(cands, key=lambda o: np.hypot(o["x"] - obj["x"], o["y"] - obj["y"]))
+                    best = near if np.hypot(near["x"] - obj["x"], near["y"] - obj["y"]) < 0.05 else None
+                else:
+                    best = None
+                best = best or (max(cands, key=lambda o: o["conf"]) if cands else None)
+                if best is not None:
+                    if obj is not None and np.hypot(best["x"] - obj["x"], best["y"] - obj["y"]) < 0.05:
+                        a = 0.3  # light smoothing against detection jitter (yaw averaged on the doubled angle)
+                        best = dict(best)
+                        for kk in ("x", "y", "length", "width"):
+                            best[kk] = (1 - a) * obj[kk] + a * best[kk]
+                        z2 = (1 - a) * np.exp(2j * obj["yaw"]) + a * np.exp(2j * best["yaw"])
+                        best["yaw"] = float(np.angle(z2) / 2)
+                    obj, obj_t = best, now
+            obj_fresh = obj is not None and now - obj_t < 1.0
             frozen = bool(status.get("frozen"))
 
             with viewer.lock():
@@ -357,10 +529,35 @@ def main():
                 pert = viewer.perturb
                 dragging = bool(pert.active) and pert.select == c.mocap_body
                 busy = status.get("goal") in ("accepted", "executing") or now - sent_at < 1.5
+                if args.vision:
+                    shown = plan["obj"] if (busy and plan is not None) else (obj if obj_fresh else None)
+                    # every class seen in the last second: its 3-D model on the table (the target's class
+                    # at the target); the target itself gets a thin pink pad (a pink box if it has no model)
+                    for cls, mid in c.obj_mocap.items():
+                        o = shown if (shown is not None and shown["name"] == cls) else (
+                            seen[cls][0] if cls in seen and now - seen[cls][1] < 1.0 else None)
+                        if o is None:
+                            c.d.mocap_pos[mid] = [0, 0, -5]
+                        else:
+                            c.d.mocap_pos[mid] = [o["x"], o["y"], 0.0]
+                            c.d.mocap_quat[mid] = [np.cos(o["yaw"] / 2), 0, 0, np.sin(o["yaw"] / 2)]
+                    if shown is None:
+                        c.d.mocap_pos[vis_mocap] = [0, 0, -5]
+                    else:
+                        hz = 0.0015 if shown["name"] in c.obj_mocap else shown["z"] / 2
+                        m.geom_size[vis_geom] = [shown["length"] / 2 + 0.01, shown["width"] / 2 + 0.01, hz]
+                        c.d.mocap_pos[vis_mocap] = [shown["x"], shown["y"], hz]
+                        c.d.mocap_quat[vis_mocap] = [np.cos(shown["yaw"] / 2), 0, 0, np.sin(shown["yaw"] / 2)]
+                    if not busy and not obj_fresh:
+                        plan = None
+                        if c.real_q is not None:
+                            c.target_q = c.real_q.copy()
                 if plan_mode:
-                    if c.real_q is not None and (plan is None or not busy):
-                        # follow the real robot while idle; freeze the plan while it plays
-                        if plan is None or np.max(np.abs(c.real_q - plan["qs"][0])) > np.radians(0.5):
+                    can_plan = c.real_q is not None and (not args.vision or obj_fresh)
+                    if can_plan and (plan is None or not busy):
+                        # follow the real robot (and the object) while idle; freeze the plan while it plays
+                        if (plan is None or np.max(np.abs(c.real_q - plan["qs"][0])) > np.radians(0.5)
+                                or (args.vision and obj_changed(obj, plan.get("obj")))):
                             plan = make_plan(c.real_q.copy(), status.get("max_joint_vel", 0.26))
                             plan_t0 = now
                     if plan is not None:
@@ -369,6 +566,8 @@ def main():
                         x = ((now - plan_t0) % ((len(qs) - 1) * dt)) / dt
                         i = min(int(x), len(qs) - 2)
                         c.target_q = qs[i] + (qs[i + 1] - qs[i]) * (x - i)
+                        if args.vision:
+                            phase_now = plan["phase"][i]
                         if args.pick:
                             c.d.mocap_pos[box_mocap] = plan["box_p"][i]
                             c.d.mocap_quat[box_mocap] = plan["box_q"][i]
@@ -400,11 +599,14 @@ def main():
                         if not fresh:
                             problem = "no live robot data"
                         elif frozen:
-                            problem = "robot data frozen (brakes on? driver lost RTDE -> docker compose restart)"
+                            problem = "robot data frozen (brakes on? driver lost RTDE -> docker compose up -d --force-recreate)"
                         elif status.get("require_program", True) and status.get("program_running") is not True:
-                            problem = "External Control program is not running (pendant: Play)"
+                            problem = start_pendant_program(args.robot_ip)
                         elif busy:
                             problem = "robot is still moving (Space = stop)"
+                        elif args.vision and not obj_fresh:
+                            problem = (f'no "{target}" seen by the camera (type another number / name, or "any")'
+                                       if target else "no object seen by the camera (is vision_yolo.py running?)")
                         if problem is None:
                             limit = status.get("max_joint_vel", 0.26)
                             new = make_plan(c.real_q.copy(), limit)  # must start exactly at the real pose
@@ -418,7 +620,7 @@ def main():
                             else:
                                 problem = c.check_trajectory(qs, dt=dt)
                         if problem:
-                            note = "NOT sent: " + problem
+                            note = problem if problem.startswith("pendant program") else "NOT sent: " + problem
                         else:
                             plan, plan_t0 = new, now  # preview in sync with the robot
                             pkt = json.dumps({"cmd": "traj", "dt": dt,
@@ -432,15 +634,15 @@ def main():
                         if not fresh:
                             problem = "no live robot data"
                         elif frozen:
-                            problem = "robot data frozen (brakes on? driver lost RTDE -> docker compose restart)"
+                            problem = "robot data frozen (brakes on? driver lost RTDE -> docker compose up -d --force-recreate)"
                         elif status.get("require_program", True) and status.get("program_running") is not True:
-                            problem = "External Control program is not running (pendant: Play)"
+                            problem = start_pendant_program(args.robot_ip)
                         else:
                             problem = c.check_path(c.real_q, c.target_q)
                         if problem is None and np.max(np.abs(c.target_q - c.real_q)) < np.radians(0.2):
                             problem = "target equals current pose"
                         if problem:
-                            note = "NOT sent: " + problem
+                            note = problem if problem.startswith("pendant program") else "NOT sent: " + problem
                         else:
                             tx.sendto(json.dumps({"cmd": "move", "q": c.target_q.tolist()}).encode(), cmd_addr)
                             note = "move sent"
@@ -453,7 +655,7 @@ def main():
             viewer.set_texts([
                 (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_TOPLEFT,
                  "robot\nprogram\nbridge\ngoal\n\ntarget TCP mm\ntarget - real deg\n" + ("IK error mm\n" if was_dragging else "") + "\n",
-                 f"{('FROZEN - docker compose restart?' if frozen else 'LIVE') if fresh else 'NO DATA'}\n"
+                 f"{('FROZEN - docker compose up -d --force-recreate' if frozen else 'LIVE') if fresh else 'NO DATA'}\n"
                  f"{'RUNNING' if prog else ('stopped' if prog is False else 'unknown')}\n"
                  f"{status.get('msg', '-')}\n{status.get('goal', '-')}\n\n"
                  f"({tcp[0]:.0f}, {tcp[1]:.0f}, {tcp[2]:.0f})\n"
@@ -468,8 +670,23 @@ def main():
                  f"{(len(plan['qs']) - 1) * plan['dt'] / 60:.1f} min\n{phase_now}\n"
                  "play demo on robot\nSTOP") if args.pick and plan is not None else
                 (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
+                 "VISION\nobject\nmotion\nnow\nEnter\nSpace",
+                 (f"{obj['name']} {obj['conf']:.2f}  ({obj['x'] * 1000:.0f}, {obj['y'] * 1000:.0f}) mm  "
+                  f"{np.degrees(obj['yaw']):.0f} deg" if obj_fresh else
+                  f'no "{target}" in view' if target else "none (vision_yolo.py running?)") + "\n"
+                 + (f"{(len(plan['qs']) - 1) * plan['dt']:.0f} s, hover {args.hover * 1000:.0f} mm\n{phase_now}\n"
+                    if plan is not None else "-\n-\n")
+                 + "go above it and point\nSTOP") if args.vision else
+                (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
                  "Enter\nSpace\n`\ndouble-click ball\nCtrl + right-drag\nCtrl + left-drag", "send target\nSTOP\ntarget = real\nselect IK target\nmove (+Shift: horizontal)\nrotate"),
-            ])
+            ] + ([(mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_TOPRIGHT,
+                   "\n".join(["type in terminal"] + [str(k + 1) for k in range(len(listed))] if now - listed_t < 1.0
+                             else ["type in terminal"]),
+                   "\n".join([f"target: {target or 'any'}"]
+                             + ([("> " if obj_fresh and o["name"] == obj["name"]
+                                  and np.hypot(o["x"] - obj["x"], o["y"] - obj["y"]) < 0.05 else "")
+                                 + f"{o['name']}  ({o['x'] * 1000:.0f}, {o['y'] * 1000:.0f})" for o in listed]
+                                if now - listed_t < 1.0 else [])))] if args.vision else []))
             time.sleep(1 / 60)
 
 

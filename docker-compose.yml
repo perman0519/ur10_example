@@ -42,6 +42,7 @@ services:
       - CMD_PORT=${CMD_PORT}
       - MAX_JOINT_VEL=${MAX_JOINT_VEL}
       - MIN_DURATION=${MIN_DURATION}
+      - PATH_TOLERANCE=${PATH_TOLERANCE:-0.5}
       - REQUIRE_PROGRAM=${REQUIRE_PROGRAM}
       - USE_MOCK=${USE_MOCK}
     command: bash -c "source /opt/ros/jazzy/setup.bash && python3 -u /ros/ur_udp_bridge.py"

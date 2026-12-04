@@ -1,0 +1,1059 @@
+{
+ "cell phone": {
+  "kind": "primitive",
+  "parts": [
+   {
+    "type": "box",
+    "size": [
+     0.074,
+     0.036,
+     0.004
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.004
+    ],
+    "rgba": [
+     0.1,
+     0.1,
+     0.12,
+     1.0
+    ]
+   },
+   {
+    "type": "box",
+    "size": [
+     0.068,
+     0.032,
+     0.0005
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.0082
+    ],
+    "rgba": [
+     0.15,
+     0.25,
+     0.4,
+     1.0
+    ]
+   }
+  ],
+  "source": "simple shape (no scan available)"
+ },
+ "mouse": {
+  "kind": "mesh",
+  "dir": "mouse",
+  "pos": [
+   0.0015883292183268005,
+   0.009267624626882184,
+   -3e-06
+  ],
+  "quat": [
+   0.6760271464000364,
+   0,
+   0,
+   -0.7368767178641376
+  ],
+  "size": [
+   0.1467,
+   0.1013,
+   0.0384
+  ],
+  "source": "Google Scanned Objects (Google Research), CC BY 4.0; MuJoCo conversion by K. Zakkas (MIT)",
+  "url": "https://github.com/kevinzakka/mujoco_scanned_objects/tree/main/models/Razer_Abyssus_Ambidextrous_Gaming_Mouse"
+ },
+ "remote": {
+  "kind": "primitive",
+  "parts": [
+   {
+    "type": "box",
+    "size": [
+     0.09,
+     0.025,
+     0.01
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.01
+    ],
+    "rgba": [
+     0.08,
+     0.08,
+     0.08,
+     1.0
+    ]
+   },
+   {
+    "type": "cylinder",
+    "size": [
+     0.006,
+     0.002
+    ],
+    "pos": [
+     0.07,
+     0.0,
+     0.021
+    ],
+    "rgba": [
+     0.8,
+     0.1,
+     0.1,
+     1.0
+    ]
+   }
+  ],
+  "source": "simple shape (no scan available)"
+ },
+ "keyboard": {
+  "kind": "mesh",
+  "dir": "keyboard",
+  "pos": [
+   -2.371262030173571e-05,
+   -9.83515531622764e-05,
+   -4.1e-05
+  ],
+  "quat": [
+   0.0011085826994608288,
+   0,
+   0,
+   0.9999993855220104
+  ],
+  "size": [
+   0.4421,
+   0.1247,
+   0.0236
+  ],
+  "source": "Google Scanned Objects (Google Research), CC BY 4.0; MuJoCo conversion by K. Zakkas (MIT)",
+  "url": "https://github.com/kevinzakka/mujoco_scanned_objects/tree/main/models/Kanex_MultiSync_Wireless_Keyboard"
+ },
+ "book": {
+  "kind": "mesh",
+  "dir": "book",
+  "pos": [
+   0.00018948661718226623,
+   0.0007736470693039017,
+   -3.1e-05
+  ],
+  "quat": [
+   0.03769268539774929,
+   0,
+   0,
+   -0.9992893782421117
+  ],
+  "size": [
+   0.1412,
+   0.0521,
+   0.2104
+  ],
+  "source": "Google Scanned Objects (Google Research), CC BY 4.0; MuJoCo conversion by K. Zakkas (MIT)",
+  "url": "https://github.com/kevinzakka/mujoco_scanned_objects/tree/main/models/Eat_to_Live_The_Amazing_NutrientRich_Program_for_Fast_and_Sustained_Weight_Loss_Revised_Edition_Book"
+ },
+ "scissors": {
+  "kind": "mesh",
+  "dir": "scissors",
+  "pos": [
+   -0.045517600497245694,
+   0.01254446273147319,
+   0.000362
+  ],
+  "quat": [
+   0.8023542716548845,
+   0,
+   0,
+   -0.5968480734300479
+  ],
+  "size": [
+   0.2023,
+   0.0875,
+   0.0157
+  ],
+  "source": "YCB object set (Calli et al.), CC BY 4.0",
+  "url": "https://www.ycbbenchmarks.com (037_scissors)"
+ },
+ "clock": {
+  "kind": "mesh",
+  "dir": "clock",
+  "pos": [
+   -0.0008075678879640447,
+   0.0006826881944649258,
+   5.2e-05
+  ],
+  "quat": [
+   0.0035501446736963503,
+   0,
+   0,
+   0.9999936982165417
+  ],
+  "size": [
+   0.1094,
+   0.054,
+   0.1623
+  ],
+  "source": "Google Scanned Objects (Google Research), CC BY 4.0; MuJoCo conversion by K. Zakkas (MIT)",
+  "url": "https://github.com/kevinzakka/mujoco_scanned_objects/tree/main/models/Crosley_Alarm_Clock_Vintage_Metal"
+ },
+ "laptop": {
+  "kind": "mesh",
+  "dir": "laptop",
+  "pos": [
+   -0.0007697811004537675,
+   -0.0005040447182439178,
+   3e-06
+  ],
+  "quat": [
+   0.07637056137404491,
+   0,
+   0,
+   -0.9970795040293493
+  ],
+  "size": [
+   0.3796,
+   0.4171,
+   0.1939
+  ],
+  "source": "Google Scanned Objects (Google Research), CC BY 4.0; MuJoCo conversion by K. Zakkas (MIT)",
+  "url": "https://github.com/kevinzakka/mujoco_scanned_objects/tree/main/models/Travel_Mate_P_series_Notebook"
+ },
+ "cup": {
+  "kind": "mesh",
+  "dir": "cup",
+  "pos": [
+   -0.009279608592489493,
+   0.01676215222250963,
+   0.000532
+  ],
+  "quat": [
+   0.012068790813550313,
+   0,
+   0,
+   -0.9999271694920079
+  ],
+  "size": [
+   0.117,
+   0.0931,
+   0.0813
+  ],
+  "source": "YCB object set (Calli et al.), CC BY 4.0",
+  "url": "https://www.ycbbenchmarks.com (025_mug)"
+ },
+ "bottle": {
+  "kind": "mesh",
+  "dir": "bottle",
+  "pos": [
+   -0.005967328613837041,
+   -0.026893329878819462,
+   0.003153
+  ],
+  "quat": [
+   0.18002212270638399,
+   0,
+   0,
+   -0.9836625617234234
+  ],
+  "size": [
+   0.0963,
+   0.0582,
+   0.1913
+  ],
+  "source": "YCB object set (Calli et al.), CC BY 4.0",
+  "url": "https://www.ycbbenchmarks.com (006_mustard_bottle)"
+ },
+ "wine glass": {
+  "kind": "primitive",
+  "parts": [
+   {
+    "type": "cylinder",
+    "size": [
+     0.035,
+     0.002
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.002
+    ],
+    "rgba": [
+     0.85,
+     0.9,
+     0.95,
+     0.5
+    ]
+   },
+   {
+    "type": "cylinder",
+    "size": [
+     0.004,
+     0.045
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.049
+    ],
+    "rgba": [
+     0.85,
+     0.9,
+     0.95,
+     0.5
+    ]
+   },
+   {
+    "type": "ellipsoid",
+    "size": [
+     0.04,
+     0.04,
+     0.05
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.14
+    ],
+    "rgba": [
+     0.85,
+     0.9,
+     0.95,
+     0.4
+    ]
+   }
+  ],
+  "source": "simple shape (no scan available)"
+ },
+ "bowl": {
+  "kind": "mesh",
+  "dir": "bowl",
+  "pos": [
+   -0.022347374955211278,
+   -0.04022211772850211,
+   0.00053
+  ],
+  "quat": [
+   0.09030563276015291,
+   0,
+   0,
+   0.9959140990526183
+  ],
+  "size": [
+   0.1614,
+   0.1605,
+   0.055
+  ],
+  "source": "YCB object set (Calli et al.), CC BY 4.0",
+  "url": "https://www.ycbbenchmarks.com (024_bowl)"
+ },
+ "fork": {
+  "kind": "mesh",
+  "dir": "fork",
+  "pos": [
+   -0.02534711278596028,
+   -0.02249625702146414,
+   0.0009
+  ],
+  "quat": [
+   0.001177359002200368,
+   0,
+   0,
+   -0.9999993069126498
+  ],
+  "size": [
+   0.1975,
+   0.0271,
+   0.0159
+  ],
+  "source": "YCB object set (Calli et al.), CC BY 4.0",
+  "url": "https://www.ycbbenchmarks.com (030_fork)"
+ },
+ "knife": {
+  "kind": "mesh",
+  "dir": "knife",
+  "pos": [
+   -0.01889547126191371,
+   -0.027694987342764592,
+   0.007389
+  ],
+  "quat": [
+   0.009111524263188503,
+   0,
+   0,
+   -0.9999584892012274
+  ],
+  "size": [
+   0.2147,
+   0.0203,
+   0.0226
+  ],
+  "source": "YCB object set (Calli et al.), CC BY 4.0",
+  "url": "https://www.ycbbenchmarks.com (032_knife)"
+ },
+ "spoon": {
+  "kind": "mesh",
+  "dir": "spoon",
+  "pos": [
+   -0.022679904459923295,
+   -0.01675204167148743,
+   0.000613
+  ],
+  "quat": [
+   0.17562158891179203,
+   0,
+   0,
+   -0.9844577479547294
+  ],
+  "size": [
+   0.1958,
+   0.0415,
+   0.0209
+  ],
+  "source": "YCB object set (Calli et al.), CC BY 4.0",
+  "url": "https://www.ycbbenchmarks.com (031_spoon)"
+ },
+ "vase": {
+  "kind": "mesh",
+  "dir": "vase",
+  "pos": [
+   -0.00015534032767728148,
+   0.00017684987864549293,
+   2.5e-05
+  ],
+  "quat": [
+   0.5592104793479589,
+   0,
+   0,
+   -0.8290257172050973
+  ],
+  "size": [
+   0.1097,
+   0.1058,
+   0.0971
+  ],
+  "source": "Google Scanned Objects (Google Research), CC BY 4.0; MuJoCo conversion by K. Zakkas (MIT)",
+  "url": "https://github.com/kevinzakka/mujoco_scanned_objects/tree/main/models/Sapota_Threshold_4_Ceramic_Round_Planter_Red"
+ },
+ "apple": {
+  "kind": "mesh",
+  "dir": "apple",
+  "pos": [
+   0.0009797260017118913,
+   -0.003657195389052608,
+   0.000393
+  ],
+  "quat": [
+   0.02361042349927514,
+   0,
+   0,
+   -0.9997212350961566
+  ],
+  "size": [
+   0.0757,
+   0.0749,
+   0.0719
+  ],
+  "source": "YCB object set (Calli et al.), CC BY 4.0",
+  "url": "https://www.ycbbenchmarks.com (013_apple)"
+ },
+ "orange": {
+  "kind": "mesh",
+  "dir": "orange",
+  "pos": [
+   0.019594059797757548,
+   0.0015733318433603892,
+   0.000248
+  ],
+  "quat": [
+   0.8463817974364468,
+   0,
+   0,
+   -0.5325766169935079
+  ],
+  "size": [
+   0.0731,
+   0.0723,
+   0.0714
+  ],
+  "source": "YCB object set (Calli et al.), CC BY 4.0",
+  "url": "https://www.ycbbenchmarks.com (017_orange)"
+ },
+ "banana": {
+  "kind": "mesh",
+  "dir": "banana",
+  "pos": [
+   -0.0007505399085563358,
+   -0.002297528465577129,
+   0.000407
+  ],
+  "quat": [
+   0.8268486330169962,
+   0,
+   0,
+   -0.562424517671416
+  ],
+  "size": [
+   0.197,
+   0.0729,
+   0.0367
+  ],
+  "source": "YCB object set (Calli et al.), CC BY 4.0",
+  "url": "https://www.ycbbenchmarks.com (011_banana)"
+ },
+ "carrot": {
+  "kind": "primitive",
+  "parts": [
+   {
+    "type": "capsule",
+    "size": [
+     0.015,
+     0.07
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.015
+    ],
+    "euler": [
+     0.0,
+     1.5708,
+     0.0
+    ],
+    "rgba": [
+     0.95,
+     0.45,
+     0.05,
+     1.0
+    ]
+   },
+   {
+    "type": "ellipsoid",
+    "size": [
+     0.025,
+     0.012,
+     0.008
+    ],
+    "pos": [
+     0.095,
+     0.0,
+     0.018
+    ],
+    "rgba": [
+     0.2,
+     0.6,
+     0.15,
+     1.0
+    ]
+   }
+  ],
+  "source": "simple shape (no scan available)"
+ },
+ "broccoli": {
+  "kind": "primitive",
+  "parts": [
+   {
+    "type": "cylinder",
+    "size": [
+     0.012,
+     0.03
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.03
+    ],
+    "rgba": [
+     0.55,
+     0.75,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.04
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.085
+    ],
+    "rgba": [
+     0.15,
+     0.45,
+     0.12,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.028
+    ],
+    "pos": [
+     0.035,
+     0.0,
+     0.075
+    ],
+    "rgba": [
+     0.15,
+     0.5,
+     0.12,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.028
+    ],
+    "pos": [
+     -0.035,
+     0.0,
+     0.075
+    ],
+    "rgba": [
+     0.15,
+     0.5,
+     0.12,
+     1.0
+    ]
+   }
+  ],
+  "source": "simple shape (no scan available)"
+ },
+ "donut": {
+  "kind": "primitive",
+  "parts": [
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     0.034,
+     0.0,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     0.03141,
+     0.01301,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     0.02404,
+     0.02404,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     0.01301,
+     0.03141,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     0.0,
+     0.034,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     -0.01301,
+     0.03141,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     -0.02404,
+     0.02404,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     -0.03141,
+     0.01301,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     -0.034,
+     0.0,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     -0.03141,
+     -0.01301,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     -0.02404,
+     -0.02404,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     -0.01301,
+     -0.03141,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     -0.0,
+     -0.034,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     0.01301,
+     -0.03141,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     0.02404,
+     -0.02404,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   },
+   {
+    "type": "sphere",
+    "size": [
+     0.016
+    ],
+    "pos": [
+     0.03141,
+     -0.01301,
+     0.016
+    ],
+    "rgba": [
+     0.85,
+     0.6,
+     0.35,
+     1.0
+    ]
+   }
+  ],
+  "source": "simple shape (no scan available)"
+ },
+ "sandwich": {
+  "kind": "mesh",
+  "dir": "sandwich",
+  "pos": [
+   -0.0012140495975591914,
+   -0.002024568785727862,
+   8e-06
+  ],
+  "quat": [
+   0.5636853581905806,
+   0,
+   0,
+   -0.8259895985795201
+  ],
+  "size": [
+   0.1411,
+   0.1281,
+   0.0486
+  ],
+  "source": "Google Scanned Objects (Google Research), CC BY 4.0; MuJoCo conversion by K. Zakkas (MIT)",
+  "url": "https://github.com/kevinzakka/mujoco_scanned_objects/tree/main/models/SANDWICH_MEAL"
+ },
+ "cake": {
+  "kind": "primitive",
+  "parts": [
+   {
+    "type": "cylinder",
+    "size": [
+     0.08,
+     0.035
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.035
+    ],
+    "rgba": [
+     0.95,
+     0.85,
+     0.7,
+     1.0
+    ]
+   },
+   {
+    "type": "cylinder",
+    "size": [
+     0.081,
+     0.006
+    ],
+    "pos": [
+     0.0,
+     0.0,
+     0.074
+    ],
+    "rgba": [
+     0.95,
+     0.55,
+     0.65,
+     1.0
+    ]
+   }
+  ],
+  "source": "simple shape (no scan available)"
+ },
+ "sports ball": {
+  "kind": "mesh",
+  "dir": "sports_ball",
+  "pos": [
+   0.03398717936583079,
+   -0.029402548162168172,
+   9.7e-05
+  ],
+  "quat": [
+   0.32893970972751174,
+   0,
+   0,
+   -0.9443509238436633
+  ],
+  "size": [
+   0.0671,
+   0.0671,
+   0.0665
+  ],
+  "source": "YCB object set (Calli et al.), CC BY 4.0",
+  "url": "https://www.ycbbenchmarks.com (056_tennis_ball)"
+ },
+ "teddy bear": {
+  "kind": "mesh",
+  "dir": "teddy_bear",
+  "pos": [
+   0.00011734935167738436,
+   0.0006412668723397574,
+   1e-05
+  ],
+  "quat": [
+   0.5816882565187027,
+   0,
+   0,
+   -0.8134118097422928
+  ],
+  "size": [
+   0.3702,
+   0.2785,
+   0.1237
+  ],
+  "source": "Google Scanned Objects (Google Research), CC BY 4.0; MuJoCo conversion by K. Zakkas (MIT)",
+  "url": "https://github.com/kevinzakka/mujoco_scanned_objects/tree/main/models/Lovable_Huggable_Cuddly_Boutique_Teddy_Bear_Beige"
+ },
+ "toothbrush": {
+  "kind": "primitive",
+  "parts": [
+   {
+    "type": "capsule",
+    "size": [
+     0.007,
+     0.07
+    ],
+    "pos": [
+     -0.015,
+     0.0,
+     0.007
+    ],
+    "euler": [
+     0.0,
+     1.5708,
+     0.0
+    ],
+    "rgba": [
+     0.2,
+     0.5,
+     0.9,
+     1.0
+    ]
+   },
+   {
+    "type": "box",
+    "size": [
+     0.012,
+     0.006,
+     0.008
+    ],
+    "pos": [
+     0.07,
+     0.0,
+     0.018
+    ],
+    "rgba": [
+     0.95,
+     0.95,
+     0.95,
+     1.0
+    ]
+   }
+  ],
+  "source": "simple shape (no scan available)"
+ }
+}

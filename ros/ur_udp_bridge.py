@@ -28,6 +28,7 @@ import rclpy
 from action_msgs.msg import GoalStatus
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
+from control_msgs.msg import JointTolerance
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -47,6 +48,8 @@ LIMITS = [(-2 * math.pi, 2 * math.pi)] * 2 + [(-math.pi, math.pi)] + [(-2 * math
 
 MAX_JOINT_VEL = float(os.environ.get("MAX_JOINT_VEL", "0.26"))  # rad/s  (~15 deg/s)
 MIN_DURATION = float(os.environ.get("MIN_DURATION", "2.0"))  # s
+# allowed lag behind the plan (rad) before the controller aborts; driver default 0.2 aborts on short stalls
+PATH_TOLERANCE = float(os.environ.get("PATH_TOLERANCE", "0.2"))
 REQUIRE_PROGRAM = os.environ.get("REQUIRE_PROGRAM", "true").lower() != "false"
 USE_MOCK = os.environ.get("USE_MOCK", "false").lower() == "true"  # mock hardware has no encoder noise
 ACTION = "/scaled_joint_trajectory_controller/follow_joint_trajectory"
@@ -151,7 +154,7 @@ class Bridge(Node):
         self.out.sendto(json.dumps({"status": st}).encode(), self.out_addr)
 
     def report(self):
-        frozen = " | DATA FROZEN (robot off/brakes on, or driver lost RTDE -> docker compose restart)" \
+        frozen = " | DATA FROZEN (robot off/brakes on, or driver lost RTDE -> docker compose up -d --force-recreate)" \
             if self.frozen() else ""
         self.get_logger().info(f"joint_states {self.n_sent / 5:.0f} Hz | goal: {self.goal_state} | "
                                f"{self.message}{frozen}")
@@ -220,6 +223,7 @@ class Bridge(Node):
         goal = FollowJointTrajectory.Goal()
         goal.trajectory.joint_names = UR_JOINTS
         goal.trajectory.points = points
+        goal.path_tolerance = [JointTolerance(name=j, position=PATH_TOLERANCE) for j in UR_JOINTS]
         self.goal_state = "accepted"
         self.set_msg(msg, warn=False)
         fut = self.action.send_goal_async(goal)

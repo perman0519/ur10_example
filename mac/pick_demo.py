@@ -8,7 +8,7 @@ A cycle is A->B then B->A (the box ends where it started). The full demo is
     current pose -> above A -> CYCLES cycles -> back to the current pose.
 
 All timing uses smoothstep profiles that start and end at rest; speeds are set from the
-bridge joint-speed limit, so with the defaults 3 cycles take about 4 minutes.
+bridge joint-speed limit (115 deg/s): with the defaults 3 cycles take about 1 minute.
 """
 import mujoco
 import numpy as np
@@ -77,14 +77,14 @@ class PickPlan:
     # ---------- segments ----------
     def joint_move(self, q0, q1):
         dq = np.max(np.abs(q1 - q0))
-        T = max(2.0, 1.5 * dq / self.vmax)  # smoothstep peak speed = 1.5 x average
+        T = max(0.8, 1.5 * dq / self.vmax)  # smoothstep peak speed = 1.5 x average
         s = smooth(max(2, int(np.ceil(T / DT))))[1:]
         return [q0 + (q1 - q0) * x for x in s]
 
     def vertical(self, q0, dz):
         """Straight vertical line of the flange, orientation held, starting at q0."""
         p0, R = self.fk(q0)
-        T = max(3.0, 1.5 * abs(dz) / self.cart_speed)
+        T = max(0.8, 1.5 * abs(dz) / self.cart_speed)
         out, q = [], q0
         for x in smooth(max(2, int(np.ceil(T / DT))))[1:]:
             q, err = self.ik(q, p0 + np.array([0, 0, dz * x]), R)
@@ -154,3 +154,49 @@ class PickPlan:
         pad_a = np.array([self.pick[0], self.pick[1], bottom - 0.004])
         pad_b = np.array([*(rz @ self.pick[:2]), bottom - 0.004])
         return pos, quat, pad_a, pad_b
+
+    def build_point(self, q_start, xy, top_z, yaw, approach=0.15, hover=0.05, go_back=False):
+        """Vision demo ("point at it", no gripper): go above the object with the tool turned to the
+        object's long side, straight down to `hover` above its top and stay there (go_back=True: pause,
+        straight up and back to q_start). Returns (qs, grip, phase) like build()."""
+        self.problem = None
+        x, y = xy
+        pan = np.arctan2(-y, -x)
+        q_seed = tool_down_seed(pan)
+        _, R_seed = self.fk(q_seed)
+        # turn the tool about the vertical so its x axis follows the object's long side; a rectangle
+        # looks the same every 180 deg -> take the smaller of the two wrist turns
+        d = (yaw - np.arctan2(R_seed[1, 0], R_seed[0, 0]) + np.pi / 2) % np.pi - np.pi / 2
+        c, s = np.cos(d), np.sin(d)
+        R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]) @ R_seed
+        above = np.array([x, y, top_z + hover + approach])
+        best = None
+        for sign in (1, -1):  # wrist_3 turns the tool about the vertical; try both directions as a seed
+            q0 = q_seed.copy()
+            q0[5] += sign * d
+            q, err = self.ik(q0, above, R, iters=200)
+            if best is None or err < best[1]:
+                best = (q, err)
+        q_above, err = best
+        if err > 1e-3:
+            self.problem = f"object not reachable ({err * 1000:.0f} mm off)"
+        qs, grip, phase = [q_start.copy()], [False], ["start"]
+
+        def add(points, name):
+            qs.extend(points)
+            grip.extend([False] * len(points))
+            phase.extend([name] * len(points))
+
+        # starting low (e.g. still down at the last object): straight up first, so the move to the next
+        # object does not sweep across the table at object height
+        rise = above[2] - self.fk(q_start)[0][2]
+        if rise > 0.01:
+            add(self.vertical(q_start, rise), "up first")
+        add(self.joint_move(qs[-1], q_above), "to above object")
+        add(self.vertical(qs[-1], -approach), "down")
+        if go_back:
+            add(self.pause(qs[-1], 0.8), "pointing")
+            add(self.vertical(qs[-1], approach), "up")
+            add(self.joint_move(qs[-1], q_start), "return")
+        add(self.pause(qs[-1], 0.4), "done")  # end at rest
+        return np.array(qs), np.array(grip), phase
