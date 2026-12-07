@@ -191,6 +191,37 @@ mjpython mac/mujoco_control.py --vision          # 터미널 2: 인식된 물체
   - `any` 또는 그냥 Return → 종류 상관없이 신뢰도가 가장 높은 것 (기본값)
 - 물체가 1초 넘게 안 보이면 Enter를 거부합니다. 실행 중에는 그 순간의 물체 위치로 고정됩니다.
 
+## 6단계: Gazebo 시뮬레이션 — 목표 자세로 이동
+
+실제 로봇 없이 Gazebo 안의 UR10을 원하는 tool0 자세로 보냅니다. 기존 `docker compose up`(driver/bridge)에는 영향이 없고, `gz` 프로필을 줄 때만 동작합니다.
+
+```bash
+docker compose --profile gz build gazebo          # 처음 한 번 (ur10-jazzy 이미지가 먼저 있어야 함)
+docker compose --profile gz run --rm gazebo       # 10회 시나리오 + 녹화
+docker compose --profile gz run --rm -e SEED=3 gazebo   # 다른 목표 10개
+```
+
+- 목표는 시드 고정 난수로 뽑습니다. 손이 닿고, 이동 경로가 바닥·베이스와 부딪히지 않는 자세만 씁니다.
+- IK는 `ros/gz_goto_pose.py`의 UR10 DH 모델로 풀고, `scaled_joint_trajectory_controller`에 궤적을 보냅니다.
+- 오차는 IK/FK가 아니라 Gazebo가 직접 내는 링크 자세(`/world/empty/pose/info`의 `wrist_3_link`, tool0과 같은 위치)로 잽니다.
+- 노란 공과 RGB 축이 목표 자세입니다. 충돌 없는 표시용입니다.
+- 한 번이라도 1 cm를 넘으면 종료 코드가 0이 아닙니다.
+
+결과는 `out/`에 생깁니다(git에는 안 올라감).
+
+| 파일 | 내용 |
+|---|---|
+| `gz_scenario.mp4` | Gazebo 화면 녹화, 시도별 목표·오차·PASS 자막 |
+| `gz_scenario.json` | 시도별 목표, 관절 명령, 측정 위치, 위치 오차(m), 자세 오차(deg) |
+| `gz_scenario.srt` | 자막 원본 |
+| `gz_sim.log` | Gazebo/ros2_control 로그 |
+
+한 자세만 보내려면 목표를 인자로 줍니다(base_link 기준, `--xyz`는 m, `--rpy`는 도). 녹화는 `out/gz_scenario.mp4`에 자막 없이 남습니다.
+
+```bash
+docker compose --profile gz run --rm gazebo bash /ros/gz_scenario.sh --xyz 0.6,0.2,0.4 --rpy 180,0,0
+```
+
 ## 안전 주의
 - 지금 구성은 읽기 전용이지만, 드라이버가 연결된 상태에서는 ROS에서 로봇을 움직일 수 있습니다. 확인되지 않은 명령은 보내지 마세요.
 - 나중에 명령을 보낼 때는 펜던트의 속도 슬라이더를 10~20%로 낮추고, 비상정지 버튼에 손이 닿는 곳에서 시작하세요.
