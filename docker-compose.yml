@@ -46,3 +46,19 @@ services:
       - REQUIRE_PROGRAM=${REQUIRE_PROGRAM}
       - USE_MOCK=${USE_MOCK}
     command: bash -c "source /opt/ros/jazzy/setup.bash && python3 -u /ros/ur_udp_bridge.py"
+
+  # Gazebo simulation (opt-in: `docker compose --profile gz run --rm gazebo ...`).
+  # Plain `docker compose up` ignores it.
+  gazebo:
+    profiles: [gz]
+    build:
+      context: ./docker
+      dockerfile: Dockerfile.gz
+    image: ur10-jazzy-gz
+    volumes:
+      - ./ros:/ros
+      - ./out:/out
+    environment:
+      # Keep sim traffic off the real-robot stack's DDS domain.
+      - ROS_DOMAIN_ID=42
+    command: bash /ros/gz_scenario.sh

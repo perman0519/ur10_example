@@ -5,3 +5,5 @@ __pycache__/
 models/assets/ur10/src/
 models/yolo/*.pt
 models/assets/objects/*/
+# simulation outputs (video, results)
+out/
