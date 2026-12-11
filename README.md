@@ -41,7 +41,7 @@ IP를 바꾸려면 `.env` 파일을 수정하세요.
 
 ## 1단계: MuJoCo 모델 (완료)
 
-- 모델 파일은 `models/ur10_cb3.xml`이고, 공식 `Universal_Robots_ROS2_Description`의 ur10 메시를 적용했습니다(BSD-3, `models/assets/ur10/LICENSE`).
+- 모델 파일은 `models/ur10_cb3.xml`이고 공식 `Universal_Robots_ROS2_Description`의 ur10 메시를 적용했습니다(BSD-3, `models/assets/ur10/LICENSE`).
 - 모델만 따로 열어 슬라이더로 관절을 움직여 보려면:
   ```bash
   mjpython -m mujoco.viewer --mjcf models/ur10_cb3.xml
@@ -54,8 +54,8 @@ IP를 바꾸려면 `.env` 파일을 수정하세요.
 1. <https://github.com/UniversalRobots/Universal_Robots_ExternalControl_URCap/releases>에서 `externalcontrol-x.x.x.urcap` 파일을 받아 USB 메모리에 복사합니다.
 2. 펜던트에서 로봇 설정 → URCaps → `+` → USB 안의 파일을 선택하고 재시작합니다.
 3. 설치(Installation) 탭 → External Control에서 **Host IP `192.168.0.20`**, **Port `32002`**를 입력합니다.
-   - 기본값 50002가 아닙니다. UR 기본 포트(50001~50004)는 macOS의 임시 포트 범위와 겹쳐서 Docker가 포트를 열지 못하는 일이 생기기 때문에, 이 구성에서는 32001~32004를 씁니다.
-4. 새 프로그램을 만들고 구조 → URCaps → **External Control** 노드를 추가한 뒤, 이름을 정해 저장합니다(예: `ros.urp`).
+   - 기본값 50002가 아닙니다. UR 기본 포트(50001~50004)는 macOS의 임시 포트 범위와 겹쳐서 Docker가 포트를 열지 못하는 일이 생기기 때문에 이 구성에서는 32001~32004를 씁니다.
+4. 새 프로그램을 만들고 구조 → URCaps → **External Control** 노드를 추가한 뒤 이름을 정해 저장합니다(예: `ros.urp`).
 
 ### 실행
 ```bash
@@ -76,7 +76,7 @@ mjpython mac/mujoco_mirror.py           # Docker 브리지에서 관절 값을 �
 mjpython mac/mujoco_mirror.py --demo    # 로봇도 Docker도 없이 동작 확인
 ```
 터미널에 1초마다 수신 속도(Hz), 관절 각도, TCP 위치(mm)와 회전 벡터가 출력됩니다.
-펜던트에서 로봇을 수동으로 조그하면 MuJoCo 모델도 똑같이 움직여야 하고, TCP 값은 펜던트의 이동 탭(툴 = 플랜지, TCP 오프셋 0 기준) 값과 맞아야 합니다.
+펜던트에서 로봇을 수동으로 조그하면 MuJoCo 모델도 똑같이 움직여야 하고 TCP 값은 펜던트의 이동 탭(툴 = 플랜지, TCP 오프셋 0 기준) 값과 맞아야 합니다.
 
 ## 4단계: MuJoCo에서 로봇 제어 (맥)
 
@@ -86,7 +86,7 @@ mjpython mac/mujoco_control.py     # mujoco_mirror.py와 같은 포트를 쓰므
 - 화면에 로봇이 두 대 보입니다. **불투명한 로봇은 실제 로봇**이고, **반투명 초록 로봇은 목표 자세**입니다.
 - 목표 자세는 두 가지 방법으로 정합니다.
   - **슬라이더:** 오른쪽 패널의 Control에서 pan, lift, elbow, wrist1~3을 조절합니다.
-  - **끝단 드래그(IK):** 주황 공을 **더블클릭**(Ctrl 없이)으로 선택하면 공이 밝게 강조됩니다. 그다음 **Ctrl을 누른 채 오른쪽 버튼으로 드래그**하면 이동하고(Shift를 함께 누르면 수평면에서 이동), **Ctrl을 누른 채 왼쪽 버튼으로 드래그**하면 회전합니다. 트랙패드에서 오른쪽 버튼 드래그는 Ctrl을 누른 채 두 손가락으로 누르고 끌면 됩니다. 마우스를 쓰는 편이 훨씬 편합니다.
+  - **끝단 드래그(IK):** 주황 공을 **더블클릭**(Ctrl 없이)으로 선택하면 공이 밝게 강조됩니다. 그다음 **Ctrl을 누른 채 오른쪽 버튼으로 드래그**하면 이동하고(Shift를 함께 누르면 수평면에서 이동) **Ctrl을 누른 채 왼쪽 버튼으로 드래그**하면 회전합니다. 트랙패드에서 오른쪽 버튼 드래그는 Ctrl을 누른 채 두 손가락으로 누르고 끌면 됩니다. 마우스를 쓰는 편이 훨씬 편합니다.
 - 키 조작
 
   | 키 | 동작 |
@@ -201,7 +201,7 @@ docker compose --profile gz run --rm gazebo       # 10회 시나리오 + 녹화
 docker compose --profile gz run --rm -e SEED=3 gazebo   # 다른 목표 10개
 ```
 
-- 목표는 시드 고정 난수로 뽑습니다. 손이 닿고, 이동 경로가 바닥·베이스와 부딪히지 않는 자세만 씁니다.
+- 목표는 시드 고정 난수로 뽑습니다. 손이 닿고 이동 경로가 바닥·베이스와 부딪히지 않는 자세만 씁니다.
 - IK는 `ros/gz_goto_pose.py`의 UR10 DH 모델로 풀고, `scaled_joint_trajectory_controller`에 궤적을 보냅니다.
 - 오차는 IK/FK가 아니라 Gazebo가 직접 내는 링크 자세(`/world/empty/pose/info`의 `wrist_3_link`, tool0과 같은 위치)로 잽니다.
 - 노란 공과 RGB 축이 목표 자세입니다. 충돌 없는 표시용입니다.

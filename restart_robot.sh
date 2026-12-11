@@ -46,12 +46,11 @@ esac
 for attempt in 1 2; do
     say "recreating driver + bridge (attempt $attempt)"
     if ! docker compose up -d --force-recreate; then
-        # Docker lost track of a container (e.g. after sleep / Docker restart): remove and start fresh
         docker compose down --remove-orphans
         docker compose up -d || { echo "docker compose failed (see above)"; exit 1; }
     fi
     ok=false
-    for _ in $(seq 1 30); do  # bridge logs every 5 s
+    for _ in $(seq 1 30); do
         sleep 3
         line=$(docker logs --tail 1 ur10_bridge 2>&1)
         hz=$(printf '%s' "$line" | sed -n 's/.*joint_states \([0-9]*\) Hz.*/\1/p')

@@ -96,7 +96,7 @@ def placement(vertices):
     xy = vertices[:, :2] - vertices[:, :2].mean(0)
     evals, evecs = np.linalg.eigh(np.cov(xy.T))
     major = evecs[:, np.argmax(evals)]
-    ang = -np.arctan2(major[1], major[0])  # rotate the major axis onto +x
+    ang = -np.arctan2(major[1], major[0])
     c, s = np.cos(ang), np.sin(ang)
     R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
     v = vertices @ R.T

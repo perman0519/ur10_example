@@ -3,19 +3,14 @@ services:
     build: ./docker
     image: ur10-jazzy
     container_name: ur10_driver
-    # Robot connects back to the Mac on these ports (External Control URCap / reverse interface).
-    # Not the UR defaults (50001-50004): those sit inside macOS's ephemeral port range
-    # (49152-65535) and randomly collide with outgoing connections.
     ports:
       - "32001-32004:32001-32004"
-      # motion commands from the Mac MuJoCo app (localhost only)
       - "127.0.0.1:${CMD_PORT}:${CMD_PORT}/udp"
     ipc: shareable
     volumes:
       - ./ros:/ros
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # Real-time scheduling inside the Docker VM (reduces control-loop stalls)
     cap_add: [SYS_NICE]
     ulimits:
       rtprio: 99
@@ -31,7 +26,6 @@ services:
     image: ur10-jazzy
     container_name: ur10_bridge
     depends_on: [driver]
-    # Share the driver's network + IPC namespaces so ROS 2 discovery behaves like one host.
     network_mode: "service:driver"
     ipc: "service:driver"
     volumes:
@@ -47,8 +41,6 @@ services:
       - USE_MOCK=${USE_MOCK}
     command: bash -c "source /opt/ros/jazzy/setup.bash && python3 -u /ros/ur_udp_bridge.py"
 
-  # Gazebo simulation (opt-in: `docker compose --profile gz run --rm gazebo ...`).
-  # Plain `docker compose up` ignores it.
   gazebo:
     profiles: [gz]
     build:
@@ -59,6 +51,5 @@ services:
       - ./ros:/ros
       - ./out:/out
     environment:
-      # Keep sim traffic off the real-robot stack's DDS domain.
       - ROS_DOMAIN_ID=42
     command: bash /ros/gz_scenario.sh
