@@ -17,7 +17,7 @@ services:
       memlock: -1
     environment:
       - ROBOT_IP=${ROBOT_IP}
-      - MAC_IP=${MAC_IP}
+      - HOST_IP=${HOST_IP}
       - USE_MOCK=${USE_MOCK}
       - ROBOT_RECEIVE_TIMEOUT=${ROBOT_RECEIVE_TIMEOUT}
     command: bash /ros/start_driver.sh

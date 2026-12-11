@@ -1,6 +1,6 @@
-"""Control the real UR10 from MuJoCo (macOS).
+"""Control the real UR10 from MuJoCo (Ubuntu 24.04).
 
-    mjpython mac/mujoco_control.py
+    python linux/mujoco_control.py
 
 Scene: solid robot = real robot (live), translucent green robot = target.
 Set the target with either
@@ -13,14 +13,14 @@ Keys
   `     : reset target to the current real pose  (backtick, left of 1)
 
 Demo mode (sine-wave motion around the CURRENT pose, previewed by the green robot):
-    mjpython mac/mujoco_control.py --demo [--amp 15] [--duration 30]
-Vision (camera finds an object, robot goes above it and points at it; run mac/vision_yolo.py too):
-    mjpython mac/mujoco_control.py --vision [--target cup] [--hover 0.05] [--approach 0.15]
+    python linux/mujoco_control.py --demo [--amp 15] [--duration 30]
+Vision (camera finds an object, robot goes above it and points at it; run linux/vision_yolo.py too):
+    python linux/mujoco_control.py --vision [--target cup] [--hover 0.05] [--approach 0.15]
   Choose the object while it runs: type in this terminal + Return
     a number (list at the top right of the window) = that object, a class name (cup) = the most confident
     one of that class, "any" or empty = the most confident object of any class.
-Pick-and-place demo (no gripper: pause + virtual blue box), 3-5 min, see mac/pick_demo.py:
-    mjpython mac/mujoco_control.py --pick [--at -0.70,-0.16,0.30] [--turn 90] [--lift 0.15] [--zspeed 0.03] [--cycles 2]
+Pick-and-place demo (no gripper: pause + virtual blue box), 3-5 min, see linux/pick_demo.py:
+    python linux/mujoco_control.py --pick [--at -0.70,-0.16,0.30] [--turn 90] [--lift 0.15] [--zspeed 0.03] [--cycles 2]
   Enter sends the whole demo trajectory, Space stops it.
 
 If the pendant program (External Control) has stopped, the first Enter starts it over the robot's dashboard
@@ -432,8 +432,6 @@ def main():
     rx.bind(("0.0.0.0", args.port))
     rx.setblocking(False)
     tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    # macOS limits a UDP datagram to the send buffer size (9216 B by default); demo trajectories are bigger
-    tx.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
 
     keys = queue.Queue()
     status = {}

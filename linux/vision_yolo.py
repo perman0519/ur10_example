@@ -1,8 +1,8 @@
 """Object detection with YOLO (segmentation) -> object pose in the ROBOT base frame -> UDP to MuJoCo.
 
-    python mac/vision_yolo.py                          # the 27 table-top classes in CLASSES
-    python mac/vision_yolo.py --classes "cup,bottle"   # only these (any of the 80 COCO names)
-    python mac/vision_yolo.py --classes all            # all 80 COCO classes
+    python linux/vision_yolo.py                          # the 27 table-top classes in CLASSES
+    python linux/vision_yolo.py --classes "cup,bottle"   # only these (any of the 80 COCO names)
+    python linux/vision_yolo.py --classes all            # all 80 COCO classes
 
 Needs models/camera_c920.json (lens) and models/camera_extrinsic.json (camera <-> robot) from
 calibrate_camera.py / calibrate_extrinsic.py, with the camera still in the same place.
@@ -53,7 +53,7 @@ DEFAULT_HEIGHT = 0.050  # classes not in HEIGHTS (with --classes all)
 
 def load_extrinsic():
     if not EXTRINSIC.exists():
-        raise SystemExit("models/camera_extrinsic.json missing: run mac/calibrate_extrinsic.py first")
+        raise SystemExit("models/camera_extrinsic.json missing: run linux/calibrate_extrinsic.py first")
     c = json.loads(EXTRINSIC.read_text())
     xy = np.array(list(c["robot_xy"].values()))
     box = (xy.min(0) - TABLE_MARGIN, xy.max(0) + TABLE_MARGIN)

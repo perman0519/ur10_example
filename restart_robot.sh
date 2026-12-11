@@ -12,21 +12,21 @@ ROBOT_IP=${ROBOT_IP:-192.168.0.100}
 PLAY=false
 [ "${1:-}" = "--play" ] && PLAY=true
 
-dash() { { printf '%s\n' "$1"; sleep 0.5; } | nc -G 2 -w 2 "$ROBOT_IP" 29999 2>/dev/null | tail -1; }
+dash() { { printf '%s\n' "$1"; sleep 0.5; } | nc -w 2 "$ROBOT_IP" 29999 2>/dev/null | tail -1; }
 say() { printf '\n== %s\n' "$*"; }
 
-# 1. Docker Desktop
+# 1. Docker daemon
 if ! docker info >/dev/null 2>&1; then
-    say "Docker is not running -> starting Docker Desktop"
-    open -a Docker
-    for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 2; done
-    docker info >/dev/null 2>&1 || { echo "Docker did not start. Open Docker Desktop and run this again."; exit 1; }
+    say "Docker is not running -> sudo systemctl start docker"
+    sudo systemctl start docker
+    for _ in $(seq 1 30); do docker info >/dev/null 2>&1 && break; sleep 1; done
+    docker info >/dev/null 2>&1 || { echo "Docker did not start (or this user is not in the docker group). Check 'systemctl status docker'."; exit 1; }
 fi
 
 # 2. Robot reachable and powered
 say "robot $ROBOT_IP"
-if ! ping -c 1 -t 2 "$ROBOT_IP" >/dev/null 2>&1; then
-    echo "no ping: check the LAN cable and the Mac Ethernet IP (README step 0)."
+if ! ping -c 1 -W 2 "$ROBOT_IP" >/dev/null 2>&1; then
+    echo "no ping: check the LAN cable and the PC Ethernet IP (README step 0)."
     exit 1
 fi
 MODE=$(dash robotmode); SAFE=$(dash safetymode)
@@ -75,6 +75,6 @@ if $PLAY; then
     sleep 2
 fi
 case "$(dash programState)" in
-    PLAYING*) echo "pendant program: PLAYING -> ready. Run mjpython mac/mujoco_control.py" ;;
+    PLAYING*) echo "pendant program: PLAYING -> ready. Run python linux/mujoco_control.py" ;;
     *) echo "pendant program: $(dash programState) -> press Play on the pendant (or ./restart_robot.sh --play)" ;;
 esac

@@ -1,6 +1,6 @@
 """Camera <-> robot calibration with the 4 table markers (id 0-3) -> models/camera_extrinsic.json
 
-    python mac/calibrate_extrinsic.py          # camera fixed in its final place, Docker running
+    python linux/calibrate_extrinsic.py          # camera fixed in its final place, Docker running
 
 The camera must not move afterwards (re-run this if it does). Close mujoco_control.py first:
 this script reads the robot joint angles from the bridge on UDP 9870 itself.

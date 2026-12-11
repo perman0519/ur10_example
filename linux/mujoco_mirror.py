@@ -1,9 +1,8 @@
-"""Mirror the real UR10 in MuJoCo (runs natively on macOS).
+"""Mirror the real UR10 in MuJoCo (runs natively on Ubuntu 24.04).
 
-    mjpython mac/mujoco_mirror.py            # receive joint angles over UDP from the Docker bridge
-    mjpython mac/mujoco_mirror.py --demo     # no robot / no Docker: sine-wave motion
+    python linux/mujoco_mirror.py            # receive joint angles over UDP from the Docker bridge
+    python linux/mujoco_mirror.py --demo     # no robot / no Docker: sine-wave motion
 
-On macOS the passive viewer must be started with `mjpython` (installed with `pip install mujoco`).
 Read-only: nothing is ever sent to the robot.
 """
 import argparse

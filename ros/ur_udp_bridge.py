@@ -1,16 +1,16 @@
-"""UDP <-> ROS 2 bridge between the Mac (MuJoCo) and the UR driver, running inside Docker.
+"""UDP <-> ROS 2 bridge between the host PC (MuJoCo) and the UR driver, running inside Docker.
 
-Robot -> Mac  (to UDP_HOST:UDP_PORT)
+Robot -> host (to UDP_HOST:UDP_PORT)
     {"q": [6 rad], "t": stamp}                        every /joint_states message
     {"status": {...}}                                  2 Hz: program running, last goal state, message
 
-Mac -> Robot  (listens on 0.0.0.0:CMD_PORT)
+host -> Robot (listens on 0.0.0.0:CMD_PORT)
     {"cmd": "move", "q": [6 rad], "id": n}           move to joint target (safely time-scaled)
     {"cmd": "traj", "dt": s, "points": [[6 rad], ...]} play a sampled trajectory (e.g. the demo motion);
                                                        first point must equal the current pose
     {"cmd": "stop"}                                    cancel the running goal -> robot holds position
 
-Safety (enforced here, independent of the Mac side):
+Safety (enforced here, independent of the host side):
   * rejects targets outside joint limits / wrong length / NaN
   * duration = max(MIN_DURATION, max|dq| / MAX_JOINT_VEL)   (pendant speed slider scales it further)
   * trajectories: every segment must stay under MAX_JOINT_VEL, start at the current pose, end at rest
@@ -118,7 +118,7 @@ class Bridge(Node):
             f"max {math.degrees(MAX_JOINT_VEL):.0f} deg/s, min {MIN_DURATION:.1f} s, "
             f"require program: {REQUIRE_PROGRAM}")
 
-    # ---------------- robot -> mac ----------------
+    # ---------------- robot -> host ----------------
     def on_js(self, msg: JointState):
         idx = {n: i for i, n in enumerate(msg.name)}
         q = []
@@ -160,7 +160,7 @@ class Bridge(Node):
                                f"{self.message}{frozen}")
         self.n_sent = 0
 
-    # ---------------- mac -> robot ----------------
+    # ---------------- host -> robot ----------------
     def rx_loop(self):
         while rclpy.ok():
             try:

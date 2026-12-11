@@ -3,7 +3,7 @@
     python tools/make_charuco_sheet.py      -> docs/charuco_A4.pdf
 
 Print at 100 % ("actual size"), glue/tape it FLAT on cardboard or a clipboard, then measure one square:
-if it is not 25.0 mm, pass the measured value to mac/calibrate_camera.py --square.
+if it is not 25.0 mm, pass the measured value to linux/calibrate_camera.py --square.
 Board: 7 x 10 squares, 25 mm squares, 18 mm markers, DICT_5X5_100 (different dictionary from the
 4x4 object/table markers, so the two never get confused).
 """

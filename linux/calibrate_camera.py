@@ -1,7 +1,7 @@
 """Camera (lens) calibration with the printed ChArUco board -> models/camera_c920.json
 
-    python mac/calibrate_camera.py                 # camera 0, 1920x1080 (FHD)
-    python mac/calibrate_camera.py --square 24.8   # if your printed square is not exactly 25 mm
+    python linux/calibrate_camera.py                 # camera 0, 1920x1080 (FHD)
+    python linux/calibrate_camera.py --square 24.8   # if your printed square is not exactly 25 mm
 
 Window keys
   Space : capture the current view (only when enough board corners are seen)
@@ -95,12 +95,13 @@ def main():
 
     board = make_board(args.square)
     detector = cv2.aruco.CharucoDetector(board)
-    cap = cv2.VideoCapture(args.cam, cv2.CAP_AVFOUNDATION)
+    cap = cv2.VideoCapture(args.cam, cv2.CAP_V4L2)
     if not cap.isOpened():
-        raise SystemExit(f"camera {args.cam} did not open (permission?)")
+        raise SystemExit(f"camera {args.cam} did not open (/dev/video*? user in the video group?)")
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
-    cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)  # focus changes the intrinsics; may be ignored by macOS
+    cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)  # focus changes the intrinsics
 
     views, auto, last_auto, last_c = [], False, 0.0, None
     msg = "Space = capture, a = auto, c = calibrate"

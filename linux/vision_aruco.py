@@ -1,15 +1,15 @@
 """Live ArUco marker detection from a USB webcam (step 1 of the vision work).
 
-    python mac/vision_aruco.py                 # camera 0 (the C920 here), window, q / Esc = quit
-    python mac/vision_aruco.py --cam 1         # other camera (built-in FaceTime)
-    python mac/vision_aruco.py --snapshot out.jpg   # one frame, no window: print detections and save image
+    python linux/vision_aruco.py                 # camera 0 (the C920 here), window, q / Esc = quit
+    python linux/vision_aruco.py --cam 1         # other camera (e.g. the laptop's built-in webcam)
+    python linux/vision_aruco.py --snapshot out.jpg   # one frame, no window: print detections and save image
 
 Shows every DICT_4X4_50 marker with its id, 3-D axes and distance from the camera.
 Marker sizes: id 0-3 = 80 mm (table references), id 10-15 = 50 mm (objects); see tools/make_aruco_sheet.py.
 
 Camera intrinsics: models/camera_c920.json if present (from a checkerboard calibration, next step),
 otherwise a nominal C920 model (70.4 deg horizontal FOV, no distortion) -> distances good to a few %.
-Run it from Terminal / iTerm with camera permission (System Settings > Privacy & Security > Camera).
+The user needs access to /dev/video* (member of the `video` group).
 """
 import argparse
 import json
@@ -58,9 +58,10 @@ _windows = set()
 
 
 def open_camera(idx, w=CAM_W, h=CAM_H):
-    cap = cv2.VideoCapture(idx, cv2.CAP_AVFOUNDATION)
+    cap = cv2.VideoCapture(idx, cv2.CAP_V4L2)
     if not cap.isOpened():
-        raise SystemExit(f"camera {idx} did not open (permission? other app using it?)")
+        raise SystemExit(f"camera {idx} did not open (/dev/video*? user in the video group? other app using it?)")
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, w)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
     for _ in range(40):  # first frames are black while the camera adjusts exposure
