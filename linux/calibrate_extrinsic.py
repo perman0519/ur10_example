@@ -1,6 +1,6 @@
 """Camera <-> robot calibration with the 4 table markers (id 0-3) -> models/camera_extrinsic.json
 
-    python linux/calibrate_extrinsic.py          # camera fixed in its final place, Docker running
+    python linux/calibrate_extrinsic.py          # camera fixed in its final place, ./run_robot.sh running
 
 The camera must not move afterwards (re-run this if it does). Close mujoco_control.py first:
 this script reads the robot joint angles from the bridge on UDP 9870 itself.
@@ -153,8 +153,8 @@ def main():
             cv2.putText(frame, label, (int(c[0]) + round(10 * fs), int(c[1]) - round(10 * fs)), cv2.FONT_HERSHEY_SIMPLEX, 0.6 * fs, (0, 255, 255), 2 * lw)
         fl = robot.flange() if live else None
         top = (f"flange mm ({fl[0] * 1000:.0f}, {fl[1] * 1000:.0f}, {fl[2] * 1000:.0f})" if live
-               else "ROBOT DATA FROZEN: docker compose up -d --force-recreate" if robot.frozen
-               else "NO ROBOT DATA (docker up? port free?)")
+               else "ROBOT DATA FROZEN: ./restart_robot.sh" if robot.frozen
+               else "NO ROBOT DATA (./run_robot.sh running? port free?)")
         cv2.putText(frame, f"{top}   recorded {sorted(recorded)}   intrinsics {kind}", (15, round(30 * fs)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.65 * fs, (0, 255, 0) if live else (0, 0, 255), 2 * lw)
         cv2.putText(frame, msg, (15, round(60 * fs)), cv2.FONT_HERSHEY_SIMPLEX, 0.65 * fs, (0, 255, 255), 2 * lw)

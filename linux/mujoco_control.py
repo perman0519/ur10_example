@@ -8,7 +8,7 @@ Set the target with either
   * IK drag   : double-click the orange ball (select), then Ctrl + right-drag = move (+Shift: horizontal),
                 Ctrl + left-drag = rotate
 Keys
-  Enter : send target to the robot (moves slowly, time-scaled in the Docker bridge)
+  Enter : send target to the robot (moves slowly, time-scaled in the bridge)
   Space : STOP (cancel the running move, robot holds position)
   `     : reset target to the current real pose  (backtick, left of 1)
 
@@ -597,7 +597,7 @@ def main():
                         if not fresh:
                             problem = "no live robot data"
                         elif frozen:
-                            problem = "robot data frozen (brakes on? driver lost RTDE -> docker compose up -d --force-recreate)"
+                            problem = "robot data frozen (brakes on? driver lost RTDE -> ./restart_robot.sh)"
                         elif status.get("require_program", True) and status.get("program_running") is not True:
                             problem = start_pendant_program(args.robot_ip)
                         elif busy:
@@ -632,7 +632,7 @@ def main():
                         if not fresh:
                             problem = "no live robot data"
                         elif frozen:
-                            problem = "robot data frozen (brakes on? driver lost RTDE -> docker compose up -d --force-recreate)"
+                            problem = "robot data frozen (brakes on? driver lost RTDE -> ./restart_robot.sh)"
                         elif status.get("require_program", True) and status.get("program_running") is not True:
                             problem = start_pendant_program(args.robot_ip)
                         else:
@@ -653,7 +653,7 @@ def main():
             viewer.set_texts([
                 (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_TOPLEFT,
                  "robot\nprogram\nbridge\ngoal\n\ntarget TCP mm\ntarget - real deg\n" + ("IK error mm\n" if was_dragging else "") + "\n",
-                 f"{('FROZEN - docker compose up -d --force-recreate' if frozen else 'LIVE') if fresh else 'NO DATA'}\n"
+                 f"{('FROZEN - ./restart_robot.sh' if frozen else 'LIVE') if fresh else 'NO DATA'}\n"
                  f"{'RUNNING' if prog else ('stopped' if prog is False else 'unknown')}\n"
                  f"{status.get('msg', '-')}\n{status.get('goal', '-')}\n\n"
                  f"({tcp[0]:.0f}, {tcp[1]:.0f}, {tcp[2]:.0f})\n"

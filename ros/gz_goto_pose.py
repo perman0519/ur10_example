@@ -8,7 +8,7 @@ not our FK, not ROS TF.  tool0 sits at the wrist_3_link origin, so the measured
 pose is wrist_3_link expressed in base_link.
 
   python3 gz_goto_pose.py --xyz 0.6,0.2,0.4 --rpy 180,0,0
-  python3 gz_goto_pose.py --scenario 10 --seed 1 --out /out
+  python3 gz_goto_pose.py --scenario 10 --seed 1 --out out
 """
 import argparse
 import json
@@ -376,7 +376,7 @@ def main():
     ap.add_argument("--scenario", type=int, metavar="N", help="run N random reachable targets")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--max-vel", type=float, default=0.8, help="max joint speed [rad/s]")
-    ap.add_argument("--out", default="/out", help="directory for gz_scenario.json/.srt")
+    ap.add_argument("--out", default="out", help="directory for gz_scenario.json/.srt")
     ap.add_argument("--t0-file", help="file holding the recording start (epoch s) to time the .srt")
     args = ap.parse_args()
     if bool(args.xyz) == bool(args.scenario):

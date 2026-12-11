@@ -1,10 +1,9 @@
 #!/bin/bash
-# Starts the UR driver inside Docker.
+# Starts the UR driver (native ROS 2 Jazzy; run through ./run_robot.sh, which loads .env).
 #
 # Why a wrapper: the robot-side External Control script stops the pendant program when it
 # does not receive a command from the driver within `robot_receive_timeout` (default 40 ms).
-# Docker on the host PC is not real-time; stalls of 50-150 ms made the program stop after a few
-# seconds. The timeout is not a launch argument, so we generate a copy
+# Under Docker on macOS, stalls of 50-150 ms made the program stop after a few seconds. The timeout is not a launch argument, so we generate a copy
 # of the official ur.urdf.xacro that passes ROBOT_RECEIVE_TIMEOUT to the ros2_control macro.
 set -e
 source /opt/ros/jazzy/setup.bash

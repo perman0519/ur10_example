@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# Gazebo UR10 goto-pose, recorded to video.
-#   docker compose --profile gz run --rm gazebo        10-trial scenario (SEED=1 TRIALS=10 by default)
-#   docker compose --profile gz run --rm gazebo bash /ros/gz_scenario.sh --xyz 0.6,0.2,0.4 --rpy 180,0,0
-# Outputs in /out: gz_scenario.mp4 (captions burned in), gz_scenario.json, gz_scenario.srt, gz_sim.log
+# Gazebo UR10 goto-pose, recorded to video (native ROS 2 Jazzy, headless Xvfb display).
+#   ros/gz_scenario.sh                                 10-trial scenario (SEED=1 TRIALS=10 by default)
+#   ros/gz_scenario.sh --xyz 0.6,0.2,0.4 --rpy 180,0,0
+# Outputs in out/: gz_scenario.mp4 (captions burned in), gz_scenario.json, gz_scenario.srt, gz_sim.log
 # Exit code: 0 only if every move ends within 1 cm of its target.
 set -u
 set +u; source /opt/ros/jazzy/setup.bash; set -u
 
-OUT=/out
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+OUT=${OUT:-$REPO/out}
 SEED=${SEED:-1}
 TRIALS=${TRIALS:-10}
 export DISPLAY=:99
+export ROS_DOMAIN_ID=${GZ_DOMAIN_ID:-42}
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+export LIBGL_ALWAYS_SOFTWARE=1
 mkdir -p "$OUT"
 rm -f "$OUT"/gz_scenario.* "$OUT"/raw.mp4 "$OUT"/rec_t0
 
@@ -28,7 +32,7 @@ sleep 1
 
 echo "[gz_scenario] starting Gazebo (ur10)..."
 setsid ros2 launch ur_simulation_gz ur_sim_control.launch.py ur_type:=ur10 \
-  launch_rviz:=false gazebo_gui:=true world_file:=/ros/gz/ur10_scenario.sdf \
+  launch_rviz:=false gazebo_gui:=true world_file:="$REPO/ros/gz/ur10_scenario.sdf" \
   >"$OUT/gz_sim.log" 2>&1 &
 pids+=($!)
 
@@ -49,7 +53,7 @@ setsid ffmpeg -loglevel error -y -f x11grab -draw_mouse 0 -framerate 10 -video_s
 rec=$!
 
 if [ $# -eq 0 ]; then set -- --scenario "$TRIALS" --seed "$SEED"; fi
-python3 -u /ros/gz_goto_pose.py "$@" --out "$OUT" --t0-file "$OUT/rec_t0"
+/usr/bin/python3 -u "$REPO/ros/gz_goto_pose.py" "$@" --out "$OUT" --t0-file "$OUT/rec_t0"
 rc=$?
 
 kill -INT "$rec"

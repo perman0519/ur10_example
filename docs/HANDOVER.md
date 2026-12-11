@@ -8,7 +8,7 @@
 ## 0. 인수받자마자 확인할 것
 
 1. **README 맨 위와 "안전 주의"의 "읽기 전용" 문구는 예전 내용입니다.** 지금은 PC에서 로봇에 동작 명령을 보냅니다.
-2. **`ubuntu` 브랜치는 macOS 구성을 Ubuntu 24.04용으로 옮긴 것입니다.** 아래 "되는 것"은 macOS에서 실제 로봇으로 확인한 내용이고, Ubuntu에서는 아직 실제 로봇으로 확인하지 않았습니다.
+2. **`ubuntu` 브랜치는 macOS + Docker 구성을 Ubuntu 24.04 직접 실행(Docker 없음)으로 옮긴 것입니다.** 아래 "되는 것"은 macOS에서 실제 로봇으로 확인한 내용이고, Ubuntu에서는 아직 실제 로봇으로 확인하지 않았습니다.
 3. **3D 물체 모델과 YOLO 가중치는 git에 없습니다.** 새 컴퓨터라면 6장의 준비 단계를 먼저 하세요.
 
 ---
@@ -20,7 +20,7 @@ Ubuntu 24.04 PC 한 대로 실제 UR10을 MuJoCo 화면에서 보고 조종합�
 ```
 [UR10 CB3 192.168.0.100] ──랜선 직결── [Ubuntu PC 이더넷 192.168.0.20]
   펜던트: External Control 프로그램         │
-                                          ├─ Docker (ROS 2 Jazzy)
+                                          ├─ ROS 2 Jazzy (apt 설치, ./run_robot.sh)
                                           │    driver: ur_robot_driver (포트 32001~32004)
                                           │    bridge: ros/ur_udp_bridge.py
                                           │       → UDP 9870: 관절 값·상태를 호스트로
@@ -68,18 +68,17 @@ Ubuntu 24.04 PC 한 대로 실제 UR10을 MuJoCo 화면에서 보고 조종합�
 ## 3. 매일 시작하는 순서
 
 1. 랜선을 연결하고 로봇 전원을 켭니다. 펜던트에서 **ON → START**로 브레이크를 풉니다.
-2. Docker 데몬이 떠 있는지 확인합니다(`systemctl is-active docker`). 꺼져 있으면 다음 단계 스크립트가 `sudo systemctl start docker`로 켭니다.
-3. 저장소 폴더에서:
+2. 저장소 폴더에서:
    ```bash
    ./restart_robot.sh --play
    ```
    - 로봇 ping, 로봇 상태(RUNNING/NORMAL)를 확인합니다.
-   - 드라이버와 브리지 컨테이너를 새로 띄웁니다.
+   - 드라이버와 브리지를 새로 띄웁니다(`./run_robot.sh`).
    - 관절 데이터가 들어올 때까지 기다립니다. `live data OK: joint_states 125 Hz`가 나와야 합니다.
    - `--play`: 펜던트 프로그램을 원격으로 Play합니다. 빼면 펜던트에서 직접 Play를 누릅니다.
-   - **한 번에 하나만** 실행하세요. 두 개가 겹치면 "No such container" 오류가 납니다.
-4. 원하는 모드를 실행합니다 (4장).
-5. 처음 몇 번은 **펜던트 속도 슬라이더를 30~50%**로 낮추고 비상정지 버튼을 손에 두세요. 지금 최고 속도가 빠릅니다 (115°/s).
+   - **한 번에 하나만** 실행하세요. 두 개가 겹치면 드라이버가 서로 끄고 켜기를 반복합니다.
+3. 원하는 모드를 실행합니다 (4장).
+4. 처음 몇 번은 **펜던트 속도 슬라이더를 30~50%**로 낮추고 비상정지 버튼을 손에 두세요. 지금 최고 속도가 빠릅니다 (115°/s).
 
 화면 왼쪽 위에 `LIVE`, `program RUNNING`이 보이면 준비된 것입니다.
 
@@ -145,7 +144,7 @@ python linux/mujoco_control.py --vision       # 터미널 2
 
 ## 6. 새 컴퓨터에서 준비하기
 
-1. Docker 이미지를 빌드합니다: `docker compose build`
+1. ROS 2 Jazzy와 UR 드라이버를 apt로 설치합니다 (README 2단계). 실시간 우선순위 설정도 같이 하세요.
 2. 파이썬 패키지를 설치합니다. 아래는 macOS에서 쓰던 버전입니다. Ubuntu에서는 venv를 만들어 설치하세요(24.04 시스템 파이썬에 직접 `pip install`은 막혀 있음).
 
    | 패키지 | 버전 |
@@ -166,15 +165,15 @@ python linux/mujoco_control.py --vision       # 터미널 2
 
 | 증상 | 원인 | 해결 |
 |---|---|---|
-| 화면에 `NO DATA` 또는 `FROZEN` | PC가 절전에서 깨거나 Docker가 재시작되면 드라이버가 로봇 데이터를 놓침. 로봇을 재부팅해도 같음 | `./restart_robot.sh --play` |
-| 동작 중 멈추고 펜던트 프로그램도 꺼짐 (로그에 `path tolerance violation` → `Connection to reverse interface dropped`) | PC가 바빠서(YOLO + MuJoCo + Docker) 드라이버가 잠깐 멈춤. 펜던트 프로그램에 Loop를 넣어도 해결되지 않음 | Enter 두 번 (자동 Play 후 전송). 자주 생기면 YOLO를 `--imgsz 960`으로 |
+| 화면에 `NO DATA` 또는 `FROZEN` | PC가 절전에서 깨거나 드라이버가 재시작되면 드라이버가 로봇 데이터를 놓침. 로봇을 재부팅해도 같음 | `./restart_robot.sh --play` |
+| 동작 중 멈추고 펜던트 프로그램도 꺼짐 (로그에 `path tolerance violation` → `Connection to reverse interface dropped`) | PC가 바빠서(YOLO + MuJoCo) 드라이버가 잠깐 멈춤. 펜던트 프로그램에 Loop를 넣어도 해결되지 않음 | Enter 두 번 (자동 Play 후 전송). 자주 생기면 YOLO를 `--imgsz 960`으로 |
 | 드라이버 프로세스가 죽음 (로그에 `process has died ... exit code -11`) | 위와 같은 상황이 심할 때 | `./restart_robot.sh --play` |
 | `restart`만 했더니 브리지가 "Network is unreachable" | 브리지가 드라이버의 옛 네트워크에 붙어 있음 | 항상 `up -d --force-recreate` 사용 (스크립트가 이렇게 함) |
 | 드라이버 로그 `speed_slider_mask is currently controlled by another RTDE client` | 펜던트의 EtherNet/IP가 켜져 있음 | 설치 탭에서 끄고 저장한 뒤 재시작 |
 | `calibration parameters ... don't match` | 로봇 개체별 보정값을 안 씀 | 동작에는 문제없음. 무시 |
 | 인식된 물체 크기가 실제보다 큼 (약 25%) | 카메라가 멀리서 비스듬히 봐서 옆면까지 잡힘 | 위치와 방향은 쓸 만함. 크기는 참고용 |
 
-로그 보기: `docker logs --tail 50 ur10_driver`, `docker logs --tail 5 ur10_bridge`. 브리지는 5초마다 `joint_states N Hz | goal | 메시지`를 찍습니다. 125 Hz 근처가 정상입니다.
+로그 보기: `tail -50 logs/driver.log`, `tail -5 logs/bridge.log` (또는 `./run_robot.sh status`). 브리지는 5초마다 `joint_states N Hz | goal | 메시지`를 찍습니다. 125 Hz 근처가 정상입니다.
 
 ---
 
@@ -184,8 +183,8 @@ python linux/mujoco_control.py --vision       # 터미널 2
 |---|---|---|
 | `MAX_JOINT_VEL` | 2.0 rad/s (115°/s) | UR10 하드웨어 최대(베이스·어깨 120°/s) 바로 아래. 사용자 요청으로 34°/s에서 올림. 위험하면 낮추세요 |
 | `MIN_DURATION` | 1.0 s | 짧은 이동의 최소 시간 |
-| `PATH_TOLERANCE` | 0.5 rad | 계획보다 이만큼 뒤처지면 중단. 드라이버 기본값 0.2로는 빠른 속도에서 Docker가 0.1초만 멈춰도 중단돼서 늘림 |
-| `ROBOT_RECEIVE_TIMEOUT` | 0.2 s | 로봇이 드라이버 명령을 이 시간 안에 못 받으면 프로그램을 끔. 기본값 40 ms는 Docker가 잠깐 멈출 때 너무 짧음 (`ros/start_driver.sh`가 xacro를 고쳐서 넘김) |
+| `PATH_TOLERANCE` | 0.5 rad | 계획보다 이만큼 뒤처지면 중단. 드라이버 기본값 0.2로는 macOS Docker에서 0.1초만 멈춰도 중단돼서 늘림. Ubuntu 직접 실행에서는 줄여 볼 수 있음 |
+| `ROBOT_RECEIVE_TIMEOUT` | 0.2 s | 로봇이 드라이버 명령을 이 시간 안에 못 받으면 프로그램을 끔. 기본값 40 ms는 macOS Docker에 너무 짧았음. Ubuntu 직접 실행에서는 줄여 볼 수 있음 (`ros/start_driver.sh`가 xacro를 고쳐서 넘김) |
 | `REQUIRE_PROGRAM` | true | 펜던트 프로그램이 실행 중일 때만 동작 명령을 받음 |
 
 속도 계획은 호스트 쪽에서 이 제한의 0.9배(`--speed`)로 합니다. 브리지는 받은 궤적이 제한을 넘으면 거부하고, 펜던트 속도 슬라이더 비율이 그 위에 다시 곱해집니다.
@@ -198,7 +197,7 @@ python linux/mujoco_control.py --vision       # 터미널 2
 |---|---|
 | `restart_robot.sh` | 데이터가 끊겼을 때 복구 (3장) |
 | `.env` | IP, 포트, 속도 제한 |
-| `docker-compose.yml`, `docker/` | 드라이버·브리지 컨테이너 (Gazebo는 `--profile gz`) |
+| `run_robot.sh` | 드라이버·브리지 시작/종료, 로그는 `logs/` |
 | `ros/start_driver.sh` | 드라이버 실행 (포트 32001~32004, 수신 타임아웃) |
 | `ros/ur_udp_bridge.py` | ROS 2 ↔ 호스트 UDP. 속도 제한, 범위 검사, 프로그램 실행 여부 확인 |
 | `linux/mujoco_control.py` | 메인 앱: 화면, IK, 충돌 검사, 모드, 비전 수신, 펜던트 자동 Play |

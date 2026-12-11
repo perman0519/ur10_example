@@ -1,10 +1,10 @@
-"""UDP <-> ROS 2 bridge between the host PC (MuJoCo) and the UR driver, running inside Docker.
+"""UDP <-> ROS 2 bridge between the host PC (MuJoCo) and the UR driver (native ROS 2 Jazzy).
 
 Robot -> host (to UDP_HOST:UDP_PORT)
     {"q": [6 rad], "t": stamp}                        every /joint_states message
     {"status": {...}}                                  2 Hz: program running, last goal state, message
 
-host -> Robot (listens on 0.0.0.0:CMD_PORT)
+host -> Robot (listens on 127.0.0.1:CMD_PORT)
     {"cmd": "move", "q": [6 rad], "id": n}           move to joint target (safely time-scaled)
     {"cmd": "traj", "dt": s, "points": [[6 rad], ...]} play a sampled trajectory (e.g. the demo motion);
                                                        first point must equal the current pose
@@ -84,13 +84,13 @@ def resolve(host, tries=30):
 class Bridge(Node):
     def __init__(self):
         super().__init__("ur_udp_bridge")
-        host = os.environ.get("UDP_HOST", "host.docker.internal")
+        host = os.environ.get("UDP_HOST", "127.0.0.1")
         self.out_addr = (resolve(host), int(os.environ.get("UDP_PORT", "9870")))
         cmd_port = int(os.environ.get("CMD_PORT", "9871"))
 
         self.out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.inp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.inp.bind(("0.0.0.0", cmd_port))
+        self.inp.bind(("127.0.0.1", cmd_port))
 
         self.q = None
         self.q_time = 0.0
@@ -154,7 +154,7 @@ class Bridge(Node):
         self.out.sendto(json.dumps({"status": st}).encode(), self.out_addr)
 
     def report(self):
-        frozen = " | DATA FROZEN (robot off/brakes on, or driver lost RTDE -> docker compose up -d --force-recreate)" \
+        frozen = " | DATA FROZEN (robot off/brakes on, or driver lost RTDE -> ./restart_robot.sh)" \
             if self.frozen() else ""
         self.get_logger().info(f"joint_states {self.n_sent / 5:.0f} Hz | goal: {self.goal_state} | "
                                f"{self.message}{frozen}")

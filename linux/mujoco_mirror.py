@@ -1,7 +1,7 @@
 """Mirror the real UR10 in MuJoCo (runs natively on Ubuntu 24.04).
 
-    python linux/mujoco_mirror.py            # receive joint angles over UDP from the Docker bridge
-    python linux/mujoco_mirror.py --demo     # no robot / no Docker: sine-wave motion
+    python linux/mujoco_mirror.py            # receive joint angles over UDP from the bridge (./run_robot.sh)
+    python linux/mujoco_mirror.py --demo     # no robot / no driver: sine-wave motion
 
 Read-only: nothing is ever sent to the robot.
 """
@@ -46,7 +46,7 @@ def main():
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.bind(("0.0.0.0", args.port))
         sock.setblocking(False)
-        print(f"listening on udp://0.0.0.0:{args.port}  (waiting for the Docker bridge...)")
+        print(f"listening on udp://0.0.0.0:{args.port}  (waiting for the bridge...)")
 
     q = HOME.copy()
     last_rx = None
