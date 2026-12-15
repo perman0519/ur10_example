@@ -1,14 +1,12 @@
 """Mirror the real UR10 in MuJoCo (runs natively on macOS).
 
-    mjpython mac/mujoco_mirror.py            # receive joint angles over UDP from the Docker bridge
-    mjpython mac/mujoco_mirror.py --demo     # no robot / no Docker: sine-wave motion
+    mjpython mac/mujoco_mirror.py            # receive joint angles from the Jetson (foxglove_bridge, SSH tunnel)
+    mjpython mac/mujoco_mirror.py --demo     # no robot: sine-wave motion
 
 On macOS the passive viewer must be started with `mjpython` (installed with `pip install mujoco`).
 Read-only: nothing is ever sent to the robot.
 """
 import argparse
-import json
-import socket
 import time
 from pathlib import Path
 
@@ -16,7 +14,9 @@ import mujoco
 import mujoco.viewer
 import numpy as np
 
-MODEL = Path(__file__).resolve().parent.parent / "models" / "ur10_cb3.xml"
+from robot_link import RobotLink
+
+MODEL = Path(__file__).resolve().parent.parent / "models" / "ur10_table_scene.xml"
 HOME = np.array([0.0, -np.pi / 2, 0.0, -np.pi / 2, 0.0, 0.0])
 
 
@@ -35,19 +35,14 @@ def rotvec(xmat):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true", help="animate without a robot")
-    ap.add_argument("--port", type=int, default=9870)
+    ap.add_argument("--foxglove", default="ws://127.0.0.1:8765", help="foxglove_bridge on the Jetson (SSH tunnel)")
     args = ap.parse_args()
 
     m = mujoco.MjModel.from_xml_path(str(MODEL))
     d = mujoco.MjData(m)
-    tool = m.site("tool0").id
+    tool = m.site("ur_tool0").id
 
-    sock = None
-    if not args.demo:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.bind(("0.0.0.0", args.port))
-        sock.setblocking(False)
-        print(f"listening on udp://0.0.0.0:{args.port}  (waiting for the Docker bridge...)")
+    link = None if args.demo else RobotLink(args.foxglove)
 
     q = HOME.copy()
     last_rx = None
@@ -67,16 +62,9 @@ def main():
                 t = now - t0
                 q = HOME + 0.5 * np.sin(0.3 * t * np.array([0.5, 0.4, 0.6, 0.7, 0.8, 0.9]))
             else:
-                # drain the socket, keep only the newest sample
-                while True:
-                    try:
-                        pkt, _ = sock.recvfrom(4096)
-                    except BlockingIOError:
-                        break
-                    msg = json.loads(pkt)
-                    if "q" not in msg:  # status packets are for mujoco_control.py
-                        continue
-                    q = np.array(msg["q"], dtype=float)
+                q_new, _ = link.poll()
+                if q_new is not None:
+                    q = np.array(q_new, dtype=float)
                     last_rx = now
                     n_rx += 1
 
@@ -89,7 +77,7 @@ def main():
                 pos = d.site_xpos[tool]
                 rv = rotvec(d.site_xmat[tool].reshape(3, 3))
                 status = "demo" if args.demo else (
-                    "NO DATA" if last_rx is None or now - last_rx > 1.0 else f"{n_rx / (now - last_print):.0f} Hz")
+                    "NO DATA: " + link.note if last_rx is None or now - last_rx > 1.0 else f"{n_rx / (now - last_print):.0f} Hz")
                 print(f"[{status:>8}] q(deg)={np.degrees(q).round(1).tolist()}  "
                       f"TCP mm=({pos[0]*1000:.1f}, {pos[1]*1000:.1f}, {pos[2]*1000:.1f})  "
                       f"rotvec=({rv[0]:.3f}, {rv[1]:.3f}, {rv[2]:.3f})")
