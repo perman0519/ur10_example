@@ -10,6 +10,14 @@ host -> Robot (listens on 127.0.0.1:CMD_PORT)
                                                        first point must equal the current pose
     {"cmd": "stop"}                                    cancel the running goal -> robot holds position
 
+The same messages go over two ROS topics (std_msgs/String, JSON), for MuJoCo on another computer through
+foxglove_bridge (mac/robot_link.py):
+    /mujoco/state     "q" messages (max STATE_HZ) and "status", each with "now" = time of this computer
+    /mujoco/command   as above, plus
+                      "seen": the newest "now" the sender had -> late move / traj / play commands are rejected
+                      "id":   echoed as "last_id" in the status
+    {"cmd": "play"}   start the pendant program loaded on the robot (dashboard server)
+
 Safety (enforced here, independent of the host side):
   * rejects targets outside joint limits / wrong length / NaN
   * duration = max(MIN_DURATION, max|dq| / MAX_JOINT_VEL)   (pendant speed slider scales it further)
@@ -33,7 +41,7 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 UR_JOINTS = [
@@ -54,6 +62,9 @@ REQUIRE_PROGRAM = os.environ.get("REQUIRE_PROGRAM", "true").lower() != "false"
 USE_MOCK = os.environ.get("USE_MOCK", "false").lower() == "true"  # mock hardware has no encoder noise
 ACTION = "/scaled_joint_trajectory_controller/follow_joint_trajectory"
 FROZEN_S = 2.0
+STATE_HZ = 50.0
+MAX_COMMAND_AGE = 1.0  # s, round trip: state message -> sender -> command
+ROBOT_IP = os.environ.get("ROBOT_IP", "192.168.0.100")
 TRAJ_MAX_POINTS = 1500
 TRAJ_MAX_SECONDS = 360.0  # pick demo runs 3-5 min
 
@@ -70,6 +81,29 @@ STATUS_NAMES = {
 
 def to_duration(t):
     return Duration(sec=int(t), nanosec=int((t % 1) * 1e9))
+
+
+def start_pendant_program(ip):
+    """Play the program loaded on the pendant (External Control) over the dashboard server.
+    The program itself does not move the robot; it only lets the driver in. Returns a note."""
+    def ask(cmd):
+        with socket.create_connection((ip, 29999), timeout=2.0) as s:
+            s.recv(1024)  # welcome line
+            s.sendall((cmd + "\n").encode())
+            return s.recv(1024).decode().strip()
+    try:
+        mode, safety = ask("robotmode"), ask("safetymode")
+        if "RUNNING" not in mode:
+            return f"robot not ready ({mode}): power on + release brakes on the pendant"
+        if "NORMAL" not in safety:
+            return f"{safety}: clear the stop on the pendant"
+        ask("close popup")
+        reply = ask("play")
+    except OSError as e:
+        return f"dashboard server {ip}:29999 not reachable ({e})"
+    if reply.lower().startswith("starting"):
+        return "pendant program started"
+    return f"play failed: {reply} (press Play on the pendant)"
 
 
 def resolve(host, tries=30):
@@ -101,6 +135,8 @@ class Bridge(Node):
         self.message = "ready"
         self.n_sent = 0
         self.lock = threading.Lock()
+        self.last_id = None
+        self.state_time = 0.0
 
         self.create_subscription(JointState, "/joint_states", self.on_js, 10)
         latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -108,6 +144,9 @@ class Bridge(Node):
         self.create_subscription(Bool, "/io_and_status_controller/robot_program_running",
                                  self.on_program, latched)
         self.action = ActionClient(self, FollowJointTrajectory, ACTION)
+
+        self.state = self.create_publisher(String, "/mujoco/state", 10)
+        self.create_subscription(String, "/mujoco/command", self.on_command, 10)
 
         self.create_timer(0.5, self.send_status)
         self.create_timer(5.0, self.report)
@@ -137,6 +176,9 @@ class Bridge(Node):
         t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         self.out.sendto(json.dumps({"t": t, "q": q}).encode(), self.out_addr)
         self.n_sent += 1
+        if now - self.state_time >= 1 / STATE_HZ:
+            self.state_time = now
+            self.state.publish(String(data=json.dumps({"t": t, "q": q, "now": now})))
 
     def on_program(self, msg: Bool):
         if msg.data != self.program_running:
@@ -150,8 +192,9 @@ class Bridge(Node):
 
     def send_status(self):
         st = {"program_running": self.program_running, "goal": self.goal_state, "msg": self.message,
-              "require_program": REQUIRE_PROGRAM, "frozen": self.frozen(), "max_joint_vel": MAX_JOINT_VEL}
+              "require_program": REQUIRE_PROGRAM, "frozen": self.frozen(), "max_joint_vel": MAX_JOINT_VEL, "last_id": self.last_id}
         self.out.sendto(json.dumps({"status": st}).encode(), self.out_addr)
+        self.state.publish(String(data=json.dumps({"status": st, "now": time.time()})))
 
     def report(self):
         frozen = " | DATA FROZEN (robot off/brakes on, or driver lost RTDE -> ./restart_robot.sh)" \
@@ -166,15 +209,38 @@ class Bridge(Node):
             try:
                 pkt, _ = self.inp.recvfrom(65535)
                 cmd = json.loads(pkt)
+                self.execute(cmd)
             except Exception as e:  # malformed packet
                 self.set_msg(f"bad packet: {e}")
-                continue
-            if cmd.get("cmd") == "stop":
-                self.stop()
-            elif cmd.get("cmd") == "move":
-                self.move(cmd.get("q"))
-            elif cmd.get("cmd") == "traj":
-                self.traj(cmd.get("points"), cmd.get("dt"))
+
+    def on_command(self, msg: String):
+        try:
+            cmd = json.loads(msg.data)
+            if cmd.get("cmd") != "stop":
+                age = time.time() - float(cmd["seen"])
+                if not 0 <= age <= MAX_COMMAND_AGE:
+                    self.set_msg(f"rejected: command arrived {age:.1f} s late (network)")
+                    self.last_id = cmd.get("id")
+                    return self.send_status()
+            self.execute(cmd)
+            self.last_id = cmd.get("id")
+            self.send_status()
+        except Exception as e:  # malformed message
+            self.set_msg(f"bad command: {e}")
+
+    def execute(self, cmd):
+        if cmd.get("cmd") == "stop":
+            self.stop()
+        elif cmd.get("cmd") == "move":
+            self.move(cmd.get("q"))
+        elif cmd.get("cmd") == "traj":
+            self.traj(cmd.get("points"), cmd.get("dt"))
+        elif cmd.get("cmd") == "play":
+            if USE_MOCK:
+                return self.set_msg("mock hardware: the real pendant is left alone", warn=False)
+            self.set_msg("starting the pendant program ...", warn=False)
+            threading.Thread(target=lambda: self.set_msg(start_pendant_program(ROBOT_IP), warn=False),
+                             daemon=True).start()
 
     def set_msg(self, text, warn=True):
         self.message = text
