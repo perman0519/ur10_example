@@ -1,0 +1,23 @@
+<!-- Mirror scene: UR10 standing on the profile table. World frame = robot base, z = 0 is the table top. -->
+<mujoco model="ur10_table_scene">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002"/>
+
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+    <headlight ambient="0.35 0.35 0.35" diffuse="0.6 0.6 0.6"/>
+  </visual>
+
+  <asset>
+    <model name="ur" file="ur10_cb3.xml"/>
+    <model name="table" file="profile_table.xml"/>
+  </asset>
+
+  <include file="workspace.xml"/>
+
+  <worldbody>
+    <light pos="-1.2 0.8 3" dir="0.35 -0.25 -1" diffuse="0.7 0.7 0.7" castshadow="true"/>
+    <attach model="table" body="profile_table" prefix="table_"/>
+    <attach model="ur" body="base_link_inertia" prefix="ur_"/>
+  </worldbody>
+</mujoco>
