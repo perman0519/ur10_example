@@ -1,0 +1,22 @@
+depth_xyz_node:
+  ros__parameters:
+    pixel: [-1, -1]
+    depth_scale_m: 0.001
+    min_depth_m: 0.1
+    max_depth_m: 4.0
+    tolerance_m: 0.02
+    radius: 2
+    min_samples: 5
+    max_age_ms: 500.0
+    preview_hz: 3.0
+    vision.xyz_preview.compressed.jpeg_quality: 75
+    table_bias:
+      marker_ring: true
+      marker_mad_m: 0.006
+      enabled: true
+      frames: 15
+      band_m: 0.05
+      max_bias_m: 0.025
+      exclusion_m: 0.065
+      max_height_m: 0.03
+      min_signal_sigma: 3.0

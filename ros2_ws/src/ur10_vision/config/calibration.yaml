@@ -1,0 +1,32 @@
+c920:
+  image: /webcam/image_raw
+  info: /webcam/camera_info
+  optical: c920_optical_frame
+  child: c920_optical_frame
+d435i:
+  image: /camera/camera/color/image_raw
+  info: /camera/camera/color/camera_info
+  optical: camera_color_optical_frame
+  child: camera_link
+reliable_inputs: true
+samples: 30
+min_edge_px: 10.0
+outlier_px: 2.0
+max_rms_px: 4.0
+max_error_px: 6.0
+max_table_mm: 10.0
+max_validation_mm: 10.0
+max_translation_std_mm: 6.0
+max_rotation_deg: 1.0
+min_height_m: 0.10
+max_range_m: 3.0
+ambiguity_gap_px: 0.2
+distinct_pose_deg: 3.0
+movement_px: 5.0
+movement_frames: 4
+occlusion_timeout_s: 8.0
+input_timeout_s: 2.0
+max_age_s: 0.5
+debug_hz: 3.0
+monitor_hz: 4.0
+tf_hz: 10.0

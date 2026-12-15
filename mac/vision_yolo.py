@@ -3,6 +3,7 @@
     python mac/vision_yolo.py                          # the 27 table-top classes in CLASSES
     python mac/vision_yolo.py --classes "cup,bottle"   # only these (any of the 80 COCO names)
     python mac/vision_yolo.py --classes all            # all 80 COCO classes
+    python mac/vision_yolo.py --d435i                  # D435i on the Jetson instead of the Mac webcam
 
 Needs models/camera_c920.json (lens) and models/camera_extrinsic.json (camera <-> robot) from
 calibrate_camera.py / calibrate_extrinsic.py, with the camera still in the same place.
@@ -11,6 +12,8 @@ How the pose is found: the object's segmentation mask outline is projected from 
 z = --height (top of the object; the table is z = 0), then a minimum-area rectangle around those points
 gives centre x, y, size and yaw in the robot frame. A webcam has no depth, so this assumes the object
 lies on the table and its height is known: HEIGHTS has a typical height per class (--height overrides).
+With --d435i the height is measured from the aligned depth, the outline is projected onto the plane at half
+that height, and the camera pose is the live /tf of ur10_vision (no camera_c920 / camera_extrinsic pose).
 
 Sends every frame to UDP 127.0.0.1:9872:
   {"t": time, "objects": [{"name", "conf", "x", "y", "z", "yaw", "length", "width"}, ...]}   (m, rad)
@@ -28,6 +31,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from calibrate_extrinsic import pixel_to_table  # noqa: E402
+from d435i_stream import D435i, surface_points  # noqa: E402
 from vision_aruco import intrinsics, open_camera, show  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -77,17 +81,32 @@ def project(T, K, dist, xyz):
     return px.reshape(-1, 2)
 
 
+def measured_height(f, poly):
+    """Top of the object above the table (m) from the D435i depth inside the mask, None = not enough depth."""
+    mask = np.zeros(f["depth"].shape, np.uint8)
+    cv2.fillPoly(mask, [poly.astype(np.int32)], 1)
+    pts = surface_points(f, cv2.erode(mask, np.ones((3, 3), np.uint8)))
+    if len(pts) < max(30, 0.3 * mask.sum()):
+        return None
+    return max(float(np.percentile(pts[:, 2], 95)), 0.0)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cam", type=int, default=0)
+    ap.add_argument("--d435i", nargs="?", const="ws://127.0.0.1:8765", metavar="URL",
+                    help="use the Jetson D435i through foxglove_bridge (default URL: %(const)s)")
     ap.add_argument("--classes", default=",".join(CLASSES),
                     help='comma separated COCO names, or "all" (default: the 27 table-top classes)')
     ap.add_argument("--height", type=float, default=None,
                     help="object height = top surface z (m) for every class (default: per class, HEIGHTS)")
     ap.add_argument("--conf", type=float, default=0.35)
-    ap.add_argument("--imgsz", type=int, default=1280, help="YOLO input size (bigger = small objects, slower)")
+    ap.add_argument("--imgsz", type=int, default=None,
+                    help="YOLO input size (bigger = small objects, slower; default 1280, --d435i 864)")
     ap.add_argument("--send", default="127.0.0.1:9872")
     args = ap.parse_args()
+    if args.imgsz is None:
+        args.imgsz = 864 if args.d435i else 1280
 
     from ultralytics import YOLO  # slow import, after argument errors
     model = YOLO(str(MODEL))
@@ -100,17 +119,35 @@ def main():
     host, port = args.send.split(":")
     tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
-    cap = open_camera(args.cam)
-    ok, frame = cap.read()
-    h, w = frame.shape[:2]
-    K, dist, kind = intrinsics(w, h)
+    if args.d435i:
+        stream, stamp, why_shown = D435i(args.d435i), None, None
+        source = f"D435i {args.d435i}"
+    else:
+        cap = open_camera(args.cam)
+        ok, frame = cap.read()
+        h, w = frame.shape[:2]
+        K, dist, kind = intrinsics(w, h)
+        source = f"camera {w}x{h} ({kind})"
     label = "all" if want is None else (f"{len(want)} classes" if len(want) > 3 else args.classes)
-    print(f"camera {w}x{h} ({kind}), classes: {label}, sending to {args.send}  (q / Esc = quit)")
+    print(f"{source}, classes: {label}, sending to {args.send}  (q / Esc = quit)")
     t_prev, fps = time.time(), 0.0
     while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
+        if args.d435i:
+            f, why = stream.read(stamp)
+            if why != why_shown:
+                print("D435i: " + (why or "live"), flush=True)
+                why_shown = why
+            if f is None:
+                tx.sendto(json.dumps({"t": time.time(), "objects": []}).encode(), (host, int(port)))
+                if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
+                    break
+                continue
+            stamp, frame, T, K, dist = f["stamp"], f["bgr"], f["T"], f["K"], f["D"]
+        else:
+            ok, frame = cap.read()
+            if not ok:
+                break
+        w = frame.shape[1]
         r = model.predict(frame, device="mps", imgsz=args.imgsz, conf=args.conf, retina_masks=True,
                           verbose=False)[0]
         objects = []
@@ -120,14 +157,22 @@ def main():
                 name = names[int(cls)]
                 if (want and name not in want) or len(poly) < 3:
                     continue
-                z = args.height if args.height is not None else HEIGHTS.get(name, DEFAULT_HEIGHT)
-                x, y, yaw, length, width = object_pose(poly, T, K, dist, z)
+                if args.height is not None:
+                    z = args.height
+                elif args.d435i:
+                    z = measured_height(f, poly)
+                    if z is None:
+                        continue
+                else:
+                    z = HEIGHTS.get(name, DEFAULT_HEIGHT)
+                plane = z / 2 if args.d435i else z
+                x, y, yaw, length, width = object_pose(poly, T, K, dist, plane)
                 on_table = lo[0] <= x <= hi[0] and lo[1] <= y <= hi[1]
                 color = (0, 255, 0) if on_table else (0, 140, 255)
                 cv2.polylines(frame, [poly.astype(np.int32)], True, color, max(1, round(2 * fs)))
                 # the rectangle found in robot coordinates, drawn back into the image
                 c, s = np.cos(yaw), np.sin(yaw)
-                corners = [(x + c * dl - s * dw, y + s * dl + c * dw, z)
+                corners = [(x + c * dl - s * dw, y + s * dl + c * dw, plane)
                            for dl, dw in ((length / 2, width / 2), (-length / 2, width / 2),
                                           (-length / 2, -width / 2), (length / 2, -width / 2))]
                 cv2.polylines(frame, [project(T, K, dist, corners).astype(np.int32)], True, (255, 0, 255),
@@ -139,7 +184,7 @@ def main():
                             0.6 * fs, color, max(1, round(2 * fs)))
                 if on_table:
                     objects.append({"name": name, "conf": round(float(conf), 3), "x": round(x, 4),
-                                    "y": round(y, 4), "z": z, "yaw": round(float(yaw), 4),
+                                    "y": round(y, 4), "z": round(z, 4), "yaw": round(float(yaw), 4),
                                     "length": round(length, 4), "width": round(width, 4)})
         tx.sendto(json.dumps({"t": time.time(), "objects": objects}).encode(), (host, int(port)))
         now = time.time()
@@ -150,7 +195,8 @@ def main():
         show("YOLO objects (q / Esc = quit)", frame)
         if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
             break
-    cap.release()
+    if not args.d435i:
+        cap.release()
     cv2.destroyAllWindows()
 
 

@@ -1,0 +1,20 @@
+object_localization_node:
+  ros__parameters:
+    rate_hz: 10.0
+    preview_hz: 10.0
+    objects.preview.compressed.jpeg_quality: 75
+    max_age_ms: 700.0
+    depth_scale_m: 0.001
+    min_excess_m: 0.010
+    min_height_m: 0.012
+    max_height_m: 0.15
+    min_size_m: 0.02
+    max_size_m: 0.30
+    border_m: 0.02
+    table_window_px: 240
+    max_objects: 5
+    use_c920: true
+    max_view_gap_m: 0.03
+    track_gate_m: 0.08
+    still_m: 0.008
+    smoothing: 0.25
