@@ -15,6 +15,7 @@ from d435i_stream import Cdr
 
 TOPIC = "/objects/detections"
 SCHEMA = "ur10_vision/msg/TabletopObjects"
+CAMERA_PERIOD_S = 10.0  # /tf also carries the robot links at 125 Hz: look at it only now and then
 MAX_LAG_S = 0.7  # drop messages this much later than the fastest one (backlog after a network stall)
 
 
@@ -36,11 +37,22 @@ def parse(data):
     return stamp, frame, objects
 
 
+def camera_position(data):
+    r = Cdr(data)
+    for _ in range(r.get("I")):
+        _, parent = r.header()
+        child, v = r.string(), r.get("d", 7)
+        if parent == "base" and child == "camera_link":
+            return v[:3]
+    return None
+
+
 class ObjectStream:
     def __init__(self, url):
         self.url = url
         self.lock = threading.Lock()
         self.new = None
+        self.camera = None  # D435i position in the robot base frame (live calibration)
         self.note = "connecting to " + url
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -64,11 +76,16 @@ class ObjectStream:
 
     def receive(self, ws):
         self.note = f"{TOPIC} not advertised (ur10_vision running?)"
-        channel, sub, fastest = None, 0, None
+        channel, fastest, sub, object_sub, tf_sub = None, None, 0, None, None
+        tf_channel, camera_t = None, 0.0
         while True:
             pkt = ws.recv()
             if not pkt:
                 raise websocket.WebSocketConnectionClosedException("connection closed")
+            if tf_channel is not None and tf_sub is None and time.time() - camera_t > CAMERA_PERIOD_S:
+                sub += 1
+                tf_sub = sub
+                ws.send(json.dumps({"op": "subscribe", "subscriptions": [{"id": sub, "channelId": tf_channel}]}))
             if isinstance(pkt, str):
                 msg = json.loads(pkt)
                 if msg["op"] == "unadvertise" and channel in msg["channelIds"]:
@@ -76,9 +93,18 @@ class ObjectStream:
                 for ch in msg["channels"] if msg["op"] == "advertise" else []:
                     if ch["topic"] == TOPIC and ch["encoding"] == "cdr" and ch["schemaName"] == SCHEMA:
                         channel, sub, fastest = ch["id"], sub + 1, None
+                        object_sub = sub
                         ws.send(json.dumps({"op": "subscribe", "subscriptions": [{"id": sub, "channelId": channel}]}))
                         self.note = f"waiting for {TOPIC} (calibration valid?)"
-            elif pkt[0] == 1 and struct.unpack_from("<I", pkt, 1)[0] == sub:
+                    elif ch["topic"] == "/tf" and ch["encoding"] == "cdr":
+                        tf_channel, tf_sub = ch["id"], None
+            elif pkt[0] == 1 and struct.unpack_from("<I", pkt, 1)[0] == tf_sub:
+                camera = camera_position(pkt[13:])
+                if camera:
+                    self.camera, camera_t = camera, time.time()
+                    ws.send(json.dumps({"op": "unsubscribe", "subscriptionIds": [tf_sub]}))
+                    tf_sub = None
+            elif pkt[0] == 1 and struct.unpack_from("<I", pkt, 1)[0] == object_sub:
                 stamp, frame, objects = parse(pkt[13:])
                 if frame != "base":
                     raise ValueError(f'frame "{frame}", expected "base"')

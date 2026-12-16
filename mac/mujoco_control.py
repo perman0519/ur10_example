@@ -42,7 +42,10 @@ import mujoco
 import mujoco.viewer
 import numpy as np
 
+from object_memory import ObjectMemory
+from overlay import Overlay
 from robot_link import RobotLink
+from viewer_pace import pace
 
 SCENE = Path(__file__).resolve().parent.parent / "models" / "ur10_control_scene.xml"
 
@@ -53,12 +56,15 @@ Z_CHECK = ["forearm_link", "wrist_1_link", "wrist_2_link", "wrist_3_link"]
 
 HAND = ["wrist_1_link", "wrist_2_link", "wrist_3_link"]
 HAND_LOW, HAND_RADIUS = 0.30, 0.10  # m
+REAL_GROUP = 5  # geom group of the real robot's collision meshes (used for the line of sight)
+REMEMBER_S = 60.0  # an object hidden by the robot for longer is not a valid target any more
 
 KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_GRAVE = 257, 335, 32, 96
 GHOST_RGBA = np.array([0.2, 0.9, 0.35, 0.35])
 GHOST_BAD_RGBA = np.array([1.0, 0.15, 0.1, 0.45])  # target in collision / too low
 PATH_SAMPLES = 40  # points checked along a joint-space move
 STALE_S = 0.5
+TEXT_PERIOD = 0.2  # s between updates of the text overlay
 CHECK_STEP = np.radians(2.0)  # largest joint step between two checked poses of a trajectory
 
 # demo motion: same per-joint frequencies as mujoco_mirror.py --demo
@@ -135,6 +141,9 @@ class Controller:
                 m.geom_contype[g], m.geom_conaffinity[g] = 1, 3
             else:
                 m.geom_contype[g], m.geom_conaffinity[g] = 0, 0
+        for g in range(m.ngeom):
+            if m.geom_group[g] == 3 and m.body(m.geom_bodyid[g]).name.startswith("real_"):
+                m.geom_group[g] = REAL_GROUP
         # the broad phase filters with per-body bits compiled from the XML: recompute them
         m.body_contype[:] = 0
         m.body_conaffinity[:] = 0
@@ -198,6 +207,22 @@ class Controller:
         points = [self.d.body("real_" + b).xpos for b in HAND] + [self.d.site("real_tool0").xpos]
         reach = o["length"] / 2 + HAND_RADIUS
         return any(p[2] < HAND_LOW and np.hypot(p[0] - o["x"], p[1] - o["y"]) < reach for p in points)
+
+    def blocks(self, camera, o):
+        """The real robot is between the camera and object o (its middle or one of its top corners)."""
+        c, s = np.cos(o["yaw"]), np.sin(o["yaw"])
+        eye = np.asarray(camera, float)
+        groups = np.array([g == REAL_GROUP for g in range(6)], np.uint8)
+        for a, b in ((0, 0), (0.5, 0.5), (0.5, -0.5), (-0.5, 0.5), (-0.5, -0.5)):
+            along, across = a * o["length"], b * o["width"]
+            ray = np.array([o["x"] + c * along - s * across, o["y"] + s * along + c * across, o["z"]]) - eye
+            hit = mujoco.mj_ray(self.m, self.d, eye, ray, groups, 1, -1, np.zeros(1, np.int32), None)
+            if 0 <= hit < 1:
+                return True
+        return False
+
+    def hidden(self, camera, o):
+        return self.covers(o) or (camera is not None and self.blocks(camera, o))
 
     def snap_marker(self):
         """Put the IK marker on the target tool flange."""
@@ -366,8 +391,8 @@ def main():
         stream = ObjectStream(args.foxglove)
     obj, obj_t = None, 0.0  # the robot's target object
     target = None  # id of the chosen object (None = any)
-    listed, listed_t = [], 0.0  # objects of the last message
-    covered = False  # the robot hand hides an object
+    memory = ObjectMemory()
+    listed, listed_t = [], 0.0  # known objects, time of the last message
     picks = queue.Queue()
     if args.vision:
         def read_terminal():  # the viewer window has no text input -> choose the object in the terminal
@@ -410,6 +435,7 @@ def main():
     plan = None          # demo trajectory starting at the real pose (rebuilt while idle)
     plan_t0 = time.time()
     phase_now = "-"
+    overlay, texts_t = Overlay(), 0.0
     sent_at = 0.0        # bridge status arrives at 2 Hz; treat the robot as busy right after sending
 
     def on_key(k):
@@ -446,18 +472,23 @@ def main():
                 print(note, flush=True)
             found = stream.poll() if stream else None
             if found is not None:
-                listed = sorted((o for o in found if not c.covers(o)), key=lambda o: o["id"])
-                listed_t, covered = now, len(listed) < len(found)
+                renamed = memory.update(found, lambda o: c.hidden(stream.camera, o), now)
+                listed, listed_t = sorted(memory.objects.values(), key=lambda o: o["id"]), now
+                target = renamed.get(target, target)
+                if obj is not None and obj["id"] in renamed:
+                    obj = {**obj, "id": renamed[obj["id"]]}
                 keep = target if target is not None else (obj["id"] if obj is not None else None)
                 best = next((o for o in listed if o["id"] == keep), None)
                 if best is None and target is None and listed:
                     best = max(listed, key=lambda o: o["observations"])
                 if best is not None:
                     obj, obj_t = best, now
-            obj_fresh = obj is not None and now - obj_t < 1.0
+            obj_fresh = obj is not None and now - obj_t < 1.0 and now - obj["seen"] < REMEMBER_S
             no_object = None
             if args.vision and not obj_fresh:
-                no_object = (f"no detections ({stream.note})" if now - listed_t > 1.0 else "robot hand is over the object" if covered else
+                no_object = (f"no detections ({stream.note})" if now - listed_t > 1.0 else
+                             f"object #{obj['id']} hidden by the robot for more than {REMEMBER_S:.0f} s"
+                             if obj is not None and now - obj_t < 1.0 else
                              f"object #{target} not seen (type another number)" if target is not None else
                              "no object on the table")
             frozen = bool(status.get("frozen"))
@@ -478,6 +509,7 @@ def main():
                     if shown is None:
                         c.d.mocap_pos[vis_mocap] = [0, 0, -5]
                     else:
+                        m.geom_rgba[vis_geom][3] = 0.4 if shown["hidden"] else 0.85
                         m.geom_size[vis_geom] = [shown["length"] / 2, shown["width"] / 2, shown["z"] / 2]
                         c.d.mocap_pos[vis_mocap] = [shown["x"], shown["y"], shown["z"] / 2]
                         c.d.mocap_quat[vis_mocap] = [np.cos(shown["yaw"] / 2), 0, 0, np.sin(shown["yaw"] / 2)]
@@ -491,7 +523,7 @@ def main():
                                             np.array([o["length"], o["width"], o["z"]]) / 2,
                                             np.array([o["x"], o["y"], o["z"] / 2]),
                                             np.array([cs, -sn, 0, sn, cs, 0, 0, 0, 1.0]),
-                                            np.array([0.6, 0.6, 0.65, 0.8], np.float32))
+                                            np.array([0.6, 0.6, 0.65, 0.3 if o["hidden"] else 0.8], np.float32))
                     if not busy and not obj_fresh:
                         plan = None
                         if c.real_q is not None:
@@ -594,43 +626,46 @@ def main():
 
             viewer.sync()
 
-            dq = (np.degrees(c.target_q - c.real_q) if c.real_q is not None else np.zeros(6))
-            tcp = c.d.site_xpos[c.tool] * 1000
-            prog = status.get("program_running")
-            viewer.set_texts([
-                (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_TOPLEFT,
-                 "robot\nprogram\nbridge\ngoal\n\ntarget TCP mm\ntarget - real deg\n" + ("IK error mm\n" if was_dragging else "") + "\n",
-                 f"{('FROZEN - ./restart_robot.sh' if frozen else 'LIVE') if fresh else 'NO DATA - ' + link.note}\n"
-                 f"{'RUNNING' if prog else ('stopped' if prog is False else 'unknown')}\n"
-                 f"{status.get('msg', '-')}\n{status.get('goal', '-')}\n\n"
-                 f"({tcp[0]:.0f}, {tcp[1]:.0f}, {tcp[2]:.0f})\n"
-                 f"{' '.join(f'{x:+.1f}' for x in dq)}\n"
-                 + (f"{ik_err * 1000:.1f}\n" if was_dragging else "") + f"\n{note}"),
-                (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
-                 "DEMO\nEnter\nSpace", f"+/-{args.amp:.0f} deg, {args.duration:.0f} s around current pose\n"
-                 "play demo on robot\nSTOP") if args.demo else
-                (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
-                 "PICK DEMO\nlength\nnow\nEnter\nSpace",
-                 f"A {args.at}  turn {args.turn:.0f} deg  x{args.cycles}\n"
-                 f"{(len(plan['qs']) - 1) * plan['dt'] / 60:.1f} min\n{phase_now}\n"
-                 "play demo on robot\nSTOP") if args.pick and plan is not None else
-                (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
-                 "VISION\nobject\nmotion\nnow\nEnter\nSpace",
-                 (f"#{obj['id']}  ({obj['x'] * 1000:.0f}, {obj['y'] * 1000:.0f}) mm  h {obj['z'] * 1000:.0f}  "
-                  f"{np.degrees(obj['yaw']):.0f} deg  {obj['views']} cam" if obj_fresh else no_object) + "\n"
-                 + (f"{(len(plan['qs']) - 1) * plan['dt']:.0f} s, hover {args.hover * 1000:.0f} mm\n{phase_now}\n"
-                    if plan is not None else "-\n-\n")
-                 + "go above it and point\nSTOP") if args.vision else
-                (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
-                 "Enter\nSpace\n`\ndouble-click ball\nCtrl + right-drag\nCtrl + left-drag", "send target\nSTOP\ntarget = real\nselect IK target\nmove (+Shift: horizontal)\nrotate"),
-            ] + ([(mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_TOPRIGHT,
-                   "\n".join(["type in terminal"] + [f"#{o['id']}" for o in listed if now - listed_t < 1.0]),
-                   "\n".join([f"target: {'any' if target is None else f'#{target}'}"]
-                             + [("> " if obj_fresh and o["id"] == obj["id"] else "")
-                                + f"({o['x'] * 1000:.0f}, {o['y'] * 1000:.0f})  {o['length'] * 1000:.0f}x"
-                                f"{o['width'] * 1000:.0f}x{o['z'] * 1000:.0f} mm" for o in listed
-                                if now - listed_t < 1.0]))] if args.vision else []))
-            time.sleep(1 / 60)
+            if now - texts_t >= TEXT_PERIOD:
+                texts_t = now
+                dq = (np.degrees(c.target_q - c.real_q) if c.real_q is not None else np.zeros(6))
+                tcp = c.d.site_xpos[c.tool] * 1000
+                prog = status.get("program_running")
+                overlay.show(viewer, [
+                    (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_TOPLEFT,
+                     "robot\nprogram\nbridge\ngoal\n\ntarget TCP mm\ntarget - real deg\n" + ("IK error mm\n" if was_dragging else "") + "\n",
+                     f"{('FROZEN - ./restart_robot.sh' if frozen else 'LIVE') if fresh else 'NO DATA - ' + link.note}\n"
+                     f"{'RUNNING' if prog else ('stopped' if prog is False else 'unknown')}\n"
+                     f"{status.get('msg', '-')}\n{status.get('goal', '-')}\n\n"
+                     f"({tcp[0]:.0f}, {tcp[1]:.0f}, {tcp[2]:.0f})\n"
+                     f"{' '.join(f'{x:+.1f}' for x in dq)}\n"
+                     + (f"{ik_err * 1000:.1f}\n" if was_dragging else "") + f"\n{note}"),
+                    (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
+                     "DEMO\nEnter\nSpace", f"+/-{args.amp:.0f} deg, {args.duration:.0f} s around current pose\n"
+                     "play demo on robot\nSTOP") if args.demo else
+                    (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
+                     "PICK DEMO\nlength\nnow\nEnter\nSpace",
+                     f"A {args.at}  turn {args.turn:.0f} deg  x{args.cycles}\n"
+                     f"{(len(plan['qs']) - 1) * plan['dt'] / 60:.1f} min\n{phase_now}\n"
+                     "play demo on robot\nSTOP") if args.pick and plan is not None else
+                    (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
+                     "VISION\nobject\nmotion\nnow\nEnter\nSpace",
+                     "\n" + (f"#{obj['id']}  ({obj['x'] * 1000:.0f}, {obj['y'] * 1000:.0f}) mm  h {obj['z'] * 1000:.0f}  "
+                      f"{np.degrees(obj['yaw']):.0f} deg  "
+                      + (f"hidden {now - obj['seen']:.0f} s" if obj["hidden"] else f"{obj['views']} cam") if obj_fresh else no_object) + "\n"
+                     + (f"{(len(plan['qs']) - 1) * plan['dt']:.0f} s, hover {args.hover * 1000:.0f} mm\n{phase_now}\n"
+                        if plan is not None else "-\n-\n")
+                     + "go above it and point\nSTOP") if args.vision else
+                    (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
+                     "Enter\nSpace\n`\ndouble-click ball\nCtrl + right-drag\nCtrl + left-drag", "send target\nSTOP\ntarget = real\nselect IK target\nmove (+Shift: horizontal)\nrotate"),
+                ] + ([(mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_TOPRIGHT,
+                       "\n".join(["type in terminal"] + [f"#{o['id']}" for o in listed if now - listed_t < 1.0]),
+                       "\n".join([f"target: {'any' if target is None else f'#{target}'}"]
+                                 + [("> " if obj_fresh and o["id"] == obj["id"] else "")
+                                    + f"({o['x'] * 1000:.0f}, {o['y'] * 1000:.0f})  {o['length'] * 1000:.0f}x"
+                                    f"{o['width'] * 1000:.0f}x{o['z'] * 1000:.0f} mm" + (" hidden" if o["hidden"] else "") for o in listed
+                                    if now - listed_t < 1.0]))] if args.vision else []))
+            pace(viewer, now)
 
 
 if __name__ == "__main__":

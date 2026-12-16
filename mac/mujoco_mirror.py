@@ -15,6 +15,7 @@ import mujoco.viewer
 import numpy as np
 
 from robot_link import RobotLink
+from viewer_pace import pace
 
 MODEL = Path(__file__).resolve().parent.parent / "models" / "ur10_table_scene.xml"
 HOME = np.array([0.0, -np.pi / 2, 0.0, -np.pi / 2, 0.0, 0.0])
@@ -84,7 +85,7 @@ def main():
                 last_print = now
                 n_rx = 0
 
-            time.sleep(1 / 120)
+            pace(viewer, now)
 
 
 if __name__ == "__main__":
