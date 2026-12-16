@@ -15,10 +15,12 @@ Keys
 Demo mode (sine-wave motion around the CURRENT pose, previewed by the green robot):
     mjpython mac/mujoco_control.py --demo [--amp 15] [--duration 30]
 Vision (the Jetson cameras find an object on the table, the robot goes above it and points at it):
-    mjpython mac/mujoco_control.py --vision [--hover 0.05] [--approach 0.15]
+    mjpython mac/mujoco_control.py --vision [--target mouse] [--hover 0.05] [--approach 0.15]
   Objects come from /objects/detections (ur10_vision) through foxglove_bridge, see mac/object_stream.py.
-  Choose the object while it runs: type its number (list at the top right of the window) in this terminal
-  + Return; "any" or empty = the one seen for the longest time.
+  Their class comes from YOLO on the Jetson (/objects/labels, ros/object_classifier.py). By default only a
+  "mouse" is a target. Change it while it runs: type in this terminal + Return
+    a number (list at the top right of the window) = that object, whatever it is
+    a class name (cup) = only objects of that class,  "any" = objects of every kind, also unknown ones
 Pick-and-place demo (no gripper: pause + virtual blue box), 3-5 min, see mac/pick_demo.py:
     mjpython mac/mujoco_control.py --pick [--at -0.70,-0.16,0.30] [--turn -90] [--lift 0.15] [--zspeed 0.03] [--cycles 2]
   Enter sends the whole demo trajectory, Space stops it.
@@ -57,7 +59,6 @@ Z_CHECK = ["forearm_link", "wrist_1_link", "wrist_2_link", "wrist_3_link"]
 HAND = ["wrist_1_link", "wrist_2_link", "wrist_3_link"]
 HAND_LOW, HAND_RADIUS = 0.30, 0.10  # m
 REAL_GROUP = 5  # geom group of the real robot's collision meshes (used for the line of sight)
-REMEMBER_S = 60.0  # an object hidden by the robot for longer is not a valid target any more
 
 KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_GRAVE = 257, 335, 32, 96
 GHOST_RGBA = np.array([0.2, 0.9, 0.35, 0.35])
@@ -345,6 +346,7 @@ def main():
                     help="go above the object found by the Jetson (/objects/detections; tool turned to it) and down to it, stay there")
     ap.add_argument("--hover", type=float, default=0.05, help="vision: lowest flange height above the object top (m, >= 0.03)")
     ap.add_argument("--approach", type=float, default=0.15, help="vision: vertical approach length (m, 0.05..0.4)")
+    ap.add_argument("--target", default="mouse", help='vision: class to go to, or "any" (default: mouse)')
     ap.add_argument("--go-back", action="store_true", help="vision: return to the start pose afterwards")
     # "--at -0.70,..." : argparse would take the leading "-" for an option -> glue it to --at
     argv = sys.argv[1:]
@@ -387,10 +389,11 @@ def main():
                            cycles=args.cycles, speed=args.speed, cart_speed=args.zspeed)
     stream = None
     if args.vision:
-        from object_stream import ObjectStream
+        from object_stream import C920, D435I, ObjectStream
         stream = ObjectStream(args.foxglove)
     obj, obj_t = None, 0.0  # the robot's target object
-    target = None  # id of the chosen object (None = any)
+    target = None  # id of the chosen object (None = any object of the wanted class)
+    wanted = args.target.lower()  # class name or "any"
     memory = ObjectMemory()
     listed, listed_t = [], 0.0  # known objects, time of the last message
     picks = queue.Queue()
@@ -399,7 +402,13 @@ def main():
             for line in sys.stdin:
                 picks.put(line.strip())
         threading.Thread(target=read_terminal, daemon=True).start()
-        print('choose the object: type its number (list at the top right of the window) or "any", then Return')
+        print('choose the target: type a number (list at the top right of the window), a class name or "any", then Return')
+
+    def c920_sees(o):
+        return C920 in stream.cameras and not c.blocks(stream.cameras[C920], o)
+
+    def label(o):
+        return f"{o['name']} {o['conf']:.2f}" if o["name"] else "unknown" if o["judged"] else "?"
 
     def obj_changed(a, b):
         if a is None or b is None:
@@ -464,33 +473,37 @@ def main():
                 if chosen:
                     target, obj, obj_t = chosen[0]["id"], chosen[0], now
                     note = f"target: #{p} ({obj['x'] * 1000:.0f}, {obj['y'] * 1000:.0f}) mm"
-                elif p in ("", "any", "all"):
+                elif p.isdigit():
+                    note = f"no object #{p} (see the list at the top right)"
+                elif p:
+                    wanted = "any" if p == "all" else p
                     target, obj = None, None
-                    note = "target: any"
-                else:
-                    note = f'no object "{p}" (type a number from the list at the top right)'
+                    note = f"target: {wanted}"
                 print(note, flush=True)
             found = stream.poll() if stream else None
             if found is not None:
-                renamed = memory.update(found, lambda o: c.hidden(stream.camera, o), now)
+                renamed = memory.update(found, lambda o: c.hidden(stream.cameras.get(D435I), o), now,
+                                        labelled=stream.labelled(), webcam_sees=c920_sees,
+                                        depth_live=stream.depth_live())
                 listed, listed_t = sorted(memory.objects.values(), key=lambda o: o["id"]), now
                 target = renamed.get(target, target)
                 if obj is not None and obj["id"] in renamed:
                     obj = {**obj, "id": renamed[obj["id"]]}
                 keep = target if target is not None else (obj["id"] if obj is not None else None)
-                best = next((o for o in listed if o["id"] == keep), None)
-                if best is None and target is None and listed:
-                    best = max(listed, key=lambda o: o["observations"])
+                cands = [o for o in listed if target is not None or wanted in ("any", o["name"])]
+                best = next((o for o in cands if o["id"] == keep), None)
+                if best is None and target is None and cands:
+                    best = max(cands, key=lambda o: o["observations"])
                 if best is not None:
                     obj, obj_t = best, now
-            obj_fresh = obj is not None and now - obj_t < 1.0 and now - obj["seen"] < REMEMBER_S
+            obj_fresh = obj is not None and now - obj_t < 1.0
             no_object = None
             if args.vision and not obj_fresh:
                 no_object = (f"no detections ({stream.note})" if now - listed_t > 1.0 else
-                             f"object #{obj['id']} hidden by the robot for more than {REMEMBER_S:.0f} s"
-                             if obj is not None and now - obj_t < 1.0 else
                              f"object #{target} not seen (type another number)" if target is not None else
-                             "no object on the table")
+                             "no object on the table" if not listed or wanted == "any" else
+                             f"no {wanted} among {len(listed)} object(s)" if stream.labelled() else
+                             f'no {wanted}: classifier not running (./run_vision.sh on the Jetson), or type "any"')
             frozen = bool(status.get("frozen"))
 
             with viewer.lock():
@@ -650,9 +663,9 @@ def main():
                      "play demo on robot\nSTOP") if args.pick and plan is not None else
                     (mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
                      "VISION\nobject\nmotion\nnow\nEnter\nSpace",
-                     "\n" + (f"#{obj['id']}  ({obj['x'] * 1000:.0f}, {obj['y'] * 1000:.0f}) mm  h {obj['z'] * 1000:.0f}  "
+                     "\n" + (f"#{obj['id']} {label(obj)}  ({obj['x'] * 1000:.0f}, {obj['y'] * 1000:.0f}) mm  h {obj['z'] * 1000:.0f}  "
                       f"{np.degrees(obj['yaw']):.0f} deg  "
-                      + (f"hidden {now - obj['seen']:.0f} s" if obj["hidden"] else f"{obj['views']} cam") if obj_fresh else no_object) + "\n"
+                      + (f"hidden {now - obj['seen']:.0f} s" if obj["hidden"] else "C920 only" if obj["source"] == "C920" else f"{obj['views']} cam") if obj_fresh else no_object) + "\n"
                      + (f"{(len(plan['qs']) - 1) * plan['dt']:.0f} s, hover {args.hover * 1000:.0f} mm\n{phase_now}\n"
                         if plan is not None else "-\n-\n")
                      + "go above it and point\nSTOP") if args.vision else
@@ -660,9 +673,9 @@ def main():
                      "Enter\nSpace\n`\ndouble-click ball\nCtrl + right-drag\nCtrl + left-drag", "send target\nSTOP\ntarget = real\nselect IK target\nmove (+Shift: horizontal)\nrotate"),
                 ] + ([(mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_TOPRIGHT,
                        "\n".join(["type in terminal"] + [f"#{o['id']}" for o in listed if now - listed_t < 1.0]),
-                       "\n".join([f"target: {'any' if target is None else f'#{target}'}"]
+                       "\n".join([f"target: {wanted if target is None else f'#{target}'}"]
                                  + [("> " if obj_fresh and o["id"] == obj["id"] else "")
-                                    + f"({o['x'] * 1000:.0f}, {o['y'] * 1000:.0f})  {o['length'] * 1000:.0f}x"
+                                    + f"{label(o)}  ({o['x'] * 1000:.0f}, {o['y'] * 1000:.0f})  {o['length'] * 1000:.0f}x"
                                     f"{o['width'] * 1000:.0f}x{o['z'] * 1000:.0f} mm" + (" hidden" if o["hidden"] else "") for o in listed
                                     if now - listed_t < 1.0]))] if args.vision else []))
             pace(viewer, now)

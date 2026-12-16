@@ -15,6 +15,12 @@ from d435i_stream import Cdr
 
 TOPIC = "/objects/detections"
 SCHEMA = "ur10_vision/msg/TabletopObjects"
+LABELS, STRING = "/objects/labels", "std_msgs/msg/String"  # ros/object_classifier.py
+LABELS_LIVE_S = 3.0
+DEPTH_LIVE_S = 2.0
+SAME_OBJECT = 0.05  # m between the two cameras' centres of one object
+D435I, C920 = CAMERAS = ("camera_link", "c920_optical_frame")
+JUDGED_LOOKS = 5  # after this many looks "no name" means: not a known class
 CAMERA_PERIOD_S = 10.0  # /tf also carries the robot links at 125 Hz: look at it only now and then
 MAX_LAG_S = 0.7  # drop messages this much later than the fastest one (backlog after a network stall)
 
@@ -37,30 +43,54 @@ def parse(data):
     return stamp, frame, objects
 
 
-def camera_position(data):
-    r = Cdr(data)
+def camera_positions(data):
+    r, out = Cdr(data), {}
     for _ in range(r.get("I")):
         _, parent = r.header()
         child, v = r.string(), r.get("d", 7)
-        if parent == "base" and child == "camera_link":
-            return v[:3]
-    return None
+        if parent == "base" and child in CAMERAS:
+            out[child] = v[:3]
+    return out
 
 
 class ObjectStream:
     def __init__(self, url):
         self.url = url
         self.lock = threading.Lock()
-        self.new = None
-        self.camera = None  # D435i position in the robot base frame (live calibration)
+        self.new, self.depth_t = None, 0.0
+        self.labels, self.webcam, self.labels_t = {}, [], 0.0
+        self.cameras = {}  # child frame -> position in the robot base frame (live calibration)
         self.note = "connecting to " + url
         threading.Thread(target=self.run, daemon=True).start()
 
     def poll(self):
-        """Objects of the newest message, or None if nothing arrived since the last call."""
+        """Objects of the newest message, or None if nothing arrived since the last call.
+        "name" / "conf": class from the classifier (None = not known yet), "judged": that answer is final.
+        "webcam": the same object as the C920 sees it. Objects without depth ("depth": False) come only from there."""
         with self.lock:
             new, self.new = self.new, None
-            return new
+            labels, webcam = (self.labels, self.webcam) if self.labelled() else ({}, [])
+        for o in new or []:
+            label = labels.get(o["id"], {})
+            o["name"], o["conf"] = label.get("name"), label.get("conf", 0.0)
+            o["judged"] = o["name"] is not None or label.get("looks", 0) >= JUDGED_LOOKS
+            # the two messages may be a frame apart: without a match number the place decides
+            o["depth"], o["webcam"] = True, next(
+                (w for w in webcam if w["match"] == o["id"]), None) or next(
+                (w for w in webcam if math.hypot(w["x"] - o["x"], w["y"] - o["y"]) < SAME_OBJECT), None)
+        if new is not None:
+            taken = {o["webcam"]["id"] for o in new if o["webcam"]}
+            new += [{**w, "judged": True, "depth": False, "webcam": w, "views": 1, "gap_mm": 0.0, "observations": 0}
+                    for w in webcam if w["id"] not in taken]
+        return new
+
+    def depth_live(self):
+        """The D435i delivers objects (or an empty table)."""
+        return time.time() - self.depth_t < DEPTH_LIVE_S
+
+    def labelled(self):
+        """The classifier is running."""
+        return time.time() - self.labels_t < LABELS_LIVE_S
 
     def run(self):
         while True:
@@ -76,15 +106,15 @@ class ObjectStream:
 
     def receive(self, ws):
         self.note = f"{TOPIC} not advertised (ur10_vision running?)"
-        channel, fastest, sub, object_sub, tf_sub = None, None, 0, None, None
-        tf_channel, camera_t = None, 0.0
+        channel, fastest, sub, object_sub, tf_sub, label_sub = None, None, 0, None, None, None
+        tf_channel, camera_t, asked, cameras = None, 0.0, 0.0, {}
         while True:
             pkt = ws.recv()
             if not pkt:
                 raise websocket.WebSocketConnectionClosedException("connection closed")
             if tf_channel is not None and tf_sub is None and time.time() - camera_t > CAMERA_PERIOD_S:
                 sub += 1
-                tf_sub = sub
+                tf_sub, asked = sub, time.time()
                 ws.send(json.dumps({"op": "subscribe", "subscriptions": [{"id": sub, "channelId": tf_channel}]}))
             if isinstance(pkt, str):
                 msg = json.loads(pkt)
@@ -96,14 +126,25 @@ class ObjectStream:
                         object_sub = sub
                         ws.send(json.dumps({"op": "subscribe", "subscriptions": [{"id": sub, "channelId": channel}]}))
                         self.note = f"waiting for {TOPIC} (calibration valid?)"
+                    elif ch["topic"] == LABELS and ch["encoding"] == "cdr" and ch["schemaName"] == STRING:
+                        sub += 1
+                        label_sub = sub
+                        ws.send(json.dumps({"op": "subscribe", "subscriptions": [{"id": sub, "channelId": ch["id"]}]}))
                     elif ch["topic"] == "/tf" and ch["encoding"] == "cdr":
                         tf_channel, tf_sub = ch["id"], None
             elif pkt[0] == 1 and struct.unpack_from("<I", pkt, 1)[0] == tf_sub:
-                camera = camera_position(pkt[13:])
-                if camera:
-                    self.camera, camera_t = camera, time.time()
+                cameras.update(camera_positions(pkt[13:]))
+                if len(cameras) == len(CAMERAS) or cameras and time.time() - asked > 1.0:
+                    self.cameras, cameras, camera_t = cameras, {}, time.time()
                     ws.send(json.dumps({"op": "unsubscribe", "subscriptionIds": [tf_sub]}))
                     tf_sub = None
+            elif pkt[0] == 1 and struct.unpack_from("<I", pkt, 1)[0] == label_sub:
+                packet = json.loads(Cdr(pkt[13:]).string())
+                with self.lock:
+                    self.labels = {o["id"]: o for o in packet["objects"]}
+                    self.webcam, self.labels_t = packet.get("webcam", []), time.time()
+                    if not self.depth_live():  # D435i down or not calibrated: go on with the C920 alone
+                        self.new, self.note = [], "only the C920"
             elif pkt[0] == 1 and struct.unpack_from("<I", pkt, 1)[0] == object_sub:
                 stamp, frame, objects = parse(pkt[13:])
                 if frame != "base":
@@ -114,7 +155,7 @@ class ObjectStream:
                     self.note = "detections arrive late"
                     continue
                 with self.lock:
-                    self.new, self.note = objects, "no new messages, calibration valid?"
+                    self.new, self.depth_t, self.note = objects, time.time(), "no new messages, calibration valid?"
 
 
 if __name__ == "__main__":
@@ -123,6 +164,6 @@ if __name__ == "__main__":
         time.sleep(0.5)
         found = stream.poll()
         print(stream.note if found is None else
-              "  ".join(f"#{o['id']} ({o['x'] * 1000:.0f}, {o['y'] * 1000:.0f}) mm, "
+              "  ".join(f"#{o['id']} {o['name'] or '?'} {o['conf']:.2f} ({o['x'] * 1000:.0f}, {o['y'] * 1000:.0f}) mm, "
                         f"{o['length'] * 1000:.0f}x{o['width'] * 1000:.0f}x{o['z'] * 1000:.0f}, "
                         f"{math.degrees(o['yaw']):.0f} deg, {o['views']} cam" for o in found) or "no objects", flush=True)

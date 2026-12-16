@@ -22,8 +22,9 @@
 
 ```bash
 # Jetson (ssh cmcjetson)
-ros2 launch ur10_vision dual_camera.launch.xml    # 카메라 + foxglove_bridge (이미 켜져 있으면 생략)
-cd ~/ur10_example && ./run_robot.sh               # 로봇 드라이버 + 브리지 (stop / status 도 가능)
+cd ~/ur10_example
+./run_vision.sh                                   # 카메라, 물체 검출, 종류 확인, foxglove_bridge (stop / status 도 가능)
+./run_robot.sh                                    # 로봇 드라이버 + 브리지 (stop / status 도 가능)
 
 # 맥
 ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 cmcjetson # 터널 (이미 열려 있으면 생략)
@@ -31,6 +32,7 @@ python mac/robot_link.py                          # (선택) 관절값이 들어
 mjpython mac/mujoco_control.py --vision
 ```
 
+- `run_vision.sh`를 처음 켤 때는 팔을 테이블 마커 네 개 앞에서 치우세요. 검출만 다시 켤 때는 보정이 유지되는 `./run_vision.sh objects`를 씁니다.
 - 이동·재생 명령은 Jetson이 보낸 최신 시각을 함께 실어 보내고, 왕복 1초보다 늦게 도착하면 Jetson이 거부합니다. 네트워크가 막혔다 풀리면서 로봇이 뒤늦게 움직이는 것을 막기 위해서입니다.
 - 정지(Space)는 Jetson이 확인할 때까지 다시 보냅니다. 1초 안에 확인되지 않으면 화면에 `STOP NOT CONFIRMED ... USE THE E-STOP`이 나옵니다.
 - **이동 중 Wi-Fi가 끊겨도 로봇은 받은 궤적을 끝까지 실행합니다.** 이때는 Space로 멈출 수 없으니 비상정지 버튼을 손 닿는 곳에 두세요.
@@ -250,18 +252,24 @@ python mac/object_stream.py                         # (선택) 들어오는 물�
 mjpython mac/mujoco_control.py --vision
 ```
 - 물체는 Jetson `ur10_vision`의 `/objects/detections`를 foxglove_bridge로 직접 받습니다. 맥에서 YOLO를 실행할 필요가 없고, 위의 1), 2) 보정도 쓰지 않습니다(Jetson의 자동 보정 사용). 주소는 `--foxglove`로 바꿉니다.
-- **물체 종류는 모릅니다.** 이 토픽은 상판보다 높은 물체의 위치·크기·방향만 알려 줍니다. 그래서 이름(`cup`)이나 `--target`으로 고를 수 없고, 화면에는 3D 모델 대신 실측 크기 상자로 표시됩니다(분홍 = 목표, 회색 = 나머지).
+- **물체 종류:** 위치·크기·높이는 깊이로 재고, 종류는 Jetson의 YOLO(`ros/object_classifier.py` → `/objects/labels`)가 물체 주변만 잘라 확인합니다. C920에서는 상판 전체를 따로 찾고 윤곽으로 위치·크기·방향까지 구합니다. 로봇이 D435i의 시야를 막으면 이 값을 쓰고 화면에 `C920 only`로 표시합니다. **기본 목표는 `mouse`뿐**이고 `--target cup`이나 `--target any`로 바꿉니다. 목록의 `?`는 확인 중, `unknown`은 아는 종류가 아니라는 뜻입니다. 화면에는 실측 크기 상자로 표시됩니다(분홍 = 목표, 회색 = 나머지).
+  - 모델은 이 테이블에서 직접 학습한 `models/yolo/table-seg.pt`(지금은 `mouse`만)를 쓰고, 없으면 COCO 80종 `yolo11s-seg.pt`를 씁니다. 가중치는 git에 없으니 Jetson에 직접 복사합니다.
+  - **새 물체나 새 카메라 위치 학습:** Jetson에서 `python3 training/collect.py`를 켜고 물체를 옮겨 놓기를 40번쯤 반복 → `out/dataset/raw`를 맥으로 복사 → `python training/label.py out/dataset/raw`(자동 윤곽, `sheet_*.png`를 눈으로 확인) → `python training/build.py out/dataset/raw out/dataset/yolo` → `python training/train.py out/dataset/yolo`. 찍는 동안 카메라와 팔은 움직이지 않습니다.
+  - D435i가 꺼져 있으면 C920만으로 동작합니다. 이때 높이는 잰 값이 아니라 종류별 기본값이나 마지막 측정값입니다.
+  - Jetson 준비(처음 한 번): `python3 -m venv --system-site-packages .venv-fusion` 후 `.venv-fusion/bin/pip install -r ros/classifier_requirements.txt`, [yolo11s-seg.pt](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s-seg.pt)를 `models/yolo/`에 저장. 없으면 종류 없이 동작하며 `any`로만 이동할 수 있습니다.
 - 검출 범위는 마커 네 개가 이루는 사각형과 바깥 20 mm까지, 높이 12~150 mm, 한 변 20~300 mm입니다. 자세한 내용은 [ur10_vision 안내](ros2_ws/README.md)를 보세요.
 - 목록의 `1 cam`은 카메라 한 대로만 잰 물체라 위치 오차가 더 큽니다.
-- **가려진 물체 기억:** 로봇 팔이 D435i의 시야를 막거나 손목이 물체 위에 낮게(30 cm 미만) 있으면, 그 물체는 마지막으로 본 위치를 유지하고 `hidden`으로 표시합니다(흐린 상자). 로봇을 물체로 잘못 재는 것도 막습니다.
-  - 가려진 물체와 같은 크기의 물체가 다른 곳에 새로 보이면 옮겨진 것으로 보고 목표를 그쪽으로 바꿉니다(팔이 아직 원래 자리를 가리고 있어도). 맞는 후보가 둘 이상이면 바꾸지 않습니다.
+- **가려진 물체 기억:** 로봇 팔이 D435i의 시야를 막거나 손목이 물체 위에 낮게(30 cm 미만) 있으면, C920에서도 안 보이는 물체는 마지막으로 본 위치를 유지하고 `hidden`으로 표시합니다(흐린 상자). 로봇을 물체로 잘못 재는 것도 막습니다.
+  - 가려진 물체와 **종류가 같은** 물체가 다른 곳에 새로 보이면 옮겨진 것으로 보고 번호와 목표를 이어 갑니다(팔이 아직 원래 자리를 가리고 있어도). 종류를 모를 때만 크기로 판단합니다.
+  - 번호는 물체에 고정됩니다. 마우스가 하나면 옮기거나 치웠다가 다시 놓아도 같은 번호입니다.
   - 잘 보이는 자리에서 1.5초 넘게 검출되지 않으면 치워진 것으로 보고 지웁니다.
-  - 60초 넘게 가려진 물체로는 이동하지 않습니다. 물체를 카메라에 안 보이는 곳으로 옮기면 알 수 없으니 주의하세요.
+  - 60초 넘게 가려진 물체는 목록에서 지웁니다(다시 보이면 같은 번호로 돌아옵니다). 물체를 카메라에 안 보이는 곳으로 옮기면 알 수 없으니 주의하세요.
 - `mac/vision_yolo.py`는 남아 있지만 `--vision`과 더는 연결되지 않습니다.
 - **동작:** Enter를 누르면 로봇이 손목을 물체 긴 변 방향에 맞춰 돌리면서 물체 윗면 위 `--approach`(15 cm)로 갑니다. 그다음 물체 위 `--hover`(5 cm)까지 수직으로 내려가 그 자리(물체 위 `--hover`)에서 멈춥니다 (`--go-back`이면 0.8초 뒤 다시 올라와 처음 자세로 돌아감). 4초 안팎 걸립니다. 아래에 멈춘 상태에서 다음 물체로 갈 때는 먼저 수직으로 올라간 뒤 이동합니다 (상판 위 다른 물체를 쓸고 지나가지 않게). 수직 속도는 `--zspeed`(기본 0.3 m/s)입니다.
 - **갈 물체 고르기:** `mujoco_control.py`를 띄운 **터미널**에 입력하고 Return을 누릅니다. MuJoCo 창 오른쪽 위에 지금 보이는 물체 목록이 번호와 함께 나오고, 지금 목표에는 `>`가 붙습니다.
-  - `2` → #2 물체. 그 물체가 사라지면 다른 물체로 바꾸지 않고 Enter를 거부합니다.
-  - `any` 또는 그냥 Return → 가장 오래 관측된 물체 (기본값)
+  - `cup` → 컵만 목표로 합니다.
+  - `2` → #2 물체(종류와 상관없이). 그 물체가 사라지면 다른 물체로 바꾸지 않고 Enter를 거부합니다.
+  - `any` → 종류와 상관없이 가장 오래 관측된 물체
 - 물체가 1초 넘게 안 보이거나 메시지가 밀려서 늦게 오면 Enter를 거부합니다. 보정이 무효가 되면 Jetson이 물체를 보내지 않습니다. 실행 중에는 그 순간의 물체 위치로 고정됩니다.
 
 ## 6단계: Gazebo 시뮬레이션 — 목표 자세로 이동
