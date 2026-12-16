@@ -6,6 +6,7 @@
 #   ./run_robot.sh status
 #   ./run_robot.sh fg         # run both in this terminal, Ctrl+C stops both
 #   USE_MOCK=true ./run_robot.sh fg   # no robot needed
+#   BRIDGE=cpp ./run_robot.sh         # C++ bridge (ros2_ws/src/ur10_bridge) instead of ros/ur_udp_bridge.py
 set -u
 cd "$(dirname "$0")"
 REPO=$(pwd)
@@ -22,6 +23,17 @@ export ROS_AUTOMATIC_DISCOVERY_RANGE=${ROS_AUTOMATIC_DISCOVERY_RANGE:-LOCALHOST}
 
 [ -f /opt/ros/jazzy/setup.bash ] || { echo "ROS 2 Jazzy not found in /opt/ros/jazzy (README step 2)."; exit 1; }
 set +u; source /opt/ros/jazzy/setup.bash; set -u
+
+CPP_BRIDGE=$REPO/ros2_ws/install/ur10_bridge/lib/ur10_bridge/ur_bridge
+case "${BRIDGE:-python}" in
+    python) BRIDGE_CMD=(/usr/bin/python3 -u ros/ur_udp_bridge.py) ;;
+    cpp) BRIDGE_CMD=("$CPP_BRIDGE") ;;
+    *) echo "BRIDGE must be python or cpp"; exit 2 ;;
+esac
+case "${1:-start}" in
+    start|fg) [ "${BRIDGE:-python}" = python ] || [ -x "$CPP_BRIDGE" ] || {
+        echo "C++ bridge not built: cd ros2_ws && colcon build --packages-select ur10_bridge"; exit 1; } ;;
+esac
 
 alive() { [ -f "$LOGS/$1.pid" ] && kill -0 "$(cat "$LOGS/$1.pid")" 2>/dev/null; }
 
@@ -44,8 +56,8 @@ case "${1:-start}" in
         stop_one bridge; stop_one driver
         start_one driver bash ros/start_driver.sh
         sleep 2
-        start_one bridge /usr/bin/python3 -u ros/ur_udp_bridge.py
-        echo "driver + bridge started (USE_MOCK=$USE_MOCK). Logs: tail -f logs/driver.log logs/bridge.log"
+        start_one bridge "${BRIDGE_CMD[@]}"
+        echo "driver + ${BRIDGE:-python} bridge started (USE_MOCK=$USE_MOCK). Logs: tail -f logs/driver.log logs/bridge.log"
         ;;
     stop)
         stop_one bridge; stop_one driver
@@ -62,7 +74,7 @@ case "${1:-start}" in
         bash ros/start_driver.sh &
         drv=$!
         sleep 2
-        /usr/bin/python3 -u ros/ur_udp_bridge.py &
+        "${BRIDGE_CMD[@]}" &
         brg=$!
         trap 'kill -INT $brg $drv 2>/dev/null; wait' INT TERM
         wait

@@ -37,6 +37,12 @@ mjpython mac/mujoco_control.py --vision
 - Jetson은 이동·재생 명령마다 수락 여부와 이유를 돌려줍니다(`/mujoco/state`의 `reply`). 화면에 `accepted: ...` 또는 `REJECTED: 이유`로 나오고, 2초 안에 답이 없으면 `NO ANSWER ... the robot may still move`가 나옵니다.
 - 펜던트 프로그램이 멈춰 있으면 첫 Enter가 서비스 `/mujoco/start_program`(std_srvs/Trigger)으로 시작을 요청합니다. `pendant program started -> press Enter again`이 나오면 다시 Enter를 누르세요.
 - `mac/robot_link.py`와 `ros/ur_udp_bridge.py`는 같은 버전이어야 합니다. 한쪽을 바꾸면 Jetson에도 복사하고 `./run_robot.sh`로 다시 시작하세요.
+- 브리지는 Python(`ros/ur_udp_bridge.py`, 기본)과 C++(`ros2_ws/src/ur10_bridge`) 두 가지이고 토픽, 서비스, 응답이 같습니다. C++ 버전은 Jetson에서 아래처럼 빌드한 뒤 `BRIDGE=cpp ./run_robot.sh`로 실행합니다. 계속 쓰려면 `.env`의 `BRIDGE`를 `cpp`로 바꿉니다.
+  ```bash
+  sudo apt install nlohmann-json3-dev
+  cd ~/ur10_example/ros2_ws && source /opt/ros/jazzy/setup.bash
+  colcon build --packages-select ur10_bridge --cmake-args -DCMAKE_BUILD_TYPE=Release
+  ```
 - 정지(Space)는 Jetson이 확인할 때까지 다시 보냅니다. 1초 안에 확인되지 않으면 화면에 `STOP NOT CONFIRMED ... USE THE E-STOP`이 나옵니다.
 - **이동 중 Wi-Fi가 끊겨도 로봇은 받은 궤적을 끝까지 실행합니다.** 이때는 Space로 멈출 수 없으니 비상정지 버튼을 손 닿는 곳에 두세요.
 - 로봇 없이 시험할 때는 Jetson에서 `USE_MOCK=true ./run_robot.sh`로 실행합니다. 모의 모드에서는 실제 펜던트에 접속하지 않습니다.

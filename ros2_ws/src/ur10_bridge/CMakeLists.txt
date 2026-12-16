@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.22)
+project(ur10_bridge)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_compile_options(-Wall -Wextra)
+
+find_package(ament_cmake REQUIRED)
+find_package(nlohmann_json REQUIRED)
+set(dependencies rclcpp rclcpp_action sensor_msgs std_msgs std_srvs trajectory_msgs control_msgs)
+foreach(dependency IN LISTS dependencies)
+  find_package(${dependency} REQUIRED)
+endforeach()
+
+add_library(checks STATIC src/checks.cpp)
+target_include_directories(checks PUBLIC include)
+target_link_libraries(checks PUBLIC nlohmann_json::nlohmann_json)
+
+add_executable(ur_bridge src/main.cpp src/bridge.cpp src/network.cpp)
+target_link_libraries(ur_bridge checks)
+ament_target_dependencies(ur_bridge ${dependencies})
+install(TARGETS ur_bridge DESTINATION lib/${PROJECT_NAME})
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_checks test/test_checks.cpp)
+  target_link_libraries(test_checks checks)
+endif()
+ament_package()
