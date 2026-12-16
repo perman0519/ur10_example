@@ -1,0 +1,7 @@
+<launch>
+  <arg name="sync_config" default="$(find-pkg-share ur10_vision)/config/sync.yaml"/>
+  <node pkg="ur10_vision" exec="camera_sync_node" output="screen">
+    <env name="FASTRTPS_DEFAULT_PROFILES_FILE" value="$(find-pkg-share ur10_vision)/config/c920_dds.xml"/>
+    <param from="$(var sync_config)"/>
+  </node>
+</launch>

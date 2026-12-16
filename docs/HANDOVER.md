@@ -1,5 +1,7 @@
 # UR10 + 맥북 제어 시스템 인수인계
 
+> **2026-12-15 구성 변경:** 로봇 랜선은 맥이 아니라 Jetson에 연결되어 있습니다. 드라이버와 브리지는 Jetson의 `~/ur10_example/run_robot.sh`로 실행하고, 맥은 8765 SSH 터널로만 통신합니다(`mac/robot_link.py`). 아래의 맥 이더넷·Docker·UDP 9870/9871 설명은 예전 구성입니다. 최신 실행 순서는 README 맨 위를 보세요.
+
 작성: 2026-12-10. 이 문서만 읽고 로봇을 켜서 데모까지 돌릴 수 있게 쓰는 것이 목표입니다.
 명령어별 세부 설명은 `README.md`에 있고, 여기서는 **순서, 현재 상태, 주의할 점, 다음 할 일**을 정리합니다.
 
@@ -26,7 +28,7 @@
                                           │       ← UDP 9871: 맥에서 동작 명령
                                           └─ macOS
                                                mac/mujoco_control.py (mjpython)  : 화면·계획·충돌 검사·명령
-                                               mac/vision_yolo.py                : 웹캠 → 물체 위치 → UDP 9872
+                                               mac/object_stream.py              : Jetson /objects/detections → 물체 위치 (포트 8765 터널)
 ```
 
 **되는 것 (실제 로봇에서 확인)**
@@ -38,8 +40,7 @@
 | 보내기 전 충돌 검사 (자기 충돌, 바닥, `models/workspace.xml` 장애물) | 모든 모드에 자동 적용 |
 | 사인파 데모 | `--demo` |
 | 픽앤플레이스 흉내 데모 (그리퍼 없음, 정지 + 가상 상자) | `--pick` |
-| 웹캠으로 물체를 찾아 그 위로 내려가기 (27종) | `vision_yolo.py` + `--vision` |
-| 인식된 물체를 MuJoCo에 3D 모델로 표시 | `--vision` |
+| Jetson 카메라로 찾은 물체 위로 내려가기 (종류 구분 없음, 시뮬레이션으로만 확인) | `--vision` |
 | Gazebo 시뮬레이션에서 목표 자세로 이동하고 오차 측정 | README 6단계 |
 
 **아직 없는 것**: 그리퍼. 집는 동작은 전부 흉내뿐입니다.
@@ -106,23 +107,17 @@ mjpython mac/mujoco_control.py --pick --at -0.70,-0.16,0.30 --turn 90 --cycles 3
 ```
 `--pick`: 수직으로 내려가서 정지("잡기") → 올라감 → 베이스 회전 → 내려놓기를 반복합니다. 기본값이면 3사이클에 약 1분 걸립니다.
 
-### 비전 (터미널 2개)
+### 비전
 ```bash
-python mac/vision_yolo.py                     # 터미널 1: 웹캠 + YOLO, 27종 인식
-mjpython mac/mujoco_control.py --vision       # 터미널 2
+mjpython mac/mujoco_control.py --vision       # 8765 SSH 터널과 Jetson의 ur10_vision 필요
 ```
-- 인식된 물체가 MuJoCo 상판 위에 3D 모델로 나타납니다. 로봇이 갈 목표 아래에는 분홍 판이 깔립니다.
-- **갈 물체 고르기**: 터미널 2에 입력하고 Return을 누릅니다.
-  - `2` → 창 오른쪽 위 목록의 2번 물체
-  - `cup` → 컵 중 신뢰도가 가장 높은 것
-  - `any` → 종류 상관없이 신뢰도가 가장 높은 것
+- 물체가 MuJoCo 상판 위에 실측 크기 상자로 나타납니다(분홍 = 목표).
+- **갈 물체 고르기**: 터미널에 입력하고 Return을 누릅니다. `2` → #2 물체, `any` → 가장 오래 관측된 물체.
 - Enter를 누르면 로봇이 손목을 물체의 긴 변에 맞춰 물체 위로 간 뒤, 물체 윗면 5 cm 위까지 수직으로 내려가 **그 자리에 멈춥니다**. 다음 물체로 갈 때는 먼저 수직으로 올라간 뒤 이동합니다.
 - 옵션:
   - `--hover`: 멈추는 높이 (기본 0.05 m)
   - `--approach`: 수직으로 내려가는 길이 (기본 0.15 m)
   - `--go-back`: 내려갔다가 원래 자세로 돌아옴
-  - `--target cup`: 처음부터 갈 종류 지정
-- 인식 대상을 줄이려면 `vision_yolo.py --classes "cup,bottle"`을 씁니다. 맥이 버거우면 `--imgsz 960`으로 낮추세요 (7장 참고).
 
 ---
 
@@ -203,7 +198,8 @@ mjpython mac/mujoco_control.py --vision       # 터미널 2
 | `mac/mujoco_control.py` | 메인 앱: 화면, IK, 충돌 검사, 모드, 비전 수신, 펜던트 자동 Play |
 | `mac/pick_demo.py` | `--pick`, `--vision` 궤적 계획 (IK, 수직 이동, 부드러운 시작·정지) |
 | `mac/mujoco_mirror.py` | 보기 전용 미러 |
-| `mac/vision_yolo.py` | YOLO 분할 → 물체 위치·방향·크기(로봇 좌표) → UDP 9872 |
+| `mac/object_stream.py` | `/objects/detections` 수신 (`--vision`이 사용) |
+| `mac/vision_yolo.py` | YOLO 분할 → 물체 위치·방향·크기 → UDP 9872 (`--vision`은 더 이상 쓰지 않음) |
 | `mac/vision_aruco.py` | 카메라 열기, 렌즈 보정 불러오기, ArUco 검출 (공용) |
 | `mac/calibrate_camera.py`, `mac/calibrate_extrinsic.py` | 렌즈 보정, 카메라↔로봇 보정 |
 | `models/ur10_cb3.xml` | UR10 모델 (공식 메시, 기구학 검증 완료) |
@@ -228,5 +224,5 @@ mjpython mac/mujoco_control.py --vision       # 터미널 2
 
 - 지금 속도 제한은 하드웨어 최대에 가깝습니다. 사람이 작업 반경 안에 있으면 슬라이더를 낮추세요.
 - 충돌 검사는 MuJoCo 모델 기준입니다. `workspace.xml`에 없는 물건(새로 놓은 상자, 사람)은 모릅니다. 비전으로 인식한 물체도 충돌 검사에는 들어가지 않습니다.
-- 비전 모드의 물체 높이는 종류별 평균값을 가정합니다 (`vision_yolo.py`의 `HEIGHTS`). 실제로 더 높은 물체면 로봇이 예상보다 가까이 내려갑니다. 새 물체로 처음 할 때는 `--hover`를 크게 주세요.
+- 비전 모드의 물체 높이는 Jetson이 깊이로 잰 값입니다. 절대 정확도는 검증하지 않았으니 새 물체로 처음 할 때는 `--hover`를 크게 주세요.
 - 이상하면 **Space** 또는 펜던트 비상정지.  

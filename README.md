@@ -1,25 +1,43 @@
-# UR10 CB3 ↔ MacBook (Docker ROS 2 Jazzy) ↔ MuJoCo
+# UR10 CB3 ↔ Jetson (ROS 2 Jazzy) ↔ MacBook (MuJoCo)
 
-실제 UR10(CB3)의 관절 값을 ROS 2 드라이버로 받아서 맥북의 MuJoCo(공식 메시)에 실시간으로 미러링합니다.
-**읽기 전용**이라 로봇에 동작 명령을 보내지 않습니다.
+로봇과 카메라는 모두 Jetson에 연결되어 있고, 맥의 MuJoCo는 SSH 터널 하나(8765)로 Jetson과 통신합니다. **맥에는 로봇 랜선도 Docker도 필요 없습니다.**
 
 ```
-[UR10 CB3 192.168.0.100] ──랜선── [MacBook 이더넷 192.168.0.20]
-  External Control URCap             ├─ Docker: ur_robot_driver + ur_udp_bridge ⇄ UDP 9870(상태) / 9871(명령)┐
-                                     └─ macOS:  mac/mujoco_mirror.py (mjpython)  ◀───────────────────┘
+[UR10 CB3 192.168.0.100] ──랜선── [Jetson 랜 192.168.0.20]
+                                    ├─ run_robot.sh: ur_robot_driver + ur_udp_bridge.py (명령 검사)
+                                    ├─ ur10_vision: 카메라, 물체 검출
+                                    └─ foxglove_bridge 127.0.0.1:8765
+                                              │ SSH 터널 (Wi-Fi)
+[MacBook] mujoco_control.py / mujoco_mirror.py ┘  ← /mujoco/state, /objects/detections   → /mujoco/command
 ```
 
 | 항목 | 값 |
 |---|---|
 | 로봇 | UR10 CB3, URSoftware 3.15.7 |
 | 로봇 IP | 192.168.0.100 / 255.255.255.0 |
-| 맥 이더넷 IP | 192.168.0.20 / 255.255.255.0 |
+| Jetson 로봇 쪽 랜 IP | 192.168.0.20 / 255.255.255.0 (`nmcli` 연결 이름 `ur10-robot`) |
+| 펜던트 External Control | Host IP `192.168.0.20`, Port `32002`, 프로그램 `cmc.urp` |
 
-IP를 바꾸려면 `.env` 파일을 수정하세요.
+## 실행 순서
 
----
+```bash
+# Jetson (ssh cmcjetson)
+ros2 launch ur10_vision dual_camera.launch.xml    # 카메라 + foxglove_bridge (이미 켜져 있으면 생략)
+cd ~/ur10_example && ./run_robot.sh               # 로봇 드라이버 + 브리지 (stop / status 도 가능)
 
-## 0단계: 랜 연결과 네트워크 설정
+# 맥
+ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 cmcjetson # 터널 (이미 열려 있으면 생략)
+python mac/robot_link.py                          # (선택) 관절값이 들어오는지 확인
+mjpython mac/mujoco_control.py --vision
+```
+
+- 이동·재생 명령은 Jetson이 보낸 최신 시각을 함께 실어 보내고, 왕복 1초보다 늦게 도착하면 Jetson이 거부합니다. 네트워크가 막혔다 풀리면서 로봇이 뒤늦게 움직이는 것을 막기 위해서입니다.
+- 정지(Space)는 Jetson이 확인할 때까지 다시 보냅니다. 1초 안에 확인되지 않으면 화면에 `STOP NOT CONFIRMED ... USE THE E-STOP`이 나옵니다.
+- **이동 중 Wi-Fi가 끊겨도 로봇은 받은 궤적을 끝까지 실행합니다.** 이때는 Space로 멈출 수 없으니 비상정지 버튼을 손 닿는 곳에 두세요.
+- 로봇 없이 시험할 때는 Jetson에서 `USE_MOCK=true ./run_robot.sh`로 실행합니다. 모의 모드에서는 실제 펜던트에 접속하지 않습니다.
+- 아래 0단계와 2단계의 맥 이더넷·Docker 내용은 **로봇을 맥에 직접 연결하던 예전 구성**입니다. 지금의 `mac/` 프로그램은 그 구성과 통신하지 않습니다.
+
+## 0단계: 랜 연결과 네트워크 설정 (예전 구성: 맥 직결)
 
 1. 맥북의 USB-C 이더넷 어댑터와 컨트롤 박스의 랜 포트를 랜선으로 직접 연결합니다.
 2. **맥에서 설정합니다.** 시스템 설정 → 네트워크 → (이더넷 어댑터) → 세부사항 → TCP/IP
@@ -48,7 +66,26 @@ IP를 바꾸려면 `.env` 파일을 수정하세요.
   ```
 - 메시를 다시 만들어야 할 때: `python3 -I tools/convert_ur_meshes.py models/assets/ur10` (`pip install trimesh pycollada` 필요)
 
-## 2단계: Docker로 ROS 2 드라이버 실행
+### 프로파일 테이블
+
+미러링(`models/ur10_table_scene.xml`)과 제어(`models/ur10_control_scene.xml`) 장면에서 로봇은 알루미늄 프로파일 테이블 위에 있습니다. 상판이 z = 0이라 로봇 좌표계는 그대로이고, 바닥만 아래로 내려갑니다. `mujoco_control.py`는 상판, 하단 선반, 기둥 4개를 상자로 보고 **충돌 검사**도 합니다(여유 3 cm). 충돌 상자는 치수를 바꾸면 함께 바뀌고, 뷰어에서는 geom group 3을 켜면 보입니다.
+
+```bash
+python tools/make_profile_table.py                              # 기본 750 x 800 x 790 mm
+python tools/make_profile_table.py --height 1.0                 # 높이 변경
+python tools/make_profile_table.py --glb out/ur10_on_table.glb  # 로봇 + 테이블을 파일 하나로 (trimesh 필요)
+```
+
+| 항목 | 값 | 근거 (2026-12-15) |
+|---|---|---|
+| 상판 | 750 × 800 mm | 두 카메라 영상을 z = 0 평면에 펴서 잰 모서리 752 × 805 mm. 같은 좌표계의 `/objects/detections` 마우스(105.4 × 69.2 mm)로 7.1 × 7.6개 길이 |
+| 중심, yaw | (-220, -33) mm, -1.0° | 같은 모서리 네 점. 모델과의 차이 1~6 mm |
+| 높이 | 790 mm | D435i 깊이로 잰 바닥 평면 |
+| 하단 선반 윗면 | 바닥에서 120 mm | D435i 깊이 |
+| 프로파일 | 빔 40 × 40, 기둥 80 × 80, 홈 간격 40 mm | 정면을 편 영상 |
+| 슬롯 단면, 상판 두께 20 mm, 하단 선반 빔 배치 | | 가정값 |
+
+## 2단계: Docker로 ROS 2 드라이버 실행 (예전 구성: 맥 직결)
 
 ### 펜던트에 External Control URCap 설치 (처음 한 번만)
 1. <https://github.com/UniversalRobots/Universal_Robots_ExternalControl_URCap/releases>에서 `externalcontrol-x.x.x.urcap` 파일을 받아 USB 메모리에 복사합니다.
@@ -72,8 +109,8 @@ USE_MOCK=true docker compose up
 ## 3단계: MuJoCo 미러링 (맥)
 
 ```bash
-mjpython mac/mujoco_mirror.py           # Docker 브리지에서 관절 값을 받아 미러링
-mjpython mac/mujoco_mirror.py --demo    # 로봇도 Docker도 없이 동작 확인
+mjpython mac/mujoco_mirror.py           # Jetson에서 관절 값을 받아 미러링
+mjpython mac/mujoco_mirror.py --demo    # 로봇 없이 동작 확인
 ```
 터미널에 1초마다 수신 속도(Hz), 관절 각도, TCP 위치(mm)와 회전 벡터가 출력됩니다.
 펜던트에서 로봇을 수동으로 조그하면 MuJoCo 모델도 똑같이 움직여야 하고 TCP 값은 펜던트의 이동 탭(툴 = 플랜지, TCP 오프셋 0 기준) 값과 맞아야 합니다.
@@ -81,7 +118,7 @@ mjpython mac/mujoco_mirror.py --demo    # 로봇도 Docker도 없이 동작 확�
 ## 4단계: MuJoCo에서 로봇 제어 (맥)
 
 ```bash
-mjpython mac/mujoco_control.py     # mujoco_mirror.py와 같은 포트를 쓰므로 동시에 실행하지 마세요
+mjpython mac/mujoco_control.py
 ```
 - 화면에 로봇이 두 대 보입니다. **불투명한 로봇은 실제 로봇**이고, **반투명 초록 로봇은 목표 자세**입니다.
 - 목표 자세는 두 가지 방법으로 정합니다.
@@ -110,13 +147,13 @@ mjpython mac/mujoco_control.py --demo --amp 10 --duration 20
 ```bash
 mjpython mac/mujoco_control.py --pick                          # 기본: 2사이클, 약 3.7분
 mjpython mac/mujoco_control.py --pick --cycles 3               # 약 5.3분
-mjpython mac/mujoco_control.py --pick --at -0.70,-0.16,0.30 --turn 90 --lift 0.15
+mjpython mac/mujoco_control.py --pick --at -0.70,-0.16,0.30 --turn -90 --lift 0.15
 ```
 - 그리퍼가 없어서 "잡기"는 **2초 정지**로 대신합니다. MuJoCo에서는 파란 가상 상자가 집혀서 옮겨지는 모습으로 보입니다. 노란 받침이 A, 초록 받침이 B입니다.
 - 순서는 이렇습니다. 도구는 처음부터 끝까지 **바닥을 수직으로** 향합니다.
   1. 현재 자세에서 A 위 `--lift`(기본 15 cm) 지점으로 이동합니다.
   2. A로 **수직 하강**합니다(최고 3 cm/s). 2초 정지해서 잡습니다.
-  3. **수직으로 들어 올립니다.** 베이스를 `--turn`(기본 90°)만큼 돌립니다. 상자도 같이 90° 돌아갑니다.
+  3. **수직으로 들어 올립니다.** 베이스를 `--turn`(기본 -90°, +y 쪽)만큼 돌립니다. 상자도 같이 돌아갑니다.
   4. B로 수직 하강합니다. 2초 정지해서 놓습니다. 다시 들어 올립니다.
   5. B에서 A로 같은 방법으로 되돌려 놓습니다(1사이클). 사이클이 끝나면 처음 자세로 돌아옵니다.
 - `--at`은 A에서의 **플랜지 위치**(x,y,z, m, 베이스 기준)입니다. B는 A를 베이스 축 기준으로 `--turn`만큼 돌린 위치입니다.
@@ -133,14 +170,25 @@ mjpython mac/mujoco_control.py --pick --at -0.70,-0.16,0.30 --turn 90 --lift 0.1
 - 브리지에서도 독립적으로 검사합니다. 관절 범위를 확인하고, **최대 115°/s(`MAX_JOINT_VEL=2.0`, UR10 하드웨어 최대는 베이스·어깨 120°/s), 최소 1초**로 시간을 늘려서 보냅니다. 계획보다 0.5 rad 넘게 뒤처지면 동작을 중단합니다(`PATH_TOLERANCE`). 펜던트 프로그램이 실행 중이 아니면 거부하고, 이동 중에 오는 새 명령도 거부합니다.
 - 실제 속도는 위 속도에 **펜던트 속도 슬라이더 비율**을 곱한 값입니다. 처음에는 10~20%로 시작하세요.
 - 제한값은 `.env`의 `MAX_JOINT_VEL`, `MIN_DURATION`에서 바꿀 수 있습니다. 바꾼 뒤에는 `docker compose up -d`로 다시 시작하세요.
-- **충돌 검사:** 공식 충돌 메시로 **자기 충돌**과 `models/workspace.xml`에 적은 **주변 물체**와의 충돌을 검사합니다. 주변 물체와는 3 cm 여유를 둡니다.
+- **충돌 검사:** 공식 충돌 메시로 **자기 충돌**, **프로파일 테이블**, `models/workspace.xml`에 적은 **주변 물체**와의 충돌을 검사합니다. 테이블과 주변 물체에는 3 cm 여유를 둡니다.
   - 슬라이더나 IK 이동은 목표 자세뿐 아니라 **현재 자세에서 목표까지 가는 경로 40곳**을 검사합니다.
   - 데모는 궤적의 **모든 점**을 검사합니다.
   - 문제가 있는 목표는 **로봇이 빨갛게** 표시되고 Enter를 눌러도 전송되지 않습니다.
   - 충돌 메시는 실제 모양을 감싸는 볼록 형태라 실제보다 약간 크게 잡힙니다. 아주 바짝 접힌 자세는 실제로는 괜찮아도 충돌로 판정될 수 있습니다.
-  - **`workspace.xml`에 없는 물체(사람, 새로 놓은 물건, 케이블 등)는 검사하지 않습니다.**
+  - **테이블과 `workspace.xml` 외의 물체(사람, 새로 놓은 물건, 케이블 등)는 검사하지 않습니다.**
 
 ### 주변 물체 등록 (`models/workspace.xml`)
+- 초록 벽과 흰 벽이 등록되어 있습니다(미러링 화면에도 보임). 기준은 2026-12-15 측정값입니다.
+  - 초록 벽: 로봇 중심에서 +x로 0.495 m(베이스 플랜지 뒤끝에서 40 cm). **옮길 예정인 위치입니다.** 2026-12-15에 D435i로 잰 실제 잎 표면은 0.30 m(뒤끝에서 약 20 cm)이고 잎마다 ±5 cm쯤 들쭉날쭉합니다. 실제로 옮기기 전에는 충돌 검사가 벽에 부딪히는 동작을 통과시키므로 로봇을 움직이지 마세요. 옮기지 않고 쓰려면 `green_wall`의 `pos` x를 0.332로 되돌리세요.
+  - 흰 벽: 로봇 중심에서 -y로 0.84 m. C920 영상의 벽과 바닥 경계선으로 계산했습니다. 두 벽은 로봇 축과 2.6° 틀어져 있습니다.
+  - 벽 높이 2.5 m는 가정값입니다. 바닥을 테이블 높이 0.79 m에 맞췄으므로 테이블 높이를 바꾸면 `pos`의 z도 고쳐야 합니다.
+  - 잎 무늬는 `python tools/make_wall_texture.py`로 만듭니다.
+  - `--pick`의 기본 회전은 벽 반대쪽인 -90°입니다.
+  - 로봇의 +y 쪽(카메라 기준 왼쪽)에 있는 크리스마스트리는 등록되어 있지 않아 **검사하지 않습니다.** 2026-12-15 깊이 영상에서는 기본 `--pick`(-90°)의 놓는 지점 B(-0.16, 0.70)에 트리가 있었습니다. 실행 전에 치우세요.
+- **벽을 피하는 경로:** `--vision`과 `--pick`은 여러 경로를 차례로 검사해 벽에서 6 cm 이상 떨어지는 첫 번째 경로를 씁니다. 없으면 기본 여유 3 cm로 다시 찾고, 그래도 없으면 보내지 않습니다.
+  - 바꿔 보는 것: 팔꿈치가 반대로 눕는 자세(베이스가 최대 180° 더 돎), 베이스 회전과 팔 접기의 순서, 물체 위 접근 높이(`--approach`보다 낮게, 최소 2 cm).
+  - 로봇 중심에서 약 30 cm 안쪽의 물체는 팔이 스스로 부딪혀 갈 수 없습니다(`no arm pose fits at the object`).
+  - 궤적은 점 사이의 움직임도 약 2° 간격으로 검사합니다.
 - 로봇 베이스 좌표계(펜던트의 "베이스" 기준)로 상자를 적습니다. 단위는 m입니다. `pos`는 중심 위치, `size`는 **가로·세로·높이의 절반**입니다.
   ```xml
   <geom class="obstacle" name="table" type="box" pos="0 0 -0.375" size="0.6 0.4 0.375"/>
@@ -149,8 +197,37 @@ mjpython mac/mujoco_control.py --pick --at -0.70,-0.16,0.30 --turn 90 --lift 0.1
 - 위치를 잴 때 펜던트의 이동 탭이 편합니다. 플랜지를 물체 모서리에 대고 TCP 좌표(베이스 기준)를 읽으면 됩니다.
 
 ## 5단계: 비전 (웹캠 C920)
-맥에서 직접 실행합니다. Docker는 USB 카메라를 쓸 수 없습니다. 터미널 앱에 카메라 권한이 필요합니다(시스템 설정 → 개인정보 보호 및 보안 → 카메라).
-설치: `pip install opencv-contrib-python ultralytics`. YOLO 모델(`models/yolo/yolo11s-seg.pt`)은 처음 실행할 때 자동으로 받습니다.
+맥에 직접 연결한 USB 카메라는 맥에서 실행합니다. 터미널 앱에 카메라 권한이 필요합니다(시스템 설정 → 개인정보 보호 및 보안 → 카메라).
+
+**Jetson 카메라 보기 (선택, 로봇 드라이버 불필요)**
+
+두 카메라의 UR base 기준 자동 보정은 [ur10_vision 빌드·실행 안내](ros2_ws/README.md)를 참조하세요. 이미 카메라가 켜져 있으면 `auto_calibration.launch.xml`만 실행합니다.
+
+젯슨에 ROS 2 Jazzy와 `foxglove_bridge`, `usb_cam`, `realsense2_camera`가 설치되어 있으면 세 노드를 한 번에 실행할 수 있습니다. 기존 개별 실행은 먼저 종료하세요.
+
+```bash
+scp ros/jetson_cameras.launch.xml cmcjetson:~/  # 맥에서 최초 또는 파일 변경 시
+ssh cmcjetson
+source /opt/ros/jazzy/setup.bash
+ros2 launch ~/jetson_cameras.launch.xml
+```
+
+Ctrl+C로 함께 종료합니다. C920 기본값은 `/dev/video6`, 1280×720 YUYV이며 15 FPS를 요청해도 이 기기에서는 10 FPS입니다. 15 FPS는 실행 명령 끝에 `pixel_format:=mjpeg2rgb`를 붙입니다. 장치 번호가 바뀌면 `video_device:=/dev/videoN`으로 지정합니다.
+RealSense는 RGB와 정렬 깊이 848×480 15 FPS, 자이로와 가속도를 요청합니다. `No HID info provided, IMU is disabled`가 뜨면 영상은 수신돼도 IMU는 사용할 수 없습니다.
+
+맥에서 Foxglove용 SSH 터널을 유지하세요. 이미 연결되어 있으면 새로 열지 않습니다.
+
+```bash
+ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 cmcjetson
+```
+
+다른 터미널에서 `ur10-jazzy` 이미지가 없으면 `docker compose build driver`로 먼저 빌드합니다.
+`docker compose up -d --build camera` 실행 후 http://127.0.0.1:8766 에서 확인합니다. 종료는 `docker compose stop camera`입니다.
+
+Docker는 `ws://host.docker.internal:8765`에서 RGB 두 채널과 `compressedDepth`를 읽습니다. ROS 토픽을 재발행하지 않습니다.
+`/status`는 수신 FPS와 ROS 시각, 깊이 중앙 픽셀 원본값을 제공합니다. `age_ms`는 수신 후 경과 시간으로 네트워크 지연은 아닙니다.
+`/color.jpg`, `/webcam.jpg`, `/depth.jpg`는 미리보기입니다. 깊이 JPEG는 8비트로 변환되므로 거리 계산에 쓰지 마세요.
+설치: `pip install opencv-contrib-python websocket-client`. `vision_yolo.py`를 따로 쓸 때만 `ultralytics`도 설치합니다.
 
 ### 1) 렌즈 보정 (처음 한 번)
 1. `python tools/make_charuco_sheet.py`로 만든 `docs/charuco_A4.pdf`를 **100% 크기로 인쇄**하고, 평평한 판에 붙입니다.
@@ -161,35 +238,27 @@ mjpython mac/mujoco_control.py --pick --at -0.70,-0.16,0.30 --turn 90 --lift 0.1
 
 ### 2) 카메라와 로봇 좌표 맞추기 (카메라를 옮길 때마다)
 1. `docs/aruco_markers_A4.pdf`의 80 mm 마커 id 0~3을 상판(로봇 설치면)에 사각형 모양으로 붙입니다. 카메라에 가리지 않게 붙이세요.
-2. 카메라를 고정한 뒤 `python mac/calibrate_extrinsic.py`를 실행합니다. `mujoco_control.py`는 꺼 두세요(같은 UDP 포트).
+2. 카메라를 고정한 뒤 `python mac/calibrate_extrinsic.py`를 실행합니다. Jetson의 `run_robot.sh`가 켜져 있어야 합니다.
 3. 마커마다 플랜지 중심을 마커 중심 바로 위 5~10 mm에 맞추고, 그 마커 번호 키(0~3)를 누릅니다. 펜던트 조그나 프리드라이브로 옮기면 됩니다.
 4. 팔을 빼고 **c**를 누르면 `models/camera_extrinsic.json`에 저장됩니다. 오차는 5 mm 안팎이면 정상입니다.
 
 ### 3) 물체 인식 → 로봇이 물체 위로 가서 가리키기
 ```bash
-python tools/fetch_object_assets.py              # 처음 한 번: 물체 3D 모델 다운로드 (약 80 MB)
-python mac/vision_yolo.py                        # 터미널 1: 아래 27종 인식 (--classes "cup,bottle"로 좁히기, all = COCO 80종)
-mjpython mac/mujoco_control.py --vision          # 터미널 2: 인식된 물체가 3D 모델로 상판 위에 보임
+ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 cmcjetson   # 이미 연결되어 있으면 생략
+python mac/object_stream.py                         # (선택) 들어오는 물체만 확인
+mjpython mac/mujoco_control.py --vision
 ```
-- **인식 대상 (기본 27종, `--classes`에 이 이름 그대로):**
-  - 사무용품: `cell phone`, `mouse`, `remote`, `keyboard`, `book`, `scissors`, `clock`, `laptop`
-  - 컵·식기: `cup`, `bottle`, `wine glass`, `bowl`, `fork`, `knife`, `spoon`, `vase`
-  - 과일·음식: `apple`, `orange`, `banana`, `carrot`, `broccoli`, `donut`, `sandwich`, `cake`
-  - 기타: `sports ball`, `teddy bear`, `toothbrush`
-- **MuJoCo 표시:** 1초 안에 본 물체는 종류별로 3D 모델이 인식된 위치와 방향에 놓입니다 (종류마다 신뢰도가 가장 높은 하나). 로봇이 갈 물체 아래에는 분홍 판이 깔립니다.
-- **3D 모델 출처 (`models/assets/objects/<종류>/SOURCE.txt`, git에는 안 올라감):**
-  - [YCB object set](https://www.ycbbenchmarks.com) 스캔, CC BY 4.0: cup, bowl, bottle, scissors, fork, spoon, knife, apple, orange, banana, sports ball
-  - [Google Scanned Objects](https://github.com/kevinzakka/mujoco_scanned_objects) 스캔, CC BY 4.0: mouse, keyboard, book, clock, laptop, teddy bear, sandwich, vase
-  - 맞는 스캔이 없어 MuJoCo 기본 도형으로 만든 것: cell phone, remote, wine glass, carrot, broccoli, donut, cake, toothbrush
-  - 모델 크기는 실제 물체와 다를 수 있습니다. 표시용일 뿐 충돌 검사에는 쓰지 않습니다.
-- **위치 계산:** YOLO 분할 마스크의 윤곽을 물체 윗면 높이의 평면(z = 종류별 기본 높이, 예: 폰 10 mm, 컵 100 mm, 병 200 mm. `--height`로 모두 덮어쓰기)으로 옮긴 뒤, 그 점들을 감싸는 가장 작은 사각형으로 중심 x, y와 방향을 구합니다.
-- **한계:** 웹캠은 깊이를 모릅니다. 그래서 물체가 상판 위에 놓여 있고 높이를 안다고 가정합니다. 비스듬히 보면 옆면까지 같이 잡혀서 크기는 실제보다 크게 나옵니다.
+- 물체는 Jetson `ur10_vision`의 `/objects/detections`를 foxglove_bridge로 직접 받습니다. 맥에서 YOLO를 실행할 필요가 없고, 위의 1), 2) 보정도 쓰지 않습니다(Jetson의 자동 보정 사용). 주소는 `--foxglove`로 바꿉니다.
+- **물체 종류는 모릅니다.** 이 토픽은 상판보다 높은 물체의 위치·크기·방향만 알려 줍니다. 그래서 이름(`cup`)이나 `--target`으로 고를 수 없고, 화면에는 3D 모델 대신 실측 크기 상자로 표시됩니다(분홍 = 목표, 회색 = 나머지).
+- 검출 범위는 마커 네 개가 이루는 사각형과 바깥 20 mm까지, 높이 12~150 mm, 한 변 20~300 mm입니다. 자세한 내용은 [ur10_vision 안내](ros2_ws/README.md)를 보세요.
+- 목록의 `1 cam`은 카메라 한 대로만 잰 물체라 위치 오차가 더 큽니다.
+- 로봇 손목이 물체 바로 위에 낮게(30 cm 미만) 있으면 그 물체는 무시합니다. 로봇을 물체로 잘못 재는 것을 막기 위해서입니다.
+- `mac/vision_yolo.py`는 남아 있지만 `--vision`과 더는 연결되지 않습니다.
 - **동작:** Enter를 누르면 로봇이 손목을 물체 긴 변 방향에 맞춰 돌리면서 물체 윗면 위 `--approach`(15 cm)로 갑니다. 그다음 물체 위 `--hover`(5 cm)까지 수직으로 내려가 그 자리(물체 위 `--hover`)에서 멈춥니다 (`--go-back`이면 0.8초 뒤 다시 올라와 처음 자세로 돌아감). 4초 안팎 걸립니다. 아래에 멈춘 상태에서 다음 물체로 갈 때는 먼저 수직으로 올라간 뒤 이동합니다 (상판 위 다른 물체를 쓸고 지나가지 않게). 수직 속도는 `--zspeed`(기본 0.3 m/s)입니다.
 - **갈 물체 고르기:** `mujoco_control.py`를 띄운 **터미널**에 입력하고 Return을 누릅니다. MuJoCo 창 오른쪽 위에 지금 보이는 물체 목록이 번호와 함께 나오고, 지금 목표에는 `>`가 붙습니다.
-  - `2` → 목록의 2번 물체 (같은 종류가 여러 개일 때 특정 하나 고르기)
-  - `cup` → 컵 중 신뢰도가 가장 높은 것 (처음부터 정하려면 `--vision --target cup`)
-  - `any` 또는 그냥 Return → 종류 상관없이 신뢰도가 가장 높은 것 (기본값)
-- 물체가 1초 넘게 안 보이면 Enter를 거부합니다. 실행 중에는 그 순간의 물체 위치로 고정됩니다.
+  - `2` → #2 물체. 그 물체가 사라지면 다른 물체로 바꾸지 않고 Enter를 거부합니다.
+  - `any` 또는 그냥 Return → 가장 오래 관측된 물체 (기본값)
+- 물체가 1초 넘게 안 보이거나 메시지가 밀려서 늦게 오면 Enter를 거부합니다. 보정이 무효가 되면 Jetson이 물체를 보내지 않습니다. 실행 중에는 그 순간의 물체 위치로 고정됩니다.
 
 ## 6단계: Gazebo 시뮬레이션 — 목표 자세로 이동
 
@@ -227,14 +296,14 @@ docker compose --profile gz run --rm gazebo bash /ros/gz_scenario.sh --xyz 0.6,0
 - 나중에 명령을 보낼 때는 펜던트의 속도 슬라이더를 10~20%로 낮추고, 비상정지 버튼에 손이 닿는 곳에서 시작하세요.
 
 ## 문제 해결
-`NO DATA`나 `FROZEN`이 뜨면 먼저 `./restart_robot.sh`를 실행하세요. 로봇 연결과 전원 상태를 확인하고, 드라이버와 브리지 컨테이너를 새로 띄운 뒤 관절 데이터가 들어올 때까지 기다립니다. 그다음 펜던트에서 Play를 누르세요 (`./restart_robot.sh --play`로 실행하면 대신 눌러 줍니다). 이 스크립트는 한 번에 하나만 실행하세요.
+`NO DATA`나 `FROZEN`이 뜨면 먼저 `./restart_robot.sh`를 실행하세요. Jetson에 SSH로 접속해 로봇 연결과 전원 상태를 확인하고, 드라이버와 브리지를 다시 띄운 뒤 관절 데이터가 들어올 때까지 기다립니다. 그다음 펜던트에서 Play를 누르세요 (`./restart_robot.sh --play`로 실행하면 대신 눌러 줍니다). 이 스크립트는 한 번에 하나만 실행하세요.
 
 | 증상 | 확인할 것 |
 |---|---|
 | 동작 중에 펜던트 프로그램이 멈춤 (`path tolerance violation` 뒤 `Connection to reverse interface dropped`) | 맥이나 Docker가 잠깐 멈춰 드라이버가 로봇 데이터를 제때 못 받은 것. 펜던트 Loop로는 해결되지 않음. `mujoco_control.py`에서 Enter를 누르면 프로그램을 원격으로 다시 Play하고, 한 번 더 Enter를 누르면 동작을 보냄. 자주 생기면 YOLO를 `--imgsz 960`으로 돌려 맥 부하를 줄이기 |
 | ping 실패 | 맥 이더넷 IP와 서브넷, 펜던트가 고정 주소인지, 랜선 |
 | 펜던트에서 External Control이 "Connection refused" | `docker compose up`이 먼저 실행됐는지, URCap Host IP가 192.168.0.20이고 Port가 32002인지, 맥 방화벽 |
-| MuJoCo에 `NO DATA` | `docker compose logs bridge`에서 joint_states Hz가 0이 아닌지, `.env`의 UDP_PORT |
+| MuJoCo에 `NO DATA` | 화면의 `NO DATA` 뒤에 나오는 이유, SSH 터널, Jetson의 `./run_robot.sh status` |
 | 드라이버 로그에 `speed_slider_mask is currently controlled by another RTDE client` | 펜던트 설치 탭에서 EtherNet/IP·PROFINET 비활성화 후 설치 저장. 드라이버는 몇 번 재시도하다가 종료되므로 그다음 `docker compose down && docker compose up -d`로 다시 시작 |
 | 미러링이 멈춤, 화면에 `FROZEN` | 로봇이 재부팅되면(URCap 설치, 전원 재투입 등) 드라이버가 RTDE 재연결을 3번 시도하다 포기하고 마지막 값만 계속 보냄 → `docker compose up -d --force-recreate` (`restart`만 하면 브리지가 옛 네트워크에 붙어 꺼질 수 있음). 브레이크가 잠긴 상태에서도 `FROZEN`으로 표시될 수 있음 |
 | 펜던트 External Control 프로그램이 몇 초 만에 저절로 멈춤 (`Connection to reverse interface dropped`) | 로봇은 드라이버 명령을 `ROBOT_RECEIVE_TIMEOUT` 안에 못 받으면 프로그램을 끕니다. 드라이버 기본값 40 ms는 맥 Docker에는 짧아서 `.env`에서 0.2 s로 늘렸습니다(`ros/start_driver.sh`). 그래도 멈추면 0.3으로 올리고 `docker compose up -d` |

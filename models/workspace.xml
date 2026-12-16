@@ -22,6 +22,20 @@
     </default>
   </default>
 
+  <asset>
+    <texture name="leaves" type="2d" file="assets/walls/leaves.png"/>
+    <material name="leaves" texture="leaves" texrepeat="1.6 1.6" texuniform="true" specular="0.1" shininess="0.1"/>
+    <material name="white_wall" rgba="0.93 0.94 0.93 1" specular="0.1" shininess="0.1"/>
+  </asset>
+
   <worldbody>
+    <!-- room walls, 2.5 m high from the floor (z = -0.79). pos = centre of the 5 cm thick slab.
+         green: front face 0.495 m behind the base centre (40 cm behind the base flange). PLANNED position:
+                on 2026-12-15 the real wall was still at 0.30 m. Measure again after moving it.
+         white: on the camera's right, front face 0.84 m from the base centre. Measured 2026-12-15, see README. -->
+    <geom class="obstacle" name="green_wall" pos="0.532 0.265 0.46" size="1.15 1.25 0.025" xyaxes="0.0454 0.99897 0 0 0 1"
+          material="leaves" rgba="1 1 1 1"/>
+    <geom class="obstacle" name="white_wall" pos="-0.465 -0.8445 0.46" size="1.025 1.25 0.025" xyaxes="-0.99897 0.0454 0 0 0 1"
+          material="white_wall" rgba="0.93 0.94 0.93 1"/>
   </worldbody>
 </mujoco>

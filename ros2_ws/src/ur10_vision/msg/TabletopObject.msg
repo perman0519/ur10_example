@@ -1,0 +1,10 @@
+uint32 id
+geometry_msgs/Pose pose
+geometry_msgs/Vector3 size
+float64 yaw_deg
+float64 height_m
+float64 top_z_m
+float64 table_z_m
+uint8 views
+float64 view_gap_mm
+uint32 observations

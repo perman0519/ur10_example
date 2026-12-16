@@ -1,0 +1,6 @@
+/**:
+  ros__parameters:
+    ".image_raw.compressed.jpeg_quality": 75
+    ".camera.color.image_raw.compressed.jpeg_quality": 75
+    ".camera.aligned_depth_to_color.image_raw.compressedDepth.png_level": 1
+    ".camera.depth.image_rect_raw.compressedDepth.png_level": 1

@@ -1,0 +1,9 @@
+camera_sync_node:
+  ros__parameters:
+    max_skew_ms: 35.0
+    max_age_ms: 350.0
+    queue_size: 6
+    reliable_inputs: true
+    preview_hz: 3.0
+    camera_sync.preview.compressed.jpeg_quality: 75
+    camera_sync.rgbd_preview.compressed.jpeg_quality: 75

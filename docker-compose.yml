@@ -1,4 +1,17 @@
 services:
+  camera:
+    profiles: [camera]
+    build:
+      context: ./docker
+      dockerfile: Dockerfile.camera
+    ports:
+      - "127.0.0.1:8766:8766"
+    volumes:
+      - ./ros:/ros:ro
+    environment:
+      FOXGLOVE_URL: ${FOXGLOVE_URL:-ws://host.docker.internal:8765}
+    command: python3 -u /ros/camera_viewer.py
+
   driver:
     build: ./docker
     image: ur10-jazzy

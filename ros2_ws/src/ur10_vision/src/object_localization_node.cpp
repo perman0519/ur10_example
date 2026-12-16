@@ -1,0 +1,331 @@
+#include "ur10_vision/objects.hpp"
+#include "ur10_vision/msg/synced_rgbd.hpp"
+#include "ur10_vision/msg/tabletop_objects.hpp"
+#include <ament_index_cpp/get_package_share_directory.hpp>
+#include <cv_bridge/cv_bridge.hpp>
+#include <image_transport/image_transport.hpp>
+#include <opencv2/imgproc.hpp>
+#include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/camera_info.hpp>
+#include <std_msgs/msg/string.hpp>
+#include <tf2_eigen/tf2_eigen.hpp>
+#include <tf2_ros/buffer.hpp>
+#include <tf2_ros/transform_listener.hpp>
+#include <visualization_msgs/msg/marker_array.hpp>
+#include <chrono>
+
+namespace vision {
+using Rgbd = ur10_vision::msg::SyncedRgbd;
+using Info = sensor_msgs::msg::CameraInfo;
+using Text = std_msgs::msg::String;
+using ObjectsMessage = ur10_vision::msg::TabletopObjects;
+using ObjectMessage = ur10_vision::msg::TabletopObject;
+using Marker = visualization_msgs::msg::Marker;
+using Markers = visualization_msgs::msg::MarkerArray;
+
+class ObjectNode : public rclcpp::Node {
+    struct Calibration {
+        int64_t heartbeat = 0, epoch = 0;
+        bool valid = false;
+    };
+    tf2_ros::Buffer buffer{get_clock()};
+    tf2_ros::TransformListener listener{buffer};
+    std::optional<ObjectLocalizer> localizer;
+    std::optional<ObjectTracker> tracker;
+    std::map<std::string, Calibration> calibrations;
+    Info::ConstSharedPtr depth_info, webcam_info;
+    Rgbd::ConstSharedPtr latest;
+    bool use_c920;
+    int64_t age, processed = 0, epoch = 0;
+    double preview_hz, last_preview = 0, min_period, last_update = 0;
+    rclcpp::Subscription<Rgbd>::SharedPtr input;
+    rclcpp::Subscription<Info>::SharedPtr depth_infos, webcam_infos;
+    rclcpp::Subscription<Text>::SharedPtr calibration;
+    rclcpp::Publisher<ObjectsMessage>::SharedPtr output;
+    rclcpp::Publisher<Markers>::SharedPtr markers;
+    rclcpp::Publisher<Text>::SharedPtr status;
+    image_transport::Publisher preview;
+    rclcpp::TimerBase::SharedPtr timer;
+
+    void updateCalibration(const Text &message) {
+        try {
+            const auto data = YAML::Load(message.data);
+            const auto stamp = data["stamp_ns"].as<int64_t>();
+            for (const std::string name : {"d435i", "c920"}) {
+                const auto camera = data[name];
+                calibrations[name] = {stamp, camera["calibrated_ros_ns"].as<int64_t>(), camera["valid"].as<bool>()};
+            }
+        } catch (const YAML::Exception &) {
+            calibrations.clear();
+        }
+    }
+
+    bool calibrated(const std::string &name, int64_t stamp) const {
+        const auto found = calibrations.find(name);
+        if (found == calibrations.end()) return false;
+        const auto &state = found->second;
+        const auto time = now().nanoseconds();
+        return state.valid && state.epoch > 0 && stamp >= state.epoch &&
+            std::abs(time - state.heartbeat) <= age;
+    }
+
+    View view(const sensor_msgs::msg::Image &image, const Info &info, int64_t calibrated_at) {
+        if (info.binning_x > 1 || info.binning_y > 1 || info.roi.x_offset || info.roi.y_offset)
+            throw std::runtime_error("unsupported CameraInfo crop or binning");
+        View result;
+        result.lens = {{int(info.width), int(info.height)}, cv::Matx33d(info.k.data()), info.d, info.distortion_model};
+        const auto transform = buffer.lookupTransform("base", image.header.frame_id, tf2::TimePointZero);
+        const auto published = rclcpp::Time(transform.header.stamp).nanoseconds();
+        if (published < calibrated_at || std::abs(now().nanoseconds() - published) > age)
+            throw std::runtime_error("camera TF predates calibration or expired");
+        result.pose = tf2::transformToEigen(transform);
+        result.color = cv_bridge::toCvCopy(image, "bgr8")->image;
+        return result;
+    }
+
+    static std::string describe(const Track &track) {
+        const auto &object = track.object;
+        return cv::format("#%u X%+.0f Y%+.0f H%.0f mm yaw%+.0f", track.id, object.center.x()*1000,
+                          object.center.y()*1000, object.height*1000, object.yaw*180/CV_PI);
+    }
+
+    void publishMarkers(const std::vector<Track> &tracks, const rclcpp::Time &stamp) {
+        Markers array;
+        Marker clear;
+        clear.header.frame_id = "base";
+        clear.header.stamp = stamp;
+        clear.action = Marker::DELETEALL;
+        array.markers.push_back(clear);
+        for (const auto &track : tracks) {
+            const auto &object = track.object;
+            Marker marker;
+            marker.header = clear.header;
+            marker.ns = "box";
+            marker.id = int(track.id);
+            marker.type = Marker::CUBE;
+            marker.lifetime = rclcpp::Duration::from_seconds(1.0);
+            marker.pose.position.x = object.center.x();
+            marker.pose.position.y = object.center.y();
+            marker.pose.position.z = object.center.z();
+            marker.pose.orientation.z = std::sin(object.yaw/2);
+            marker.pose.orientation.w = std::cos(object.yaw/2);
+            marker.scale.x = object.size.x();
+            marker.scale.y = object.size.y();
+            marker.scale.z = object.size.z();
+            marker.color.r = 1;
+            marker.color.g = 0.6;
+            marker.color.b = 0.1;
+            marker.color.a = 0.6;
+            array.markers.push_back(marker);
+            marker.ns = "axis";
+            marker.type = Marker::ARROW;
+            marker.pose.position.z = object.height + 0.005;
+            marker.scale.x = object.size.x() * 0.7;
+            marker.scale.y = marker.scale.z = 0.006;
+            marker.color.g = marker.color.b = 0.1;
+            marker.color.a = 1;
+            array.markers.push_back(marker);
+            marker.ns = "label";
+            marker.type = Marker::TEXT_VIEW_FACING;
+            marker.pose.position.z = object.height + 0.05;
+            marker.pose.orientation = geometry_msgs::msg::Quaternion();
+            marker.scale.x = marker.scale.y = 0;
+            marker.scale.z = 0.022;
+            marker.color.r = marker.color.g = marker.color.b = 1;
+            marker.text = describe(track);
+            array.markers.push_back(marker);
+        }
+        markers->publish(array);
+    }
+
+    static void draw(cv::Mat &image, const View &view, const std::vector<Track> &tracks, bool second) {
+        for (const auto &track : tracks) {
+            const auto &outline = second ? track.object.second_outline : track.object.outline;
+            if (!outline.empty())
+                cv::polylines(image, std::vector<std::vector<cv::Point>>{outline}, true, {0,255,255}, 1, cv::LINE_AA);
+            std::vector<cv::Point> corners;
+            for (const auto &pixel : projectPoints(boxCorners(track.object), view)) corners.emplace_back(pixel);
+            if (corners.size() != 8) continue;
+            for (int index = 0; index < 4; ++index) {
+                cv::line(image, corners[index], corners[(index+1)%4], {0,140,255}, 1, cv::LINE_AA);
+                cv::line(image, corners[index+4], corners[(index+1)%4+4], {0,140,255}, 2, cv::LINE_AA);
+                cv::line(image, corners[index], corners[index+4], {0,140,255}, 1, cv::LINE_AA);
+            }
+            const auto &center = track.object.center;
+            const auto mark = projectPoints({{center.x(), center.y(), center.z()}}, view);
+            if (mark.size() == 1) cv::drawMarker(image, mark[0], {0,0,255}, cv::MARKER_CROSS, 14, 2);
+            const auto box = cv::boundingRect(corners);
+            const auto label = describe(track);
+            const auto extent = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, 0.5, 1, nullptr);
+            cv::Point text(std::clamp(box.x, 0, std::max(0, image.cols - extent.width)), std::max(16, box.y - 8));
+            cv::rectangle(image, text + cv::Point(-2, 4), text + cv::Point(extent.width+2, -extent.height-3),
+                          {16,16,16}, -1);
+            cv::putText(image, label, text, cv::FONT_HERSHEY_SIMPLEX, 0.5, {255,255,255}, 1, cv::LINE_AA);
+        }
+    }
+
+    void show(const std_msgs::msg::Header &header, const View &primary, const std::optional<View> &secondary,
+              const std::vector<Track> &tracks) {
+        const double time = now().seconds();
+        if (!preview_hz || !preview.getNumSubscribers() ||
+            (time >= last_preview && time - last_preview < 1 / preview_hz)) return;
+        last_preview = time;
+        cv::Mat canvas = primary.color.clone();
+        draw(canvas, primary, tracks, false);
+        if (secondary) {
+            cv::Mat other = secondary->color.clone();
+            draw(other, *secondary, tracks, true);
+            cv::resize(other, other, {}, double(canvas.rows)/other.rows, double(canvas.rows)/other.rows, cv::INTER_AREA);
+            cv::hconcat(canvas, other, canvas);
+        }
+        preview.publish(cv_bridge::CvImage(header, "bgr8", canvas).toImageMsg());
+    }
+
+    void update() {
+        Text message;
+        try {
+            if (!latest || !depth_info) throw std::runtime_error("waiting for RGB-D and CameraInfo");
+            const auto frame = latest;
+            const auto &depth = frame->aligned_depth;
+            const rclcpp::Time time(depth.header.stamp);
+            const auto stamp = time.nanoseconds();
+            if (std::abs(now().nanoseconds() - stamp) > age) throw std::runtime_error("RGB-D expired");
+            if (!calibrated("d435i", stamp)) throw std::runtime_error("D435i calibration invalid or expired");
+            if (stamp == processed) return;
+            processed = stamp;
+            if (epoch != calibrations["d435i"].epoch) {
+                epoch = calibrations["d435i"].epoch;
+                tracker->clear();
+            }
+            if (depth.encoding != "16UC1" || depth.header.frame_id != frame->rgb.d435i.header.frame_id ||
+                depth_info->header.frame_id != depth.header.frame_id)
+                throw std::runtime_error("incompatible aligned depth");
+            const auto start = std::chrono::steady_clock::now();
+            const View primary = view(frame->rgb.d435i, *depth_info, epoch);
+            std::optional<View> secondary;
+            std::string reason = use_c920 ? "" : "disabled";
+            if (use_c920) {
+                try {
+                    if (!webcam_info || !calibrated("c920", rclcpp::Time(frame->rgb.c920.header.stamp).nanoseconds()))
+                        throw std::runtime_error("C920 calibration invalid or expired");
+                    secondary = view(frame->rgb.c920, *webcam_info, calibrations["c920"].epoch);
+                } catch (const std::exception &error) {
+                    reason = error.what();
+                }
+            }
+            const auto raw = cv_bridge::toCvShare(depth, frame);
+            const auto objects = localizer->localize(raw->image, primary, secondary ? &*secondary : nullptr);
+            std::vector<Track> tracks;
+            for (const auto &track : tracker->update(objects, time.seconds()))
+                if (track.seen == time.seconds()) tracks.push_back(track);
+
+            ObjectsMessage result;
+            result.header.frame_id = "base";
+            result.header.stamp = depth.header.stamp;
+            YAML::Emitter yaml;
+            yaml << YAML::BeginMap << YAML::Key << "state" << YAML::Value << (tracks.empty() ? "NO_OBJECTS" : "TRACKING")
+                 << YAML::Key << "count" << YAML::Value << tracks.size()
+                 << YAML::Key << "c920" << YAML::Value << (secondary ? "ok" : reason)
+                 << YAML::Key << "objects" << YAML::Value << YAML::BeginSeq;
+            for (const auto &track : tracks) {
+                const auto &object = track.object;
+                ObjectMessage entry;
+                entry.id = track.id;
+                entry.pose.position.x = object.center.x();
+                entry.pose.position.y = object.center.y();
+                entry.pose.position.z = object.center.z();
+                entry.pose.orientation.z = std::sin(object.yaw/2);
+                entry.pose.orientation.w = std::cos(object.yaw/2);
+                entry.size.x = object.size.x();
+                entry.size.y = object.size.y();
+                entry.size.z = object.size.z();
+                entry.yaw_deg = object.yaw * 180 / CV_PI;
+                entry.height_m = object.height;
+                entry.top_z_m = object.top_z;
+                entry.table_z_m = object.table_z;
+                entry.views = uint8_t(object.views);
+                entry.view_gap_mm = object.view_gap * 1000;
+                entry.observations = track.observations;
+                result.objects.push_back(entry);
+                yaml << YAML::Flow << YAML::BeginMap
+                     << YAML::Key << "id" << YAML::Value << track.id
+                     << YAML::Key << "xyz_mm" << YAML::Value << cv::format("%.1f %.1f %.1f", object.center.x()*1000,
+                            object.center.y()*1000, object.center.z()*1000)
+                     << YAML::Key << "size_mm" << YAML::Value << cv::format("%.1f %.1f %.1f", object.size.x()*1000,
+                            object.size.y()*1000, object.size.z()*1000)
+                     << YAML::Key << "yaw_deg" << YAML::Value << cv::format("%.1f", entry.yaw_deg)
+                     << YAML::Key << "views" << YAML::Value << object.views << YAML::EndMap;
+            }
+            const double elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            yaml << YAML::EndSeq << YAML::Key << "processing_ms" << YAML::Value << cv::format("%.1f", elapsed) << YAML::EndMap;
+            output->publish(result);
+            publishMarkers(tracks, time);
+            show(frame->rgb.d435i.header, primary, secondary, tracks);
+            message.data = yaml.c_str();
+        } catch (const std::exception &error) {
+            message.data = std::string("state: INVALID\nreason: ") + error.what();
+        }
+        status->publish(message);
+    }
+
+public:
+    ObjectNode() : Node("object_localization_node") {
+        ObjectOptions options;
+        options.scale = declare_parameter("depth_scale_m", options.scale);
+        options.min_excess_m = declare_parameter("min_excess_m", options.min_excess_m);
+        options.min_height_m = declare_parameter("min_height_m", options.min_height_m);
+        options.max_height_m = declare_parameter("max_height_m", options.max_height_m);
+        options.min_size_m = declare_parameter("min_size_m", options.min_size_m);
+        options.max_size_m = declare_parameter("max_size_m", options.max_size_m);
+        options.border_m = declare_parameter("border_m", options.border_m);
+        options.max_view_gap_m = declare_parameter("max_view_gap_m", options.max_view_gap_m);
+        options.table_window_px = declare_parameter("table_window_px", options.table_window_px);
+        options.max_objects = declare_parameter("max_objects", options.max_objects);
+        use_c920 = declare_parameter("use_c920", true);
+        const double rate = declare_parameter("rate_hz", 10.0);
+        const double max_age = declare_parameter("max_age_ms", 700.0);
+        preview_hz = declare_parameter("preview_hz", 10.0);
+        if (!(rate > 0 && rate <= 15 && max_age > 0 && max_age <= 2000 && preview_hz >= 0 && preview_hz <= 15))
+            throw std::invalid_argument("invalid rate or age");
+        min_period = 0.8 / rate;
+        age = std::llround(max_age * 1e6);
+        tracker.emplace(declare_parameter("track_gate_m", 0.08), declare_parameter("still_m", 0.008),
+                        declare_parameter("smoothing", 0.25));
+        const auto share = ament_index_cpp::get_package_share_directory("ur10_vision");
+        const auto table = YAML::LoadFile(declare_parameter("table", share + "/config/table_markers.yaml"));
+        if (table["frame"].as<std::string>() != "base") throw std::invalid_argument("table frame must be base");
+        Points corners;
+        for (const auto &entry : table["fit"]) {
+            const auto xyz = entry.second.as<std::array<double,3>>();
+            if (xyz[2] != 0) throw std::invalid_argument("expected mounting plane z=0");
+            corners[entry.first.as<int>()] = {xyz[0], xyz[1], xyz[2]};
+        }
+        localizer.emplace(options, corners);
+        input = create_subscription<Rgbd>("/camera_sync/rgbd", rclcpp::QoS(1),
+            [this](Rgbd::ConstSharedPtr frame) {
+                latest = frame;
+                const double time = now().seconds();
+                if (time >= last_update && time - last_update < min_period) return;
+                last_update = time;
+                update();
+            });
+        depth_infos = create_subscription<Info>("/camera/camera/aligned_depth_to_color/camera_info", rclcpp::QoS(5),
+            [this](Info::ConstSharedPtr info) { depth_info = info; });
+        webcam_infos = create_subscription<Info>("/webcam/camera_info", rclcpp::QoS(5),
+            [this](Info::ConstSharedPtr info) { webcam_info = info; });
+        calibration = create_subscription<Text>("/calibration/status", 1,
+            [this](const Text &message) { updateCalibration(message); });
+        output = create_publisher<ObjectsMessage>("/objects/detections", 1);
+        markers = create_publisher<Markers>("/objects/markers", 1);
+        status = create_publisher<Text>("/objects/status", 1);
+        preview = image_transport::create_publisher(this, "/objects/preview", rclcpp::QoS(1).get_rmw_qos_profile());
+        timer = create_wall_timer(std::chrono::milliseconds(500), [this] { update(); });
+    }
+};
+}
+
+int main(int argc, char **argv) {
+    rclcpp::init(argc, argv);
+    rclcpp::spin(std::make_shared<vision::ObjectNode>());
+    rclcpp::shutdown();
+}

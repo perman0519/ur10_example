@@ -1,0 +1,8 @@
+<launch>
+  <arg name="table" default="$(find-pkg-share ur10_vision)/config/table_markers.yaml"/>
+  <arg name="depth_config" default="$(find-pkg-share ur10_vision)/config/depth.yaml"/>
+  <node pkg="ur10_vision" exec="depth_xyz_node" output="screen">
+    <param from="$(var depth_config)"/>
+    <param name="table" value="$(var table)"/>
+  </node>
+</launch>

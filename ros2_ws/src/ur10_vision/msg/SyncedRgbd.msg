@@ -1,0 +1,2 @@
+ur10_vision/CameraPair rgb
+sensor_msgs/Image aligned_depth

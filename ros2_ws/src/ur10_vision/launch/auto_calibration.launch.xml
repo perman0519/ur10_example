@@ -1,0 +1,22 @@
+<launch>
+  <arg name="start_sync" default="true"/>
+  <arg name="start_xyz" default="$(var start_sync)"/>
+  <arg name="table" default="$(find-pkg-share ur10_vision)/config/table_markers.yaml"/>
+  <include if="$(var start_xyz)" file="$(find-pkg-share ur10_vision)/launch/depth_xyz.launch.xml">
+    <arg name="table" value="$(var table)"/>
+  </include>
+  <arg name="start_objects" default="$(var start_sync)"/>
+  <include if="$(var start_objects)" file="$(find-pkg-share ur10_vision)/launch/object_localization.launch.xml">
+    <arg name="table" value="$(var table)"/>
+  </include>
+  <include if="$(var start_sync)" file="$(find-pkg-share ur10_vision)/launch/camera_sync.launch.xml"/>
+  <arg name="config" default="$(find-pkg-share ur10_vision)/config/calibration.yaml"/>
+  <arg name="output_dir" default="$(env HOME)/.ros/ur10_vision"/>
+  <node pkg="ur10_vision" exec="auto_calibration_node" output="screen">
+    <param name="config" value="$(var config)"/>
+    <param name="table" value="$(var table)"/>
+    <param name="output_dir" value="$(var output_dir)"/>
+    <param name="calibration.c920.debug_image.compressed.jpeg_quality" value="75"/>
+    <param name="calibration.d435i.debug_image.compressed.jpeg_quality" value="75"/>
+  </node>
+</launch>

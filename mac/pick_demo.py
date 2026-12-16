@@ -16,6 +16,8 @@ import numpy as np
 DT = 0.4          # s between trajectory points (bridge accepts 0.02..0.5)
 GRIP_PAUSE = 2.0  # s pause at the bottom ("grip" / "release")
 CART_SPEED = 0.03  # m/s default peak speed of the vertical moves
+WALL_CLEARANCE = 0.06  # m preferred distance to the walls (leaves stick out ~5 cm); the hard limit stays 3 cm
+APPROACHES = (0.12, 0.09, 0.07, 0.05, 0.03, 0.02)  # m lower approaches tried when the requested one folds the arm too far
 MAX_SECONDS = 350.0  # bridge limit is 360 s (and one UDP packet must hold the whole demo)
 
 
@@ -28,6 +30,15 @@ def smooth(n):
 def tool_down_seed(pan):
     """Elbow-up, tool-down configuration; tool0 z axis points to -z (world)."""
     return np.array([pan, -np.pi / 2, np.pi / 2, -np.pi / 2, -np.pi / 2, 0.0])
+
+
+def tool_down_seed_flipped(pan):
+    """Same tool position with the base turned half a turn: the elbow leans to the opposite side."""
+    return np.array([pan + np.pi, -np.pi / 2, -np.pi / 2, -np.pi / 2, np.pi / 2, 0.0])
+
+
+ROUTES = ("direct", "turn first", "fold first")  # order of the base turn and the other joints
+BACK = {"direct": "direct", "turn first": "fold first", "fold first": "turn first"}
 
 
 class PickPlan:
@@ -74,12 +85,53 @@ class PickPlan:
         mujoco.mj_kinematics(c.m, c.d)
         return c.d.site_xpos[c.tool].copy(), c.d.site_xmat[c.tool].reshape(3, 3).copy()
 
+    def seeds(self, pan, q_start):
+        """Both arm configurations, the one needing the smallest base turn first."""
+        out = [f(pan + k * 2 * np.pi) for f in (tool_down_seed, tool_down_seed_flipped) for k in (-1, 0, 1)]
+        out = [q for q in out if abs(q[0]) < 2 * np.pi]
+        return sorted(out, key=lambda q: abs(q[0] - q_start[0]))[:3]
+
+    @staticmethod
+    def unwind(q, q_start):
+        """Same pose with each wrist joint within half a turn of q_start."""
+        q = q.copy()
+        q[3:] -= 2 * np.pi * np.round((q[3:] - q_start[3:]) / (2 * np.pi))
+        return q
+
+    def best(self, options):
+        """First option that passes the checks with WALL_CLEARANCE, else with the normal clearance.
+        If none passes, returns the first one and leaves its reason in self.problem."""
+        plans, reason = [], None
+        for clearance in (WALL_CLEARANCE, None):
+            for i, option in enumerate(options):
+                if i == len(plans):
+                    self.problem = None
+                    plans.append((option(), self.problem))
+                plan, problem = plans[i]
+                if problem is None:
+                    with self.c.wall_clearance(clearance):
+                        problem = self.c.check_trajectory(plan[0], dt=DT)
+                if problem is None:
+                    self.problem = None
+                    return plan
+                if clearance is None and reason is None:
+                    reason = problem
+        self.problem = f"{reason} (none of {len(options)} paths is clear)"
+        return plans[0][0]
+
     # ---------- segments ----------
     def joint_move(self, q0, q1):
         dq = np.max(np.abs(q1 - q0))
         T = max(0.8, 1.5 * dq / self.vmax)  # smoothstep peak speed = 1.5 x average
         s = smooth(max(2, int(np.ceil(T / DT))))[1:]
         return [q0 + (q1 - q0) * x for x in s]
+
+    def travel(self, q0, q1, route):
+        """Joint move; "turn first" / "fold first" keep the arm from folding while it faces the wall."""
+        if route == "direct":
+            return self.joint_move(q0, q1)
+        mid = np.r_[q1[0], q0[1:]] if route == "turn first" else np.r_[q0[0], q1[1:]]
+        return self.joint_move(q0, mid) + self.joint_move(mid, q1)
 
     def vertical(self, q0, dz):
         """Straight vertical line of the flange, orientation held, starting at q0."""
@@ -99,11 +151,15 @@ class PickPlan:
     # ---------- whole demo ----------
     def build(self, q_start):
         """Returns (qs [N,6], grip [N] bool: box carried by the tool, phase [N] str)."""
-        self.problem = None
         pan_a = np.arctan2(-self.pick[1], -self.pick[0])  # pan=0 reaches along -x
-        _, R_down = self.fk(tool_down_seed(pan_a))
+        return self.best([lambda seed=seed, route=route: self.build_with(q_start, seed, route)
+                          for seed in self.seeds(pan_a, q_start) for route in ROUTES])
+
+    def build_with(self, q_start, seed, route):
+        _, R_down = self.fk(seed)
         above_a = self.pick + [0, 0, self.lift]
-        q_above_a, err = self.ik(tool_down_seed(pan_a), above_a, R_down, iters=200)
+        q_above_a, err = self.ik(seed, above_a, R_down, iters=200)
+        q_above_a = self.unwind(q_above_a, q_start)
         if err > 1e-3:
             self.problem = f"pick point not reachable ({err * 1000:.0f} mm off)"
 
@@ -114,7 +170,7 @@ class PickPlan:
             grip.extend([g] * len(points))
             phase.extend([name] * len(points))
 
-        add(self.joint_move(q_start, q_above_a), False, "to start of pick")
+        add(self.travel(q_start, q_above_a, route), False, "to start of pick")
         turn = np.array([self.turn, 0, 0, 0, 0, 0])
         for k in range(self.cycles):
             for src, dst, sign in (("A", "B", 1), ("B", "A", -1)):
@@ -127,7 +183,7 @@ class PickPlan:
                 add(self.vertical(qs[-1], -self.lift), True, f"{tag}: down to {dst}")
                 add(self.pause(qs[-1]), False, f"{tag}: release at {dst}")
                 add(self.vertical(qs[-1], self.lift), False, f"{tag}: lift")
-        add(self.joint_move(qs[-1], q_start), False, "return")
+        add(self.travel(qs[-1], q_start, BACK[route]), False, "return")
         add(self.pause(q_start, 1.0), False, "done")  # end at rest
         T = (len(qs) - 1) * DT
         if T > MAX_SECONDS and self.problem is None:
@@ -158,11 +214,27 @@ class PickPlan:
     def build_point(self, q_start, xy, top_z, yaw, approach=0.15, hover=0.05, go_back=False):
         """Vision demo ("point at it", no gripper): go above the object with the tool turned to the
         object's long side, straight down to `hover` above its top and stay there (go_back=True: pause,
-        straight up and back to q_start). Returns (qs, grip, phase) like build()."""
-        self.problem = None
+        straight up and back to q_start). Returns (qs, grip, phase) like build().
+        Close to the base a high approach folds the elbow back into the wall: lower approaches and the
+        flipped arm and other joint orders are tried until the whole path is clear."""
+        heights = [approach] + [a for a in APPROACHES if a < approach]
+        seeds, reason = [], None
+        for seed in self.seeds(np.arctan2(-xy[1], -xy[0]), q_start):
+            q, err = self.ik(seed, np.array([*xy, top_z + hover]), self.fk(seed)[1], iters=200)
+            why = f"not reachable ({err * 1000:.0f} mm off)" if err > 1e-3 else self.c.check_trajectory([q], dt=DT)
+            if why is None:
+                seeds.append(seed)
+            reason = reason or why
+        if not seeds:
+            self.problem = "no arm pose fits at the object: " + reason.split(": ", 1)[-1]
+            return np.array([q_start, q_start]), np.array([False, False]), ["start", "done"]
+        return self.best([lambda seed=seed, route=route, a=a:
+                          self.build_point_with(q_start, seed, route, xy, top_z, yaw, a, hover, go_back)
+                          for seed in seeds
+                          for route in ROUTES for a in heights])
+
+    def build_point_with(self, q_start, q_seed, route, xy, top_z, yaw, approach, hover, go_back):
         x, y = xy
-        pan = np.arctan2(-y, -x)
-        q_seed = tool_down_seed(pan)
         _, R_seed = self.fk(q_seed)
         # turn the tool about the vertical so its x axis follows the object's long side; a rectangle
         # looks the same every 180 deg -> take the smaller of the two wrist turns
@@ -178,6 +250,7 @@ class PickPlan:
             if best is None or err < best[1]:
                 best = (q, err)
         q_above, err = best
+        q_above = self.unwind(q_above, q_start)
         if err > 1e-3:
             self.problem = f"object not reachable ({err * 1000:.0f} mm off)"
         qs, grip, phase = [q_start.copy()], [False], ["start"]
@@ -192,11 +265,15 @@ class PickPlan:
         rise = above[2] - self.fk(q_start)[0][2]
         if rise > 0.01:
             add(self.vertical(q_start, rise), "up first")
-        add(self.joint_move(qs[-1], q_above), "to above object")
+        move = self.travel(qs[-1], q_above, route)
+        low = min(self.fk(q)[0][2] for q in move)
+        if low < above[2] - 0.02 and self.problem is None:
+            self.problem = f"tool would sweep {1000 * (above[2] - low):.0f} mm below the approach height"
+        add(move, "to above object")
         add(self.vertical(qs[-1], -approach), "down")
         if go_back:
             add(self.pause(qs[-1], 0.8), "pointing")
             add(self.vertical(qs[-1], approach), "up")
-            add(self.joint_move(qs[-1], q_start), "return")
+            add(self.travel(qs[-1], q_start, BACK[route]), "return")
         add(self.pause(qs[-1], 0.4), "done")  # end at rest
         return np.array(qs), np.array(grip), phase

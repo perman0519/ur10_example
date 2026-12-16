@@ -1,9 +1,9 @@
 """Camera <-> robot calibration with the 4 table markers (id 0-3) -> models/camera_extrinsic.json
 
-    python mac/calibrate_extrinsic.py          # camera fixed in its final place, Docker running
+    python mac/calibrate_extrinsic.py          # camera fixed in its final place, run_robot.sh running on the Jetson
 
 The camera must not move afterwards (re-run this if it does). Close mujoco_control.py first:
-this script reads the robot joint angles from the bridge on UDP 9870 itself.
+this script reads the robot joint angles from the Jetson itself (mac/robot_link.py).
 
 For each marker 0..3:
   1. On the pendant stop the External Control program, then jog (Move tab) so the flange centre is
@@ -17,7 +17,6 @@ After saving, every visible marker shows its position in the ROBOT base frame (m
 """
 import argparse
 import json
-import socket
 import sys
 import time
 from pathlib import Path
@@ -27,6 +26,7 @@ import mujoco
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from robot_link import RobotLink  # noqa: E402
 from vision_aruco import DICT, intrinsics, open_camera, show  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,28 +37,19 @@ REF_IDS = [0, 1, 2, 3]
 class Robot:
     """Live flange position from the bridge's joint states + MuJoCo forward kinematics."""
 
-    def __init__(self, port):
+    def __init__(self, url):
         self.m = mujoco.MjModel.from_xml_path(str(ROOT / "models" / "ur10_cb3.xml"))
         self.d = mujoco.MjData(self.m)
         self.site = self.m.site("tool0").id
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            self.sock.bind(("0.0.0.0", port))
-        except OSError:
-            raise SystemExit(f"UDP {port} is busy: close mujoco_control.py / mujoco_mirror.py first")
-        self.sock.setblocking(False)
+        self.link = RobotLink(url)
         self.q, self.t, self.frozen = None, 0.0, False
 
     def poll(self):
-        while True:
-            try:
-                msg = json.loads(self.sock.recv(65535))
-            except BlockingIOError:
-                break
-            if "q" in msg:
-                self.q, self.t = np.array(msg["q"]), time.time()
-            elif "status" in msg:
-                self.frozen = bool(msg["status"].get("frozen"))
+        q, status = self.link.poll()
+        if q is not None:
+            self.q, self.t = np.array(q), time.time()
+        if status is not None:
+            self.frozen = bool(status.get("frozen"))
         # frozen = driver repeats stale values (lost RTDE): recording would store the wrong pose
         return self.q is not None and time.time() - self.t < 0.5 and not self.frozen
 
@@ -115,10 +106,10 @@ def pixel_to_table(T_base_cam, K, dist, uv, z=0.0):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cam", type=int, default=0)
-    ap.add_argument("--port", type=int, default=9870)
+    ap.add_argument("--foxglove", default="ws://127.0.0.1:8765", help="foxglove_bridge on the Jetson (SSH tunnel)")
     args = ap.parse_args()
 
-    robot = Robot(args.port)
+    robot = Robot(args.foxglove)
     cap = open_camera(args.cam)  # FHD
     ok, frame = cap.read()
     h, w = frame.shape[:2]
@@ -153,8 +144,8 @@ def main():
             cv2.putText(frame, label, (int(c[0]) + round(10 * fs), int(c[1]) - round(10 * fs)), cv2.FONT_HERSHEY_SIMPLEX, 0.6 * fs, (0, 255, 255), 2 * lw)
         fl = robot.flange() if live else None
         top = (f"flange mm ({fl[0] * 1000:.0f}, {fl[1] * 1000:.0f}, {fl[2] * 1000:.0f})" if live
-               else "ROBOT DATA FROZEN: docker compose up -d --force-recreate" if robot.frozen
-               else "NO ROBOT DATA (docker up? port free?)")
+               else "ROBOT DATA FROZEN: ./restart_robot.sh" if robot.frozen
+               else "NO ROBOT DATA (SSH tunnel? run_robot.sh on the Jetson?)")
         cv2.putText(frame, f"{top}   recorded {sorted(recorded)}   intrinsics {kind}", (15, round(30 * fs)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.65 * fs, (0, 255, 0) if live else (0, 0, 255), 2 * lw)
         cv2.putText(frame, msg, (15, round(60 * fs)), cv2.FONT_HERSHEY_SIMPLEX, 0.65 * fs, (0, 255, 255), 2 * lw)
