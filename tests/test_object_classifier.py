@@ -77,15 +77,15 @@ class C920(unittest.TestCase):
         depth = [{"id": 24, "x": -0.455, "y": 0.18, "height": 0.026}]
         for k in range(4):
             self.assertEqual(len(webcam.confirmed()), k >= 3)
-            webcam.update(self.camera, [("mouse", 0.88, self.outline(-0.44, 0.155, 0.8))], depth, k * 0.25)
+            webcam.update(self.camera, [("mouse", 0.88, self.outline(-0.44, 0.155, 0.8))], depth, k * 0.4)
         t = webcam.confirmed()[0]
         self.assertEqual((t["name"], t["match"], t["z"]), ("mouse", 24, 0.026))
-        webcam.update(self.camera, [("mouse", 0.88, self.outline(-0.44, 0.155, 0.8))], [], 1.0)
+        webcam.update(self.camera, [("mouse", 0.88, self.outline(-0.44, 0.155, 0.8))], [], 1.6)
         self.assertEqual((webcam.confirmed()[0]["id"], webcam.confirmed()[0]["match"]), (t["id"], None))
         self.assertEqual(webcam.heights["mouse"], 0.026)
-        webcam.update(self.camera, [], [], 1.25)
+        webcam.update(self.camera, [], [], 2.0)
         self.assertEqual(len(webcam.confirmed()), 1)
-        webcam.update(self.camera, [], [], 3.0)
+        webcam.update(self.camera, [], [], 4.0)
         self.assertEqual(webcam.confirmed(), [])
 
     def test_outside_the_table_is_ignored(self):
@@ -98,10 +98,10 @@ class C920(unittest.TestCase):
         webcam = Webcam(self.markers)
         weak, strong = ([("mouse", c, self.outline(-0.44, 0.155, 0.8))] for c in (0.3, 0.8))
         for k in range(4):
-            webcam.update(self.camera, weak, [], k * 0.25)
+            webcam.update(self.camera, weak, [], k * 0.4)
         self.assertEqual(webcam.confirmed(), [])
         for k in range(4, 16):
-            webcam.update(self.camera, strong if k < 8 else weak, [], k * 0.25)
+            webcam.update(self.camera, strong if k < 8 else weak, [], k * 0.4)
         self.assertEqual(len(webcam.confirmed()), 1)
 
 

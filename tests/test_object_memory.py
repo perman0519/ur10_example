@@ -155,14 +155,24 @@ class Memory(unittest.TestCase):
         self.run_for([a], 0.2)
         self.assertEqual(self.ids(), {1})
 
-    def test_depth_vetoes_a_c920_object_in_plain_view(self):
-        ghost = {**thing(1002, -0.3, 0.0, name="mouse"), "depth": False}
-        ghost["webcam"] = dict(ghost)
-        self.memory.update([ghost], self.hidden, 1.0, webcam_sees=lambda o: True)
-        self.assertEqual(self.ids(), set())
-        self.memory.update([ghost], self.hidden, 1.1, webcam_sees=lambda o: True, depth_live=False)
-        self.assertEqual(self.ids(), {1})  # no depth to ask
+    def test_one_camera_is_enough(self):
+        """Screenshot of 2026-12-16: mouse between marker and hand, C920 0.92, nothing in the depth."""
+        for camera in ("C920", "D435i"):
+            self.memory = ObjectMemory()
+            seen = {**thing(1002, -0.5, 0.2, name="mouse"), "depth": False, "camera": camera}
+            seen["webcam"] = dict(seen)
+            self.memory.update([seen], self.hidden, 1.0, webcam_sees=lambda o: False)
+            self.assertEqual(self.ids(), set())
+            self.memory.update([seen], self.hidden, 1.1, webcam_sees=lambda o: True)
+            self.assertEqual(self.memory.objects[1]["source"], camera)
 
+    def test_unsure_outline_needs_depth(self):
+        seen = {**thing(1002, -0.5, 0.2, name="mouse"), "depth": False, "camera": "C920", "conf": 0.52}
+        seen["webcam"] = dict(seen)
+        self.memory.update([seen], self.hidden, 1.0, webcam_sees=lambda o: True)
+        self.assertEqual(self.ids(), set())
+        self.memory.update([seen], self.hidden, 1.1, webcam_sees=lambda o: True, depth_live=False)
+        self.assertEqual(self.ids(), {1})
 
 if __name__ == "__main__":
     unittest.main()

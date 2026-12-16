@@ -404,8 +404,9 @@ def main():
         threading.Thread(target=read_terminal, daemon=True).start()
         print('choose the target: type a number (list at the top right of the window), a class name or "any", then Return')
 
-    def c920_sees(o):
-        return C920 in stream.cameras and not c.blocks(stream.cameras[C920], o)
+    def outline_free(o):
+        frame = C920 if o["camera"] == "C920" else D435I
+        return frame in stream.cameras and not c.blocks(stream.cameras[frame], o)
 
     def label(o):
         return f"{o['name']} {o['conf']:.2f}" if o["name"] else "unknown" if o["judged"] else "?"
@@ -483,7 +484,7 @@ def main():
             found = stream.poll() if stream else None
             if found is not None:
                 renamed = memory.update(found, lambda o: c.hidden(stream.cameras.get(D435I), o), now,
-                                        labelled=stream.labelled(), webcam_sees=c920_sees,
+                                        labelled=stream.labelled(), webcam_sees=outline_free,
                                         depth_live=stream.depth_live())
                 listed, listed_t = sorted(memory.objects.values(), key=lambda o: o["id"]), now
                 target = renamed.get(target, target)
@@ -665,7 +666,7 @@ def main():
                      "VISION\nobject\nmotion\nnow\nEnter\nSpace",
                      "\n" + (f"#{obj['id']} {label(obj)}  ({obj['x'] * 1000:.0f}, {obj['y'] * 1000:.0f}) mm  h {obj['z'] * 1000:.0f}  "
                       f"{np.degrees(obj['yaw']):.0f} deg  "
-                      + (f"hidden {now - obj['seen']:.0f} s" if obj["hidden"] else "C920 only" if obj["source"] == "C920" else f"{obj['views']} cam") if obj_fresh else no_object) + "\n"
+                      + (f"hidden {now - obj['seen']:.0f} s" if obj["hidden"] else f"{obj['source']} only" if obj["source"] != "depth" else f"{obj['views']} cam") if obj_fresh else no_object) + "\n"
                      + (f"{(len(plan['qs']) - 1) * plan['dt']:.0f} s, hover {args.hover * 1000:.0f} mm\n{phase_now}\n"
                         if plan is not None else "-\n-\n")
                      + "go above it and point\nSTOP") if args.vision else

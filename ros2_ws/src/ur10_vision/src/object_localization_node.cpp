@@ -42,7 +42,8 @@ class ObjectNode : public rclcpp::Node {
     rclcpp::Subscription<Info>::SharedPtr depth_infos, webcam_infos;
     rclcpp::Subscription<Text>::SharedPtr calibration, label_input;
     std::map<unsigned, std::string> names;
-    std::vector<std::pair<std::string, std::vector<cv::Point>>> webcam_found;
+    struct Outline { std::string title; bool webcam; std::vector<cv::Point> points; };
+    std::vector<Outline> outlines;
     double labelled = 0;
     rclcpp::Publisher<ObjectsMessage>::SharedPtr output;
     rclcpp::Publisher<Markers>::SharedPtr markers;
@@ -70,18 +71,19 @@ class ObjectNode : public rclcpp::Node {
                 return entry["name"].as<std::string>() + cv::format(" %.2f", entry["conf"].as<double>());
             };
             names.clear();
-            webcam_found.clear();
+            outlines.clear();
             for (const auto &entry : data["objects"])
                 if (!entry["name"].IsNull()) names[entry["id"].as<unsigned>()] = title(entry);
             for (const auto &entry : data["webcam"]) {
                 std::vector<cv::Point> outline;
                 for (const auto &point : entry["outline"]) outline.emplace_back(point[0].as<int>(), point[1].as<int>());
-                if (outline.size() >= 3) webcam_found.emplace_back(title(entry), outline);
+                if (outline.size() >= 3)
+                    outlines.push_back({title(entry), entry["camera"].as<std::string>("C920") == "C920", outline});
             }
             labelled = now().seconds();
         } catch (const YAML::Exception &) {
             names.clear();
-            webcam_found.clear();
+            outlines.clear();
         }
     }
 
@@ -176,6 +178,16 @@ class ObjectNode : public rclcpp::Node {
         cv::putText(image, label, text, cv::FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv::LINE_AA);
     }
 
+    void drawOutlines(cv::Mat &image, bool webcam) const {
+        if (!labelsFresh()) return;
+        for (const auto &found : outlines) {
+            if (found.webcam != webcam) continue;
+            cv::polylines(image, std::vector<std::vector<cv::Point>>{found.points}, true, {80,255,80}, 2, cv::LINE_AA);
+            const auto box = cv::boundingRect(found.points);
+            caption(image, "YOLO " + found.title, {box.x, box.br().y + 28, box.width, 1}, {80,255,80});
+        }
+    }
+
     void draw(cv::Mat &image, const View &view, const std::vector<Track> &tracks, bool second) const {
         for (const auto &track : tracks) {
             const auto &outline = second ? track.object.second_outline : track.object.outline;
@@ -204,15 +216,11 @@ class ObjectNode : public rclcpp::Node {
         last_preview = time;
         cv::Mat canvas = primary.color.clone();
         draw(canvas, primary, tracks, false);
+        drawOutlines(canvas, false);
         if (secondary) {
             cv::Mat other = secondary->color.clone();
             draw(other, *secondary, tracks, true);
-            if (labelsFresh())
-                for (const auto &[title, outline] : webcam_found) {
-                    cv::polylines(other, std::vector<std::vector<cv::Point>>{outline}, true, {80,255,80}, 2, cv::LINE_AA);
-                    const auto box = cv::boundingRect(outline);
-                    caption(other, "YOLO " + title, {box.x, box.br().y + 28, box.width, 1}, {80,255,80});
-                }
+            drawOutlines(other, true);
             cv::resize(other, other, {}, double(canvas.rows)/other.rows, double(canvas.rows)/other.rows, cv::INTER_AREA);
             cv::hconcat(canvas, other, canvas);
         }

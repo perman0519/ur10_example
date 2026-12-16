@@ -252,7 +252,7 @@ python mac/object_stream.py                         # (선택) 들어오는 물�
 mjpython mac/mujoco_control.py --vision
 ```
 - 물체는 Jetson `ur10_vision`의 `/objects/detections`를 foxglove_bridge로 직접 받습니다. 맥에서 YOLO를 실행할 필요가 없고, 위의 1), 2) 보정도 쓰지 않습니다(Jetson의 자동 보정 사용). 주소는 `--foxglove`로 바꿉니다.
-- **물체 종류:** 위치·크기·높이는 깊이로 재고, 종류는 Jetson의 YOLO(`ros/object_classifier.py` → `/objects/labels`)가 물체 주변만 잘라 확인합니다. C920에서는 상판 전체를 따로 찾고 윤곽으로 위치·크기·방향까지 구합니다. 로봇이 D435i의 시야를 막으면 이 값을 쓰고 화면에 `C920 only`로 표시합니다. **기본 목표는 `mouse`뿐**이고 `--target cup`이나 `--target any`로 바꿉니다. 목록의 `?`는 확인 중, `unknown`은 아는 종류가 아니라는 뜻입니다. 화면에는 실측 크기 상자로 표시됩니다(분홍 = 목표, 회색 = 나머지).
+- **물체 종류:** 두 카메라가 각각 상판 전체에서 YOLO로 물체를 찾습니다. 깊이 측정이 가능하면 그 위치와 높이를 우선합니다. 깊이에서 놓쳐도 한쪽 카메라에서 시야가 가리지 않고 마우스가 확실히 보이면 윤곽으로 위치와 방향을 구합니다. 화면에 `C920 only` 또는 `D435i only`가 뜰 때 높이는 이전 측정값이나 기본값입니다. **기본 목표는 `mouse`뿐**이고 `--target cup`이나 `--target any`로 바꿉니다. 목록의 `?`는 확인 중, `unknown`은 아는 종류가 아니라는 뜻입니다. 화면에는 실측 크기 상자로 표시됩니다(분홍 = 목표, 회색 = 나머지).
   - 모델은 이 테이블에서 직접 학습한 `models/yolo/table-seg.pt`(지금은 `mouse`만)를 쓰고, 없으면 COCO 80종 `yolo11s-seg.pt`를 씁니다. 가중치는 git에 없으니 Jetson에 직접 복사합니다.
   - **새 물체나 새 카메라 위치 학습:** Jetson에서 `python3 training/collect.py`를 켜고 물체를 옮겨 놓기를 40번쯤 반복 → `out/dataset/raw`를 맥으로 복사 → `python training/label.py out/dataset/raw`(자동 윤곽, `sheet_*.png`를 눈으로 확인) → `python training/build.py out/dataset/raw out/dataset/yolo` → `python training/train.py out/dataset/yolo`. 찍는 동안 카메라와 팔은 움직이지 않습니다.
   - D435i가 꺼져 있으면 C920만으로 동작합니다. 이때 높이는 잰 값이 아니라 종류별 기본값이나 마지막 측정값입니다.

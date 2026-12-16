@@ -9,6 +9,7 @@ SAME_PLACE = 0.03    # m, something this close to a missing object is that objec
 SAME_SIZE = 0.25     # relative difference allowed between objects without a class
 GONE_AFTER = 1.5     # s in plain view without a detection -> the object was taken away
 FORGET_HIDDEN = 60.0 # s, a hidden object is not believed in any longer
+SURE = 0.6           # confidence of an outline that has to do without depth
 
 
 class ObjectMemory:
@@ -20,7 +21,8 @@ class ObjectMemory:
 
     def update(self, found, hidden, now, labelled=True, webcam_sees=lambda o: False, depth_live=True):
         """found: objects of one message, hidden(o): the robot blocks the D435i's view of o, labelled: the classifier
-        runs, webcam_sees(o): nothing is between the C920 and o, depth_live: the D435i works.
+        runs, webcam_sees(o): nothing is between o and the
+        camera that outlined it, depth_live: the D435i works.
         Returns {number: older number} for objects that turned out to be one known before."""
         here = {}
         waiting = []
@@ -103,19 +105,23 @@ POSE = ("x", "y", "z", "yaw", "length", "width")
 
 
 def trusted(found, hidden, webcam_sees, depth_live=True):
-    """Depth objects the D435i sees freely as they are. Where the robot is in its way the depth shows only a piece of
-    the object (or the robot): then the C920 counts, if its view is free."""
+    """One camera that sees an object well is enough. The depth pose counts where the D435i has a free view of it.
+    Where the robot is in its way the depth shows only a piece of the object (or the robot), and next to a marker or
+    the robot it may show nothing: then the outline of a camera with a free view counts."""
     out = []
     for o in found:
-        w = o.get("webcam")
-        if w is None:
-            if not hidden(o):
-                out.append({**o, "source": "depth"})
-        elif not depth_live or hidden(w) or o.get("depth", True) and hidden(o):
-            if webcam_sees(w):
-                out.append({**o, **{k: w[k] for k in POSE}, "source": "C920"})
-        elif o.get("depth", True):
+        w, depth = o.get("webcam"), o.get("depth", True)
+        views = o.get("outlines", [w] if w else [])
+        clear = next((v for v in views if webcam_sees(v)), None)
+        if depth and not hidden(o) and (clear is None or not hidden(clear)):
+            if clear and clear.get("conf", 0) >= SURE and o.get("name") is None:
+                o = {**o, "name": clear["name"], "conf": clear["conf"], "judged": True}
             out.append({**o, "source": "depth"})
+        elif clear is not None:
+            confidence = clear.get("conf", o["conf"])
+            if depth or not depth_live or hidden(clear) or confidence >= SURE:
+                out.append({**o, **{k: clear[k] for k in POSE}, "source": clear.get("camera", "C920"),
+                            "webcam": clear, "name": clear.get("name", o["name"]), "conf": confidence})
     return out
 
 

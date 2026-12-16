@@ -2,15 +2,16 @@
 
 D435i: a crop around each object found by object_localization_node (depth) says what it is, so a depth glitch on the
 bare table does not become a "mouse".
-C920: the table area is searched on its own. The outline gives position, size and yaw on the table, also when the
-robot hides the object from the D435i. The height comes from the depth (or the last one measured for that class).
+Both cameras: the table area is searched on its own, whatever the depth says. The outline gives position, size and
+yaw on the table, so one camera that sees the object well is enough. The height comes from the depth (or the last one
+measured for that class).
 Runs on the Jetson in .venv-fusion (torch + ultralytics), see run_vision.sh. Observes only.
 
 /objects/labels (std_msgs/String, JSON):
     {"stamp": s,
      "objects": [{"id": 79, "name": "mouse" or null, "conf": 0.9, "looks": 5}],
-     "webcam": [{"id": 1001, "match": 79 or null, "name": "mouse", "conf": 0.88, "x", "y", "z" (top), "yaw",
-                 "length", "width": metres / rad in the robot base frame, "outline": [[u, v], ...] C920 pixels}]}
+     "webcam": [{"id": 1001, "camera": "C920" or "D435i", "match": 79 or null, "name": "mouse", "conf": 0.88, "x", "y", "z" (top), "yaw",
+                 "length", "width": metres / rad in the robot base frame, "outline": [[u, v], ...] pixels of that camera}]}
     name is null until MIN_LOOKS agree, and for objects that are no known class.
 """
 import argparse
@@ -36,7 +37,7 @@ KNOWN_PERIOD, NEW_PERIOD = 2.0, 0.3  # s between looks at a named / unnamed obje
 FORGET_S = 3.0
 
 TABLE = Path(__file__).resolve().parent.parent / "ros2_ws/src/ur10_vision/config/table_markers.yaml"
-WEBCAM_PERIOD = 0.25   # s between searches of the C920 image
+WEBCAM_PERIOD = 0.4    # s between searches of one camera, they take turns
 WEBCAM_CONF = 0.5      # for a new object
 WEBCAM_KEEP = 0.2      # where the same object was a moment ago
 WEBCAM_CONFIRM = 3     # searches in a row
@@ -141,12 +142,13 @@ def footprint(camera, outline, height):
 
 
 class Webcam:
-    """Objects found in the C920 image, followed from search to search."""
+    """Objects found in the whole picture of one camera, followed from search to search."""
 
-    def __init__(self, markers):
+    def __init__(self, markers, name="C920", first=1001):
+        self.name = name
         self.markers = np.asarray(markers, float)  # (n, 2)
         self.hull = cv2.convexHull(np.float32(self.markers))
-        self.heights, self.tracks, self.next = dict(HEIGHTS), {}, 1001
+        self.heights, self.tracks, self.next = dict(HEIGHTS), {}, first
 
     def table_area(self, camera, shape):
         """Pixel rectangle x0, y0, x1, y1 around the table area, up to 8 cm above it."""
@@ -190,7 +192,7 @@ class Webcam:
             else:
                 ident, hits, self.next = self.next, 1, self.next + 1
             used.add(ident)
-            tracks[ident] = {"id": ident, "match": match["id"] if match else None, "name": name, "conf": conf, "x": x,
+            tracks[ident] = {"id": ident, "camera": self.name, "match": match["id"] if match else None, "name": name, "conf": conf, "x": x,
                              "y": y, "z": height, "yaw": yaw, "length": length, "width": width, "hits": hits,
                              "seen": now, "outline": cv2.approxPolyDP(np.int32(outline), 1.5, True)[:, 0].tolist()}
         for i, t in self.tracks.items():  # one missed search does not end a track
@@ -220,7 +222,7 @@ def main():
     import rclpy
     from cv_bridge import CvBridge
     from rclpy.node import Node
-    from rclpy.qos import QoSProfile
+    from rclpy.qos import DurabilityPolicy, QoSProfile
     from sensor_msgs.msg import CameraInfo, Image
     from std_msgs.msg import Bool, String
     from tf2_msgs.msg import TFMessage
@@ -242,49 +244,69 @@ def main():
     markers = yaml.safe_load(TABLE.read_text())["fit"]
     rclpy.init()
     node, bridge = Node("object_classifier"), CvBridge()
-    images, labels, webcam = OrderedDict(), Labels(), Webcam([p[:2] for p in markers.values()])
-    seen = {"image": None, "info": None, "pose": None, "valid": 0.0, "objects": [], "tf": None}
+    images, labels = OrderedDict(), Labels()
+    table = [p[:2] for p in markers.values()]
+    views = [Webcam(table), Webcam(table, "D435i", 2001)]
+    views[1].heights = views[0].heights
+    optical = {"C920": "c920_optical_frame", "D435i": "camera_color_optical_frame"}
+    new, infos, valid, frames = {}, {}, {}, {}  # per camera: unseen image, CameraInfo, time of the last "valid"; tf
+    seen = {"objects": [], "tf": None, "turn": 0}
     out = node.create_publisher(String, "/objects/labels", 1)
 
     def on_image(msg):
         images[msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec] = msg
         while len(images) > 20:
             images.popitem(last=False)
+        new["D435i"] = msg
 
     def on_tf(msg):
         for t in msg.transforms:
-            if t.header.frame_id == "base" and t.child_frame_id == "c920_optical_frame":
-                p, q = t.transform.translation, t.transform.rotation
-                seen["pose"] = (p.x, p.y, p.z), (q.x, q.y, q.z, q.w)
-                if seen["tf"] is not None:  # /tf also carries the robot at 125 Hz: look at it only now and then
-                    node.destroy_subscription(seen["tf"])
-                    seen["tf"] = None
+            p, q = t.transform.translation, t.transform.rotation
+            if t.child_frame_id.startswith(("camera_", "c920_")):
+                frames[t.child_frame_id] = t.header.frame_id, (p.x, p.y, p.z), (q.x, q.y, q.z, q.w)
 
-    def refresh_pose():
-        if seen["tf"] is None:
+    def listen(on):
+        """/tf also carries the robot at 125 Hz: look at it for a second now and then."""
+        if on and seen["tf"] is None:
             seen["tf"] = node.create_subscription(TFMessage, "/tf", on_tf, 10)
+        elif not on and seen["tf"] is not None:
+            node.destroy_subscription(seen["tf"])
+            seen["tf"] = None
 
-    def on_valid(msg):
-        seen["valid"] = time.monotonic() if msg.data else 0.0
+    def camera_of(name):
+        frame, chain = optical[name], []
+        while frame != "base":
+            if frame not in frames or len(chain) > 6:
+                return None
+            frame, position, quaternion = frames[frame]
+            chain.append((position, quaternion))
+        info = infos[name]
+        camera = Camera(info.k, info.d, (0, 0, 0), (0, 0, 0, 1))
+        for position, quaternion in chain:
+            step = Camera(info.k, info.d, position, quaternion)
+            camera.R, camera.t = step.R @ camera.R, step.R @ camera.t + step.t
+        return camera
 
-    def search_webcam():
+    def search():
         now = time.monotonic()
-        msg, info, pose = seen["image"], seen["info"], seen["pose"]
-        if msg is None or info is None or pose is None or now - seen["valid"] > 1.0:
-            webcam.tracks = {}
+        view = views[seen["turn"]]
+        seen["turn"] = 1 - seen["turn"]
+        msg = new.pop(view.name, None)
+        ready = view.name in infos and now - valid.get(view.name, 0.0) < 1.0
+        camera = camera_of(view.name) if ready else None
+        if msg is None or camera is None:
+            view.tracks = {i: t for i, t in view.tracks.items() if ready and now - t["seen"] < 2.5 * WEBCAM_PERIOD}
             return
-        seen["image"] = None
-        camera = Camera(info.k, info.d, *pose)
         image = bridge.imgmsg_to_cv2(msg, "bgr8")
-        x0, y0, x1, y1 = webcam.table_area(camera, image.shape)
+        x0, y0, x1, y1 = view.table_area(camera, image.shape)
         if x1 - x0 < 50 or y1 - y0 < 50:
             return
         r = predict(image[y0:y1, x0:x1].copy(), WEBCAM_IMAGE, WEBCAM_KEEP, retina_masks=True)[0]
         found = [] if r.masks is None else [
             (r.names[int(c)], float(p), outline + [x0, y0])
             for c, p, outline in zip(r.boxes.cls, r.boxes.conf, r.masks.xy) if len(outline) >= 5]
-        webcam.update(camera, found, seen["objects"], now)
-        for t in webcam.tracks.values():
+        view.update(camera, found, seen["objects"], now)
+        for t in view.tracks.values():
             if t["seen"] == now and t["match"] is not None:
                 labels.look(t["match"], t["name"], t["conf"], now)
 
@@ -296,7 +318,7 @@ def main():
             return node.get_logger().warn(f"bad /objects/status: {e}", throttle_duration_sec=5.0)
         seen["objects"] = objects
         labels.keep([o["id"] for o in objects], now)
-        matched = {t["match"] for t in webcam.tracks.values()}
+        matched = {t["match"] for view in views for t in view.tracks.values()}
         todo = [o for o in objects if min(o["box"][2:]) > 5 and o["id"] not in matched and labels.due(o["id"], now)]
         if todo and stamp in images:
             image = bridge.imgmsg_to_cv2(images[stamp], "bgr8")
@@ -311,16 +333,20 @@ def main():
             packet.append({"id": o["id"], "name": name, "conf": round(conf, 2),
                            "looks": labels.tracks[o["id"]]["looks"] if o["id"] in labels.tracks else 0})
         out.publish(String(data=json.dumps({"stamp": (stamp or 0) * 1e-9, "objects": packet,
-                                            "webcam": webcam.confirmed()})))
+                                            "webcam": [t for view in views for t in view.confirmed()]})))
 
     node.create_subscription(Image, "/camera/camera/color/image_raw", on_image, QoSProfile(depth=2))
-    node.create_subscription(Image, "/webcam/image_raw", lambda m: seen.update(image=m), QoSProfile(depth=1))
-    node.create_subscription(CameraInfo, "/webcam/camera_info", lambda m: seen.update(info=m), QoSProfile(depth=1))
-    node.create_subscription(Bool, "/calibration/c920/valid", on_valid, 1)
+    node.create_subscription(Image, "/webcam/image_raw", lambda m: new.update(C920=m), QoSProfile(depth=1))
+    for name, info, flag in (("C920", "/webcam/camera_info", "/calibration/c920/valid"),
+                             ("D435i", "/camera/camera/color/camera_info", "/calibration/d435i/valid")):
+        node.create_subscription(CameraInfo, info, lambda m, n=name: infos.update({n: m}), QoSProfile(depth=1))
+        node.create_subscription(Bool, flag, lambda m, n=name: valid.update({n: time.monotonic() if m.data else 0.0}), 1)
     node.create_subscription(String, "/objects/status", on_status, 1)
-    refresh_pose()
-    node.create_timer(5.0, refresh_pose)
-    node.create_timer(WEBCAM_PERIOD, search_webcam)
+    node.create_subscription(TFMessage, "/tf_static", on_tf,
+                             QoSProfile(depth=10, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+    listen(True)
+    node.create_timer(5.0, lambda: listen(seen["tf"] is None))
+    node.create_timer(WEBCAM_PERIOD / 2, search)
     node.get_logger().info(f"ready: {args.model} on {args.device}")
     try:
         rclpy.spin(node)

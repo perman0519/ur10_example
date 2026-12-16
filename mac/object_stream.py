@@ -43,6 +43,10 @@ def parse(data):
     return stamp, frame, objects
 
 
+def near(a, b):
+    return math.hypot(a["x"] - b["x"], a["y"] - b["y"]) < SAME_OBJECT
+
+
 def camera_positions(data):
     r, out = Cdr(data), {}
     for _ in range(r.get("I")):
@@ -66,7 +70,8 @@ class ObjectStream:
     def poll(self):
         """Objects of the newest message, or None if nothing arrived since the last call.
         "name" / "conf": class from the classifier (None = not known yet), "judged": that answer is final.
-        "webcam": the same object as the C920 sees it. Objects without depth ("depth": False) come only from there."""
+        "webcam": the same object as YOLO outlines it in one camera ("camera"). Objects without depth ("depth": False)
+        come only from there."""
         with self.lock:
             new, self.new = self.new, None
             labels, webcam = (self.labels, self.webcam) if self.labelled() else ({}, [])
@@ -74,14 +79,20 @@ class ObjectStream:
             label = labels.get(o["id"], {})
             o["name"], o["conf"] = label.get("name"), label.get("conf", 0.0)
             o["judged"] = o["name"] is not None or label.get("looks", 0) >= JUDGED_LOOKS
-            # the two messages may be a frame apart: without a match number the place decides
-            o["depth"], o["webcam"] = True, next(
-                (w for w in webcam if w["match"] == o["id"]), None) or next(
-                (w for w in webcam if math.hypot(w["x"] - o["x"], w["y"] - o["y"]) < SAME_OBJECT), None)
+            o.update(depth=True, webcam=None, outlines=[])
         if new is not None:
-            taken = {o["webcam"]["id"] for o in new if o["webcam"]}
-            new += [{**w, "judged": True, "depth": False, "webcam": w, "views": 1, "gap_mm": 0.0, "observations": 0}
-                    for w in webcam if w["id"] not in taken]
+            for w in sorted(webcam, key=lambda w: -w["conf"]):
+                # Keep both views until the arm occlusion check in ObjectMemory.
+                obj = next((o for o in new if o["depth"] and o["id"] == w["match"] and near(w, o)), None)
+                if obj is None:
+                    obj = next((o for o in new if near(w, o)), None)
+                if obj is None:
+                    obj = {**w, "judged": True, "depth": False, "webcam": w, "outlines": [],
+                           "views": 1, "gap_mm": 0.0, "observations": 0}
+                    new.append(obj)
+                obj["outlines"].append(w)
+                if obj["webcam"] is None:
+                    obj["webcam"] = w
         return new
 
     def depth_live(self):
