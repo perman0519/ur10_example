@@ -2,6 +2,7 @@
 # UR driver + robot bridge (ros2_ws/src/ur10_bridge), native ROS 2 Jazzy (no Docker).
 #
 #   ./run_robot.sh            # (re)start both in the background, logs in logs/driver.log, logs/bridge.log
+#   ./run_robot.sh bridge     # (re)start only the bridge, driver and pendant program keep running
 #   ./run_robot.sh stop
 #   ./run_robot.sh status
 #   ./run_robot.sh fg         # run both in this terminal, Ctrl+C stops both
@@ -25,7 +26,7 @@ set +u; source /opt/ros/jazzy/setup.bash; set -u
 
 BRIDGE=$REPO/ros2_ws/install/ur10_bridge/lib/ur10_bridge/ur_bridge
 case "${1:-start}" in
-    start|fg) [ -x "$BRIDGE" ] || {
+    start|bridge|fg) [ -x "$BRIDGE" ] || {
         echo "robot bridge not built: cd ros2_ws && colcon build --packages-select ur10_bridge"; exit 1; } ;;
 esac
 
@@ -53,6 +54,11 @@ case "${1:-start}" in
         start_one bridge "$BRIDGE"
         echo "driver + bridge started (USE_MOCK=$USE_MOCK). Logs: tail -f logs/driver.log logs/bridge.log"
         ;;
+    bridge)
+        stop_one bridge
+        start_one bridge "$BRIDGE"
+        echo "bridge started. Log: tail -f logs/bridge.log"
+        ;;
     stop)
         stop_one bridge; stop_one driver
         echo "stopped"
@@ -74,5 +80,5 @@ case "${1:-start}" in
         wait
         ;;
     *)
-        echo "usage: $0 [start|stop|status|fg]"; exit 2 ;;
+        echo "usage: $0 [start|bridge|stop|status|fg]"; exit 2 ;;
 esac
