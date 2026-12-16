@@ -11,7 +11,7 @@ host -> Robot (listens on CMD_BIND:CMD_PORT, default 127.0.0.1)
     {"cmd": "stop"}                                    cancel the running goal -> robot holds position
 
 The same messages go over two ROS topics (std_msgs/String, JSON), for MuJoCo on another computer through
-foxglove_bridge (mac/robot_link.py):
+foxglove_bridge (mac/cpp/src/robot_link.cpp):
     /mujoco/state     "q" messages (max STATE_HZ) and "status", each with "now" = time of this computer
     /mujoco/command   as above, plus
                       "seen": the newest "now" the sender had -> late move / traj commands are rejected

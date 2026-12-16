@@ -1,6 +1,8 @@
 # UR10 + 맥북 제어 시스템 인수인계
 
-> **2026-12-15 구성 변경:** 로봇 랜선은 맥이 아니라 Jetson에 연결되어 있습니다. 드라이버와 브리지는 Jetson의 `~/ur10_example/run_robot.sh`로 실행하고, 맥은 8765 SSH 터널로만 통신합니다(`mac/robot_link.py`). 아래의 맥 이더넷·Docker·UDP 9870/9871 설명은 예전 구성입니다. 최신 실행 순서는 README 맨 위를 보세요.
+> **2026-12-15 구성 변경:** 로봇 랜선은 맥이 아니라 Jetson에 연결되어 있습니다. 드라이버와 브리지는 Jetson의 `~/ur10_example/run_robot.sh`로 실행하고, 맥은 8765 SSH 터널로만 통신합니다. 아래의 맥 이더넷·Docker·UDP 9870/9871 설명은 예전 구성입니다. 최신 실행 순서는 README 맨 위를 보세요.
+>
+> **2026-12-16 변경:** 맥 프로그램은 C++(`mac/cpp`)로 바뀌었고 아래에 나오는 `mac/*.py`는 삭제했습니다. `mjpython mac/mujoco_control.py ...`는 `mac/cpp/build/mujoco_control ...`, `mujoco_mirror.py`는 `mac/cpp/build/mujoco_mirror`, `object_stream.py`는 `mac/cpp/build/monitor`입니다. 보정 방법은 README 5단계를 보세요.
 
 작성: 2026-12-10. 이 문서만 읽고 로봇을 켜서 데모까지 돌릴 수 있게 쓰는 것이 목표입니다.
 명령어별 세부 설명은 `README.md`에 있고, 여기서는 **순서, 현재 상태, 주의할 점, 다음 할 일**을 정리합니다.
