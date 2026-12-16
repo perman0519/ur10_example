@@ -1,0 +1,93 @@
+// Mirrors the real UR10 in MuJoCo. Read-only: nothing is ever sent to the robot.
+#include "controller.hpp"
+#include "robot_link.hpp"
+#include "viewer.hpp"
+#include <format>
+#include <iostream>
+#include <Eigen/Geometry>
+
+using namespace ur10;
+
+namespace {
+constexpr const char *help = "mujoco_mirror [--demo] [--foxglove ws://127.0.0.1:8765]\n"
+                             "  --demo   no robot: sine-wave motion\n";
+
+Joints demoPose(double time) {
+    constexpr double frequencies[] = {0.5, 0.4, 0.6, 0.7, 0.8, 0.9};
+    Joints joints{{0, -pi / 2, 0, -pi / 2, 0, 0}};
+    for (int joint = 0; joint < 6; ++joint) joints[joint] += 0.5 * std::sin(0.3 * time * frequencies[joint]);
+    return joints;
+}
+
+void print(const std::string &status, const Joints &joints, const mjData &data, int tool) {
+    const double *position = data.site_xpos + 3 * tool;
+    const Eigen::AngleAxisd rotation{Eigen::Matrix3d(Rotation(data.site_xmat + 9 * tool))};
+    const Vector3 vector = rotation.angle() * rotation.axis();  // same convention as RX, RY, RZ on the pendant
+    std::string angles;
+    for (double angle : joints) angles += std::format("{:.1f} ", degrees(angle));
+    std::cout << std::format("[{:>8}] q(deg)= {} TCP mm=({:.1f}, {:.1f}, {:.1f})  rotvec=({:.3f}, {:.3f}, {:.3f})",
+                             status, angles, position[0] * 1000, position[1] * 1000, position[2] * 1000,
+                             vector.x(), vector.y(), vector.z()) << std::endl;
+}
+
+void mirror(bool demo, const std::string &url) {
+    const auto model = loadModel("ur10_table_scene.xml");
+    const DataPointer data(mj_makeData(model.get()));
+    const int tool = findId(*model, mjOBJ_SITE, "ur_tool0");
+    Viewer viewer(*model, *data);
+    std::optional<RobotLink> link;
+    if (!demo) link.emplace(url);
+
+    viewer.run([&] {
+        viewer.setCamera({-0.3, 0, 0.6}, 3.0, -60, -20);
+        Joints joints = demoPose(0);
+        const double started = wallTime();
+        double received = 0, printed = 0;
+        int count = 0;
+        while (viewer.running()) {
+            const double now = wallTime();
+            if (demo) {
+                joints = demoPose(now - started);
+            } else if (const auto update = link->poll(); update.joints) {
+                joints = *update.joints;
+                received = now;
+                ++count;
+            }
+            {
+                const auto guard = viewer.lock();
+                std::ranges::copy(joints, data->qpos);
+                mj_forward(model.get(), data.get());
+            }
+            viewer.sync();
+            if (now - printed > 1.0) {
+                const std::string status = demo ? "demo" : now - received > 1.0 ? "NO DATA: " + link->note()
+                    : std::format("{:.0f} Hz", count / (now - printed));
+                print(status, joints, *data, tool);
+                printed = now;
+                count = 0;
+            }
+            viewer.pace(now);
+        }
+    });
+}
+}
+
+int main(int count, char **arguments) {
+    bool demo = false;
+    std::string url = default_url;
+    for (int index = 1; index < count; ++index) {
+        const std::string name = arguments[index];
+        if (name == "--demo") demo = true;
+        else if (name == "--foxglove" && index + 1 < count) url = arguments[++index];
+        else {
+            std::cerr << help;
+            return name == "--help" ? 0 : 2;
+        }
+    }
+    try {
+        mirror(demo, url);
+    } catch (const std::exception &error) {
+        std::cerr << "mujoco_mirror: " << error.what() << "\n";
+        return 1;
+    }
+}

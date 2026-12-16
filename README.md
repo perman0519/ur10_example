@@ -37,6 +37,15 @@ mjpython mac/mujoco_control.py --vision
 - Jetson은 이동·재생 명령마다 수락 여부와 이유를 돌려줍니다(`/mujoco/state`의 `reply`). 화면에 `accepted: ...` 또는 `REJECTED: 이유`로 나오고, 2초 안에 답이 없으면 `NO ANSWER ... the robot may still move`가 나옵니다.
 - 펜던트 프로그램이 멈춰 있으면 첫 Enter가 서비스 `/mujoco/start_program`(std_srvs/Trigger)으로 시작을 요청합니다. `pendant program started -> press Enter again`이 나오면 다시 Enter를 누르세요.
 - `mac/robot_link.py`와 `ros/ur_udp_bridge.py`는 같은 버전이어야 합니다. 한쪽을 바꾸면 Jetson에도 복사하고 `./run_robot.sh`로 다시 시작하세요.
+- 맥의 MuJoCo 프로그램도 C++ 버전(`mac/cpp`)이 있습니다. 옵션, 키, 화면은 Python 버전과 같고 `mjpython`이 필요 없습니다.
+  ```bash
+  brew install cmake boost eigen glfw nlohmann-json   # 처음 한 번, MuJoCo는 pip install mujoco 의 것을 씀
+  cmake -S mac/cpp -B mac/cpp/build && cmake --build mac/cpp/build -j8
+  ctest --test-dir mac/cpp/build                      # 테스트
+  mac/cpp/build/monitor                               # 관절값과 물체만 출력 (아무것도 보내지 않음)
+  mac/cpp/build/mujoco_mirror [--demo]
+  mac/cpp/build/mujoco_control --vision               # --demo, --pick, --help
+  ```
 - 브리지는 Python(`ros/ur_udp_bridge.py`, 기본)과 C++(`ros2_ws/src/ur10_bridge`) 두 가지이고 토픽, 서비스, 응답이 같습니다. C++ 버전은 Jetson에서 아래처럼 빌드한 뒤 `BRIDGE=cpp ./run_robot.sh`로 실행합니다. 계속 쓰려면 `.env`의 `BRIDGE`를 `cpp`로 바꿉니다.
   ```bash
   sudo apt install nlohmann-json3-dev

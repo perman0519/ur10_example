@@ -9,3 +9,4 @@ models/assets/objects/*/
 out/
 logs/
 .venv-fusion/
+mac/cpp/build/
