@@ -9,7 +9,7 @@
 
 ```
 [UR10 CB3 192.168.0.100] ──랜선── [Ubuntu PC 이더넷 192.168.0.20]
-  External Control URCap             ├─ ROS 2: ur_robot_driver + ur_udp_bridge ⇄ UDP 9870(상태) / 9871(명령)┐
+  External Control URCap             ├─ ROS 2: ur_robot_driver + ur10_bridge    ⇄ UDP 9870(상태) / 9871(명령)┐
                                      └─ MuJoCo: linux/mujoco_mirror.py          ◀───────────────────┘
 ```
 
@@ -228,40 +228,9 @@ python linux/mujoco_control.py --vision          # 터미널 2: 인식된 물체
   - `any` 또는 그냥 Return → 종류 상관없이 신뢰도가 가장 높은 것 (기본값)
 - 물체가 1초 넘게 안 보이면 Enter를 거부합니다. 실행 중에는 그 순간의 물체 위치로 고정됩니다.
 
-## 6단계: Gazebo 시뮬레이션 — 목표 자세로 이동
-
-실제 로봇 없이 Gazebo 안의 UR10을 원하는 tool0 자세로 보냅니다. 실제 로봇용 driver/bridge와는 ROS 도메인(`ROS_DOMAIN_ID=42`)이 달라서 같이 떠 있어도 서로 섞이지 않습니다. 화면은 가상 디스플레이(Xvfb)에 띄우고 녹화합니다.
-
-```bash
-sudo apt install -y ros-jazzy-ur-simulation-gz xvfb ffmpeg   # 처음 한 번
-ros/gz_scenario.sh                 # 10회 시나리오 + 녹화
-SEED=3 ros/gz_scenario.sh          # 다른 목표 10개
-```
-
-- 목표는 시드 고정 난수로 뽑습니다. 손이 닿고 이동 경로가 바닥·베이스와 부딪히지 않는 자세만 씁니다.
-- IK는 `ros/gz_goto_pose.py`의 UR10 DH 모델로 풀고 `scaled_joint_trajectory_controller`에 궤적을 보냅니다.
-- 오차는 IK/FK가 아니라 Gazebo가 직접 내는 링크 자세(`/world/empty/pose/info`의 `wrist_3_link`, tool0과 같은 위치)로 잽니다.
-- 노란 공과 RGB 축이 목표 자세입니다. 충돌 없는 표시용입니다.
-- 한 번이라도 1 cm를 넘으면 종료 코드가 0이 아닙니다.
-
-결과는 `out/`에 생깁니다(git에는 안 올라감).
-
-| 파일 | 내용 |
-|---|---|
-| `gz_scenario.mp4` | Gazebo 화면 녹화, 시도별 목표·오차·PASS 자막 |
-| `gz_scenario.json` | 시도별 목표, 관절 명령, 측정 위치, 위치 오차(m), 자세 오차(deg) |
-| `gz_scenario.srt` | 자막 원본 |
-| `gz_sim.log` | Gazebo/ros2_control 로그 |
-
-한 자세만 보내려면 목표를 인자로 줍니다(base_link 기준, `--xyz`는 m, `--rpy`는 도). 녹화는 `out/gz_scenario.mp4`에 자막 없이 남습니다.
-
-```bash
-ros/gz_scenario.sh --xyz 0.6,0.2,0.4 --rpy 180,0,0
-```
-
 ## 안전 주의
-- 지금 구성은 읽기 전용이지만 드라이버가 연결된 상태에서는 ROS에서 로봇을 움직일 수 있습니다. 확인되지 않은 명령은 보내지 마세요.
-- 나중에 명령을 보낼 때는 펜던트의 속도 슬라이더를 10~20%로 낮추고 비상정지 버튼에 손이 닿는 곳에서 시작하세요.
+- `mujoco_control.py`에서 Enter를 누르면 **실제 로봇이 움직입니다.** 처음에는 펜던트의 속도 슬라이더를 10~20%로 낮추고, 비상정지 버튼에 손이 닿는 곳에서 시작하세요.
+- 드라이버가 연결된 상태에서는 다른 ROS 명령으로도 로봇이 움직일 수 있습니다. 확인되지 않은 명령은 보내지 마세요.
 
 ## 문제 해결
 `NO DATA`나 `FROZEN`이 뜨면 먼저 `./restart_robot.sh`를 실행하세요. 로봇 연결과 전원 상태를 확인하고 드라이버와 브리지를 새로 띄운 뒤(`./run_robot.sh`) 관절 데이터가 들어올 때까지 기다립니다. 그다음 펜던트에서 Play를 누르세요 (`./restart_robot.sh --play`로 실행하면 대신 눌러 줍니다). 이 스크립트는 한 번에 하나만 실행하세요.

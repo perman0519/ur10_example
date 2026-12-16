@@ -1,4 +1,4 @@
-#include "ur10_classifier/table_search.hpp"
+#include "ur10_classifier/status.hpp"
 #include <cmath>
 #include <gtest/gtest.h>
 #include <opencv2/imgproc.hpp>
@@ -92,12 +92,36 @@ TEST(Names, CropKeepsTheObjectWhereItSays) {
     EXPECT_EQ(result.image.size(), cv::Size(crop_size, crop_size));
     EXPECT_GT(cv::mean(result.image(inside))[0], 250);
     EXPECT_FLOAT_EQ(result.object.width, crop_size / 2.5f);
+    for (const cv::Rect &edge : {cv::Rect(0, 0, 40, 30), cv::Rect(820, 460, 28, 20)})
+        EXPECT_EQ(crop(image, edge).image.size(), cv::Size(crop_size, crop_size));
 }
 
 TEST(Names, OnlyADetectionOnTheObjectCounts) {
     const cv::Rect2f object(100, 100, 100, 100);
     EXPECT_EQ(bestName({{"cup", 0.9, {0, 0, 50, 50}, {}}, {"mouse", 0.6, {105, 100, 100, 100}, {}}}, object).name, "mouse");
     EXPECT_EQ(bestName({{"mouse", 0.1, object, {}}}, object).name, std::nullopt);
+}
+
+TEST(Names, SingleMisfireIsNoName) {
+    Labels labels;
+    for (int look = 0; look < 10; ++look) {
+        labels.look(5, look == 3 ? Name{"mouse", 0.6} : Name{}, look);
+        EXPECT_EQ(labels.name(5).name, std::nullopt);
+    }
+}
+
+TEST(StatusText, ObjectsInMetres) {
+    const Status status = parseStatus("state: TRACKING\nstamp_ns: 5\nobjects:\n"
+                                      "  - {id: 1, xyz_mm: 1 2 3, size_mm: 90 60 27, box_px: 267 236 78 56, views: 2}\n");
+    EXPECT_EQ(status.stamp, 5);
+    ASSERT_EQ(status.objects.size(), 1);
+    EXPECT_EQ(status.objects[0].id, 1);
+    EXPECT_EQ(status.objects[0].box, cv::Rect(267, 236, 78, 56));
+    EXPECT_DOUBLE_EQ(status.objects[0].y, 0.002);
+    EXPECT_DOUBLE_EQ(status.objects[0].height, 0.027);
+    EXPECT_TRUE(parseStatus("state: NO_OBJECTS\nstamp_ns: 7\nobjects:\n  []").objects.empty());
+    EXPECT_EQ(parseStatus("state: INVALID\nreason: x").stamp, std::nullopt);
+    EXPECT_ANY_THROW(parseStatus("stamp_ns: 5\nobjects: [{id: 1, xyz_mm: 1 2, size_mm: 1 2 3, box_px: 1 2 3 4}]"));
 }
 
 TEST(Names, NeedAgreeingLooks) {

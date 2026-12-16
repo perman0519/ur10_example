@@ -19,8 +19,8 @@ from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "ros"))
-from object_classifier import TABLE, Camera, Webcam  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from table import TABLE, Camera, table_area  # noqa: E402
 
 STILL, MOVED = 3.0, 12.0  # mean grey difference of the most changed tile
 PERIOD = 0.4
@@ -60,9 +60,9 @@ def main():
     while not all(k in now for k in ("c920", "d435i", "c920_info", "d435i_info", "c920_optical_frame", "camera_link")):
         rclpy.spin_once(node, timeout_sec=0.5)
     node.destroy_subscription(tf)
-    table = Webcam([p[:2] for p in yaml.safe_load(TABLE.read_text())["fit"].values()])
+    markers = [p[:2] for p in yaml.safe_load(TABLE.read_text())["fit"].values()]
     pose, info = now["c920_optical_frame"], now["c920_info"]
-    area = table.table_area(Camera(info.k, info.d, pose[:3], pose[3:]), (info.height, info.width))
+    area = table_area(markers, Camera(info.k, info.d, pose[:3], pose[3:]), (info.height, info.width))
     (out / "cameras.json").write_text(json.dumps({
         "c920": {"K": list(info.k), "D": list(info.d), "pose": pose},
         "d435i": {"K": list(now["d435i_info"].k), "D": list(now["d435i_info"].d), "camera_link": now["camera_link"]}}))

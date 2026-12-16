@@ -15,9 +15,8 @@ import cv2
 import numpy as np
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "ros"))
-from object_classifier import TABLE, Camera, Webcam  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from table import TABLE, Camera, table_area  # noqa: E402
 
 HEIGHT = 0.013            # m, plane through the middle of the object
 SAME_VIEW = 4.0           # px, marker shift that still counts as the same camera position
@@ -96,7 +95,7 @@ class View:
         fit = np.array([p[:2] for p in fit_markers().values()])
         corners = np.vstack([self.camera.project([(x, y, z) for x in TABLE_X for y in TABLE_Y]) for z in (0, 0.03)])
         self.table = cv2.fillPoly(np.zeros(self.empty.shape[:2], np.uint8), [cv2.convexHull(np.int32(corners))], 1) > 0
-        x0, y0, x1, y1 = Webcam(fit).table_area(self.camera, self.empty.shape)
+        x0, y0, x1, y1 = table_area(fit, self.camera, self.empty.shape)
         self.area = tuple(map(int, (x0, y0, x1, y1)))
 
 

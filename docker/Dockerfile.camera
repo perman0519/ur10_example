@@ -1,5 +1,0 @@
-FROM ur10-jazzy:latest
-
-RUN apt-get update \
- && apt-get install -y --no-install-recommends python3-websocket python3-pil \
- && rm -rf /var/lib/apt/lists/*

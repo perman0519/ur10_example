@@ -165,7 +165,7 @@ Marker 1의 초기 측정에서 중심 깊이는 818 mm, 같은 광선의 예상
 
 | Topic | 내용 |
 |---|---|
-| `/objects/preview/compressed` | 왼쪽 D435i, 오른쪽 C920. 노랑은 윤곽, 주황은 3D 상자, 빨간 십자는 중심, 초록은 C920에서 YOLO가 찾은 물체(`ros/object_classifier.py`). 종류를 알면 이름, 모르면 `#내부번호 ?`로 표시. 내부 번호는 놓칠 때마다 올라가며 MuJoCo의 번호와 다르다 |
+| `/objects/preview/compressed` | 왼쪽 D435i, 오른쪽 C920. 노랑은 윤곽, 주황은 3D 상자, 빨간 십자는 중심, 초록은 C920에서 YOLO가 찾은 물체(`ur10_classifier`). 종류를 알면 이름, 모르면 `#내부번호 ?`로 표시. 내부 번호는 놓칠 때마다 올라가며 MuJoCo의 번호와 다르다 |
 | `/objects/markers` | 3D 패널용 상자·장축·라벨 (Fixed frame `base`) |
 | `/objects/detections` | ur10_vision/msg/TabletopObjects. pose, size, yaw_deg, height_m, top_z_m, table_z_m, views, view_gap_mm |
 | `/objects/status` | YAML 상태와 처리 시간 |
@@ -176,7 +176,7 @@ Marker 1의 초기 측정에서 중심 깊이는 818 mm, 같은 광선의 예상
 - view_gap_mm은 같은 높이에서 두 카메라가 각각 구한 중심의 거리다. 정확도 자체는 아니지만 커지면 좌표를 신뢰하지 않는다.
 - 오검출 방지: 후보 안쪽 깊이의 절반(`min_fill`) 이상이 실제로 솟아 있어야 하고, 높이 20 mm(`marker_height_m`) 미만인데 그 자리의 ArUco 마커가 그대로 읽히면 버린다(위에 물체가 있으면 읽히지 않는다). 연속 4프레임(`confirm_frames`) 검출되어야 발행한다. 깊이 잡음 자체를 없애는 것은 아니며 종류는 여전히 구분하지 않는다. 두께 12 mm 미만인 물체(웨이퍼, 캘리퍼 등)는 이 방식으로 검출할 수 없다.
 - 윤곽 계산(GrabCut)이 처리 시간의 대부분이므로, 물체 주변 영상이 변하지 않으면 최대 15프레임(C920은 20) 동안 이전 윤곽을 다시 쓴다. 깊이와 높이는 매 프레임 새로 잰다. 2026-12-16 정지한 마우스 기준 처리 시간 약 250 → 40~70 ms, 발행 3.8 → 7.7 Hz. 움직이는 물체는 매번 계산하므로 이전과 같은 속도다.
-- `/objects/status`의 `stamp_ns`와 `box_px`(D435i 영상의 x y w h)는 종류 확인 노드(`ros/object_classifier.py`)가 쓴다.
+- `/objects/status`의 `stamp_ns`와 `box_px`(D435i 영상의 x y w h)는 종류 확인 노드(`ur10_classifier`)가 쓴다.
 - 8 mm 이내 변화는 평활화하고 그보다 크게 움직이면 바로 따라간다. 높이 12 mm 미만, 150 mm 초과, 한 변 20 mm 미만, 300 mm 초과는 제외한다. 설정은 config/objects.yaml에 있다.
 - 새 메시지 타입을 빌드한 뒤에는 foxglove_bridge를 재시작해야 `/objects/detections`가 전달된다. 나머지 세 토픽은 표준 타입이라 영향을 받지 않는다.
 
@@ -190,7 +190,6 @@ Marker 1의 초기 측정에서 중심 깊이는 818 mm, 같은 광선의 예상
 - 컬러 영상의 `/compressedDepth`와 Depth 영상의 `/compressed`도 제외한다. 구독하면 `16UC1 is not a color format` 또는 `Compression requires single-channel` 에러가 프레임마다 반복된다. 카메라 고장이 아니다.
 - D435i가 `RealSense Node Is Up!` 이후 `WAITING_FOR_CAMERA no fresh images`에 머물면 드라이버 CPU를 확인한다. 2026-12-15에는 Foxglove가 `/camera/camera/depth/image_rect_raw/compressedDepth`를 구독하자 드라이버 스레드 하나가 PNG 압축으로 100%가 되어 컬러와 정렬 Depth가 0 Hz였다. 이 토픽은 브리지에서 제외하고 정렬 Depth의 png_level은 3에서 1로 낮췄다.
 - 브리지 대기열은 1024개에서 32개로 줄여 밀린 메시지를 오래 쌓지 않는다. 미리보기와 카메라 JPEG 품질은 75이다 (config/camera_jpeg.yaml, objects.yaml, sync.yaml, depth.yaml).
-- Docker 뷰어(8766)는 최근 5초 안에 요청이 있을 때만 브리지에 연결한다. 페이지가 가려지면 요청을 멈춘다.
 - object_localization_node는 타이머 대신 RGB-D 도착 즉시 처리한다. 자세는 최신 TF를 쓰되, 보정 시점 이후이고 max_age_ms 이내인 것만 허용한다.
 
 ## 기준과 검증

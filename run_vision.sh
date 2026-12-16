@@ -3,7 +3,6 @@
 #
 #   ./run_vision.sh            # (re)start in the background, logs in logs/vision.log, logs/classifier.log
 #   ./run_vision.sh classifier # (re)start only the YOLO classifier
-#   CLASSIFIER=python ./run_vision.sh classifier   # ros/object_classifier.py instead of the C++ one (ur10_classifier)
 #   ./run_vision.sh stop
 #   ./run_vision.sh status
 #   ./run_vision.sh objects    # (re)start only detection + classifier, cameras and calibration keep running
@@ -38,10 +37,8 @@ start_classifier() {
         echo "no .venv-fusion: objects stay unnamed (README, 물체 종류)"; return
     fi
     local program=ros2_ws/install/ur10_classifier/lib/ur10_classifier/object_classifier
-    if [ "${CLASSIFIER:-cpp}" = python ] || [ ! -x "$program" ]; then
-        echo "classifier: Python"
-        OPENBLAS_NUM_THREADS=1 start_one classifier .venv-fusion/bin/python -u ros/object_classifier.py
-        return
+    if [ ! -x "$program" ]; then
+        echo "classifier not built, objects stay unnamed: cd ros2_ws && colcon build --packages-select ur10_classifier"; return
     fi
     local weights=models/yolo/table-seg.pt
     [ -f "$weights" ] || weights=models/yolo/yolo11s-seg.pt
@@ -51,7 +48,6 @@ start_classifier() {
         .venv-fusion/bin/python training/export.py "$weights" >"$LOGS/export.log" 2>&1 ||
             { echo "export failed, see logs/export.log"; return 1; }
     fi
-    echo "classifier: C++"
     start_one classifier "$program" --ros-args -p model:="$REPO/$model"
 }
 

@@ -2,15 +2,21 @@
 //
 // D435i: a crop around each object measured with depth says what it is, so a depth glitch on the bare table does not
 // become a "mouse". Both cameras: the table area is searched on its own, whatever the depth says; the outline gives
-// position, size and yaw on the table. The output format is the same as that of ros/object_classifier.py.
+// position, size and yaw on the table.
+//
+// /objects/labels (std_msgs/String, JSON):
+//   {"stamp": s,
+//    "objects": [{"id": 79, "name": "mouse" or null, "conf": 0.9, "looks": 5}],
+//    "webcam": [{"id": 1001, "camera": "C920" or "D435i", "match": 79 or null, "name": "mouse", "conf": 0.88,
+//                "x", "y", "z" (top), "yaw", "length", "width": m / rad in the robot base frame,
+//                "outline": [[u, v], ...] pixels of that camera}]}
+//   name is null until several looks agree, and for objects that are no known class.
 #include "ur10_classifier/detector.hpp"
-#include "ur10_classifier/table_search.hpp"
+#include "ur10_classifier/status.hpp"
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <deque>
-#include <sstream>
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <cv_bridge/cv_bridge.hpp>
 #include <nlohmann/json.hpp>
@@ -43,33 +49,6 @@ double seconds() {
 
 double rounded(double value, double steps) {
     return std::nearbyint(value * steps) / steps;
-}
-
-template <size_t count>
-std::array<double, count> numbers(const YAML::Node &node) {
-    std::istringstream text(node.as<std::string>());
-    std::array<double, count> values;
-    for (double &value : values)
-        if (!(text >> value)) throw std::runtime_error("expected " + std::to_string(count) + " numbers");
-    return values;
-}
-
-struct Status {
-    std::optional<int64_t> stamp;  // ns, picture the objects were measured in
-    std::vector<Measured> objects;
-};
-
-Status parseStatus(const std::string &text) {
-    const YAML::Node data = YAML::Load(text);
-    if (!data["stamp_ns"]) return {};
-    Status status{data["stamp_ns"].as<int64_t>(), {}};
-    for (const auto &entry : data["objects"]) {
-        const auto position = numbers<3>(entry["xyz_mm"]), size = numbers<3>(entry["size_mm"]);
-        const auto box = numbers<4>(entry["box_px"]);
-        status.objects.push_back({entry["id"].as<int64_t>(), cv::Rect(box[0], box[1], box[2], box[3]),
-                                  position[0] / 1000, position[1] / 1000, size[2] / 1000});
-    }
-    return status;
 }
 
 Json describe(const Track &track, const std::string &camera) {

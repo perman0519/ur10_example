@@ -25,7 +25,7 @@
   펜던트: External Control 프로그램         │
                                           ├─ Docker (ROS 2 Jazzy)
                                           │    driver: ur_robot_driver (포트 32001~32004)
-                                          │    bridge: ros/ur_udp_bridge.py
+                                          │    bridge: ros2_ws/src/ur10_bridge
                                           │       → UDP 9870: 관절 값·상태를 맥으로
                                           │       ← UDP 9871: 맥에서 동작 명령
                                           └─ macOS
@@ -43,7 +43,6 @@
 | 사인파 데모 | `--demo` |
 | 픽앤플레이스 흉내 데모 (그리퍼 없음, 정지 + 가상 상자) | `--pick` |
 | Jetson 카메라로 찾은 물체 위로 내려가기 (YOLO로 종류 확인, 기본 `mouse`) | `--vision` |
-| Gazebo 시뮬레이션에서 목표 자세로 이동하고 오차 측정 | README 6단계 |
 
 **아직 없는 것**: 그리퍼. 집는 동작은 전부 흉내뿐입니다.
 
@@ -194,9 +193,9 @@ mjpython mac/mujoco_control.py --vision       # 8765 SSH 터널과 Jetson의 ur1
 |---|---|
 | `restart_robot.sh` | 데이터가 끊겼을 때 복구 (3장) |
 | `.env` | IP, 포트, 속도 제한 |
-| `docker-compose.yml`, `docker/` | 드라이버·브리지 컨테이너 (Gazebo는 `--profile gz`) |
+| `docker-compose.yml`, `docker/` | 드라이버·브리지 컨테이너 |
 | `ros/start_driver.sh` | 드라이버 실행 (포트 32001~32004, 수신 타임아웃) |
-| `ros/ur_udp_bridge.py` | ROS 2 ↔ 맥 UDP. 속도 제한, 범위 검사, 프로그램 실행 여부 확인 |
+| `ros2_ws/src/ur10_bridge` | ROS 2 ↔ 맥 UDP. 속도 제한, 범위 검사, 프로그램 실행 여부 확인 |
 | `mac/mujoco_control.py` | 메인 앱: 화면, IK, 충돌 검사, 모드, 비전 수신, 펜던트 자동 Play |
 | `mac/pick_demo.py` | `--pick`, `--vision` 궤적 계획 (IK, 수직 이동, 부드러운 시작·정지) |
 | `mac/mujoco_mirror.py` | 보기 전용 미러 |
@@ -209,7 +208,6 @@ mjpython mac/mujoco_control.py --vision       # 8765 SSH 터널과 Jetson의 ur1
 | `models/workspace.xml` | 충돌 검사용 주변 장애물. 책상 등을 여기에 추가 |
 | `models/assets/objects/` | 27종 물체 3D 모델 (`manifest.json`만 git에 있음) |
 | `tools/` | 물체 모델 다운로드, 마커·보드 PDF 생성, UR 메시 변환 |
-| `ros/gz_*` | Gazebo 시나리오 (README 6단계) |
 | `docs/UR10_MuJoCo_Control_Report.pdf` | 영어 기술 보고서 (구조, 경로 계획, 충돌 검사, 모델 출처) |
 
 ---

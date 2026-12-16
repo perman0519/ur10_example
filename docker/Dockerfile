@@ -3,7 +3,7 @@ FROM ros:jazzy-ros-base
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ros-jazzy-ur \
-      python3-numpy \
+      nlohmann-json3-dev \
       iputils-ping netcat-openbsd \
  && rm -rf /var/lib/apt/lists/*
 
