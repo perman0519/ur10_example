@@ -4,6 +4,7 @@ __pycache__/
 # original UR meshes (re-downloadable, see README "1단계"); converted meshes in visual/ and collision/ are committed
 models/assets/ur10/src/
 models/yolo/*.pt
+models/yolo/*.torchscript
 models/assets/objects/*/
 # simulation outputs (video, results)
 out/

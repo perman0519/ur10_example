@@ -275,6 +275,11 @@ mjpython mac/mujoco_control.py --vision
   - **새 물체나 새 카메라 위치 학습:** Jetson에서 `python3 training/collect.py`를 켜고 물체를 옮겨 놓기를 40번쯤 반복 → `out/dataset/raw`를 맥으로 복사 → `python training/label.py out/dataset/raw`(자동 윤곽, `sheet_*.png`를 눈으로 확인) → `python training/build.py out/dataset/raw out/dataset/yolo` → `python training/train.py out/dataset/yolo`. 찍는 동안 카메라와 팔은 움직이지 않습니다.
   - D435i가 꺼져 있으면 C920만으로 동작합니다. 이때 높이는 잰 값이 아니라 종류별 기본값이나 마지막 측정값입니다.
   - Jetson 준비(처음 한 번): `python3 -m venv --system-site-packages .venv-fusion` 후 `.venv-fusion/bin/pip install -r ros/classifier_requirements.txt`, [yolo11s-seg.pt](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s-seg.pt)를 `models/yolo/`에 저장. 없으면 종류 없이 동작하며 `any`로만 이동할 수 있습니다.
+  - 종류 확인 프로그램은 C++(`ros2_ws/src/ur10_classifier`)이 기본이고, 빌드하지 않았으면 Python(`ros/object_classifier.py`)이 실행됩니다. 결과는 같습니다. Python으로 되돌리기: `CLASSIFIER=python ./run_vision.sh classifier`. 모델(`.pt`)을 새로 복사하면 다음 실행 때 C++용(`.torchscript`)으로 자동 변환합니다.
+    ```bash
+    cd ~/ur10_example/ros2_ws && source /opt/ros/jazzy/setup.bash && source install/setup.bash
+    colcon build --packages-select ur10_classifier   # .venv-fusion 의 torch 를 함께 사용
+    ```
 - 검출 범위는 마커 네 개가 이루는 사각형과 바깥 20 mm까지, 높이 12~150 mm, 한 변 20~300 mm입니다. 자세한 내용은 [ur10_vision 안내](ros2_ws/README.md)를 보세요.
 - 목록의 `1 cam`은 카메라 한 대로만 잰 물체라 위치 오차가 더 큽니다.
 - **가려진 물체 기억:** 로봇 팔이 D435i의 시야를 막거나 손목이 물체 위에 낮게(30 cm 미만) 있으면, C920에서도 안 보이는 물체는 마지막으로 본 위치를 유지하고 `hidden`으로 표시합니다(흐린 상자). 로봇을 물체로 잘못 재는 것도 막습니다.
