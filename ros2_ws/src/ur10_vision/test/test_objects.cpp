@@ -89,6 +89,41 @@ TEST_F(Objects, SingleViewFallbackAndEmptyTable) {
     EXPECT_TRUE(localizer.localize(depth, primary, nullptr).empty());
 }
 
+TEST_F(Objects, IgnoresRaisedLookingMarkerButKeepsObjectOnIt) {
+    Detector finder;
+    auto scene = [&](double height, cv::Mat &depth) {
+        center = {-0.42,-0.08,height/2};
+        size = {0.1,0.1,height};
+        yaw = 0;
+        present = true;
+        return make({848,480}, 610, {-0.93,-0.5,0.5}, &depth);
+    };
+    cv::Mat code, depth;
+#if CV_VERSION_MAJOR == 4 && CV_VERSION_MINOR < 7
+    cv::aruco::drawMarker(cv::aruco::getPredefinedDictionary(cv::aruco::DICT_4X4_50), 15, 240, code);
+#else
+    cv::aruco::generateImageMarker(cv::aruco::getPredefinedDictionary(cv::aruco::DICT_4X4_50), 15, 240, code);
+#endif
+    cv::copyMakeBorder(code, code, 30, 30, 30, 30, cv::BORDER_CONSTANT, 255);
+    cv::cvtColor(code, code, cv::COLOR_GRAY2BGR);
+    auto paste = [&](View &view, double height) {
+        const auto pixels = projectPoints({{-0.47,-0.03,height},{-0.47,-0.13,height},{-0.37,-0.13,height},{-0.37,-0.03,height}}, view);
+        const std::vector<cv::Point2f> to(pixels.begin(), pixels.end()), from{{0,300},{300,300},{300,0},{0,0}};
+        cv::warpPerspective(code, view.color, cv::getPerspectiveTransform(from, to), view.color.size(),
+                            cv::INTER_AREA, cv::BORDER_TRANSPARENT);
+    };
+    ObjectLocalizer localizer({}, markers);
+    auto low = scene(0.022, depth);
+    EXPECT_EQ(localizer.localize(depth, low, nullptr).size(), 1u);
+    paste(low, 0.022);
+    cv::Mat gray;
+    cv::cvtColor(low.color, gray, cv::COLOR_BGR2GRAY);
+    ASSERT_EQ(finder.readable(gray).size(), 1u);
+    EXPECT_TRUE(localizer.localize(depth, low, nullptr).empty());
+    const auto tall = scene(0.04, depth);
+    EXPECT_EQ(localizer.localize(depth, tall, nullptr).size(), 1u);
+}
+
 TEST_F(Objects, RejectsOutsideWorkspaceAndBadInput) {
     cv::Mat depth;
     center = {-0.05,-0.08,0.02};
@@ -122,5 +157,25 @@ TEST(ObjectTracker, KeepsIdSmoothsAndFollowsMotion) {
     EXPECT_EQ(tracker.update({}, 1.6).size(), 1u);
     EXPECT_TRUE(tracker.update({}, 3.0).empty());
     EXPECT_NE(tracker.update({object}, 3.2)[0].id, first.id);
+}
+
+TEST(ObjectTracker, ConfirmsOnlyPersistentDetections) {
+    ObjectTracker tracker(0.08, 0.008, 0.25, 4);
+    Object object;
+    object.center = {-0.4,0,0.02};
+    object.size = {0.1,0.06,0.04};
+    double time = 1;
+    for (int index = 0; index < 20; ++index) {
+        const auto &tracks = index % 2 ? tracker.update({}, time) : tracker.update({object}, time);
+        for (const auto &track : tracks) EXPECT_FALSE(track.confirmed);
+        time += 0.1;
+    }
+    tracker.clear();
+    for (int index = 0; index < 4; ++index) {
+        EXPECT_EQ(tracker.update({object}, time)[0].confirmed, index == 3);
+        time += 0.1;
+    }
+    tracker.update({}, time);
+    EXPECT_TRUE(tracker.update({object}, time + 0.1)[0].confirmed);
 }
 }

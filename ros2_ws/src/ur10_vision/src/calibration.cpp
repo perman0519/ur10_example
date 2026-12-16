@@ -11,8 +11,9 @@ Settings::Settings(const YAML::Node &config, const YAML::Node &table) {
     };
     samples = config["samples"].as<int>();
     movement_frames = config["movement_frames"].as<int>();
-    if (samples < 3 || movement_frames < 2 || table["frame"].as<std::string>() != "base")
-        throw std::invalid_argument("samples, movement_frames or base frame");
+    min_visible = config["min_visible"].as<int>();
+    if (min_visible < 2 || samples < 3 || movement_frames < 2 || table["frame"].as<std::string>() != "base")
+        throw std::invalid_argument("samples, movement_frames, min_visible or base frame");
     min_edge_px = positive("min_edge_px");
     outlier_px = positive("outlier_px");
     max_rms_px = positive("max_rms_px");
@@ -168,6 +169,13 @@ int displaced(const Pixels &pixels, const Pixels &reference, double threshold) {
     int count = 0;
     for (auto [id, point] : reference)
         if (pixels.count(id) && cv::norm(pixels.at(id) - point) > threshold) ++count;
+    return count;
+}
+
+int steady(const Pixels &pixels, const Pixels &reference, double threshold) {
+    int count = 0;
+    for (auto [id, point] : reference)
+        if (pixels.count(id) && cv::norm(pixels.at(id) - point) <= threshold) ++count;
     return count;
 }
 

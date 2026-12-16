@@ -26,7 +26,7 @@ struct Lens {
 
 struct Settings {
     Points fit, validation;
-    int samples, movement_frames;
+    int samples, movement_frames, min_visible;
     double min_edge_px, outlier_px, max_rms_px, max_error_px, max_table_mm,
         max_validation_mm, max_translation_std_mm, max_rotation_deg, min_height_m,
         max_range_m, ambiguity_gap_px, distinct_pose_deg, movement_px;
@@ -50,6 +50,7 @@ class Detector {
 public:
     Detector();
     Detection detect(const cv::Mat &gray, const Lens &lens, const Settings &settings);
+    Corners readable(const cv::Mat &gray);
 };
 
 struct Result {
@@ -71,6 +72,7 @@ bool complete(const Pixels &pixels, const Points &points);
 Pixels project(const Points &points, const Pose &pose, const Lens &lens);
 Pixels median(const std::vector<Sample> &samples);
 int displaced(const Pixels &pixels, const Pixels &reference, double threshold);
+int steady(const Pixels &pixels, const Pixels &reference, double threshold);
 Result estimate(const Pixels &pixels, const Lens &lens, const Settings &settings);
 Result calibrate(const std::vector<Sample> &samples, const Lens &lens, const Settings &settings);
 Pose relative(const Pose &base_first, const Pose &base_second);

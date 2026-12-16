@@ -217,7 +217,7 @@ class ObjectNode : public rclcpp::Node {
             const auto objects = localizer->localize(raw->image, primary, secondary ? &*secondary : nullptr);
             std::vector<Track> tracks;
             for (const auto &track : tracker->update(objects, time.seconds()))
-                if (track.seen == time.seconds()) tracks.push_back(track);
+                if (track.confirmed && track.seen == time.seconds()) tracks.push_back(track);
 
             ObjectsMessage result;
             result.header.frame_id = "base";
@@ -279,6 +279,8 @@ public:
         options.max_size_m = declare_parameter("max_size_m", options.max_size_m);
         options.border_m = declare_parameter("border_m", options.border_m);
         options.max_view_gap_m = declare_parameter("max_view_gap_m", options.max_view_gap_m);
+        options.min_fill = declare_parameter("min_fill", options.min_fill);
+        options.marker_height_m = declare_parameter("marker_height_m", options.marker_height_m);
         options.table_window_px = declare_parameter("table_window_px", options.table_window_px);
         options.max_objects = declare_parameter("max_objects", options.max_objects);
         use_c920 = declare_parameter("use_c920", true);
@@ -290,7 +292,7 @@ public:
         min_period = 0.8 / rate;
         age = std::llround(max_age * 1e6);
         tracker.emplace(declare_parameter("track_gate_m", 0.08), declare_parameter("still_m", 0.008),
-                        declare_parameter("smoothing", 0.25));
+                        declare_parameter("smoothing", 0.25), declare_parameter("confirm_frames", 4));
         const auto share = ament_index_cpp::get_package_share_directory("ur10_vision");
         const auto table = YAML::LoadFile(declare_parameter("table", share + "/config/table_markers.yaml"));
         if (table["frame"].as<std::string>() != "base") throw std::invalid_argument("table frame must be base");

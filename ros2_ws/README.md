@@ -174,6 +174,7 @@ Marker 1의 초기 측정에서 중심 깊이는 818 mm, 같은 광선의 예상
 - height는 물체 윤곽 안 Depth의 상위 5% 지점과 주변 상판 중앙값의 차이다. pose의 Z는 장착면 z=0에서 height/2이다. top_z_m과 table_z_m은 보정하지 않은 측정값이다. yaw는 장축 방향이며 180° 모호성이 있어 -90~90°로 표시한다. 앞뒤는 구분하지 않는다.
 - C920 보정이 무효이거나 두 윤곽이 맞지 않으면 D435i만 사용하고 views가 1이 된다. 이때 시선 방향 크기와 중심 오차가 커진다. D435i 보정이 무효이면 좌표를 발행하지 않는다.
 - view_gap_mm은 같은 높이에서 두 카메라가 각각 구한 중심의 거리다. 정확도 자체는 아니지만 커지면 좌표를 신뢰하지 않는다.
+- 오검출 방지: 후보 안쪽 깊이의 절반(`min_fill`) 이상이 실제로 솟아 있어야 하고, 높이 20 mm(`marker_height_m`) 미만인데 그 자리의 ArUco 마커가 그대로 읽히면 버린다(위에 물체가 있으면 읽히지 않는다). 연속 4프레임(`confirm_frames`) 검출되어야 발행한다. 깊이 잡음 자체를 없애는 것은 아니며 종류는 여전히 구분하지 않는다. 두께 12 mm 미만인 물체(웨이퍼, 캘리퍼 등)는 이 방식으로 검출할 수 없다.
 - 8 mm 이내 변화는 평활화하고 그보다 크게 움직이면 바로 따라간다. 높이 12 mm 미만, 150 mm 초과, 한 변 20 mm 미만, 300 mm 초과는 제외한다. 설정은 config/objects.yaml에 있다.
 - 새 메시지 타입을 빌드한 뒤에는 foxglove_bridge를 재시작해야 `/objects/detections`가 전달된다. 나머지 세 토픽은 표준 타입이라 영향을 받지 않는다.
 
@@ -209,7 +210,7 @@ Mac에서 기존 터널이 없을 때만 `ssh -N -L 127.0.0.1:8765:127.0.0.1:876
 - Raw Messages: `/calibration/status` (std_msgs/String, YAML). Plot: `/calibration/{c920,d435i}/reprojection_error` (Float64, RMS px, 수집 중에는 단일 프레임). 입력은 raw + CameraInfo, Reliable depth 1 (Best Effort 발행자라면 calibration.yaml에서 reliable_inputs: false)이다. debug_hz는 최대 발행률이며 완료 후 monitor_hz로 검출을 제한한다. 외부에서는 raw 영상 대신 compressed만 선택한다.
 - 카메라별 `/calibration/{c920,d435i}/valid`와 두 카메라의 AND인 `/calibration/valid`는 Bool heartbeat이다. **valid가 false이거나 heartbeat가 끊기면 사용을 중단한다.** 소비자는 상태 stamp와 TF의 최신성을 함께 확인한다(기본 10 Hz에서 예: 0.5초 이내). 재보정 후에는 calibrated_ros_ns 이전 이미지와 이전 세대의 TF를 폐기한다. TF 캐시의 latest나 보관 파일만으로 유효성을 판단하지 않는다.
 - T_target_source는 source 좌표를 target으로 옮긴다. OpenCV T_cam_base를 역변환하여 T_base_cam을 얻는다. 동적 TF는 base → c920_optical_frame 및 base → camera_link만 발행한다. 후자는 T_base_color × lookupTransform(color_optical, camera_link)이다. 드라이버의 camera_link → … → color/depth optical을 재사용한다. 상대 변환은 inverse(T_base_c920) × T_base_color이다. 이미 같은 child를 발행하는 노드가 감지되면 해당 출력을 막는다. 중복 발행을 해소하고 재시작한다.
-- 한두 번의 가림은 유지하고, 두 점 이상이 이동하면 판정 중 valid를 내린다. 연속 이동, 장시간 미검출, 입력 단절, K/D 변경 시 재수집한다. Static TF는 철회할 수 없으므로 쓰지 않는다. 실제 이동 검사는 두 삼각대 중 하나를 옮긴 뒤 해당 valid와 samples만 초기화되는지 확인한다.
+- 보정이 끝난 뒤에는 기준 마커가 `min_visible`개(기본 2) 이상 제자리에 보이면 나머지가 가려져도 계속 유효하다. 그보다 적게 보이는 상태가 occlusion_timeout_s(8초)를 넘으면 재보정한다. **처음 보정할 때는 네 개가 모두 보여야 하므로** 노드를 시작할 때 팔을 마커 앞에서 치운다. 두 점 이상이 이동하면 판정 중 valid를 내린다. 연속 이동, 장시간 미검출, 입력 단절, K/D 변경 시 재수집한다. Static TF는 철회할 수 없으므로 쓰지 않는다. 실제 이동 검사는 두 삼각대 중 하나를 옮긴 뒤 해당 valid와 samples만 초기화되는지 확인한다.
 - 기본 `~/.ros/ur10_vision/`의 카메라별 시간 표시 YAML은 성공 및 무효화 시점의 이력이고 pair 파일은 두 카메라가 유효해진 시점의 상대 변환이다. 노드 재시작 시 읽지 않는다. ROS 시각은 ns, 길이는 m(오차는 mm), quaternion은 xyzw이다. 영상 시각 차이는 processing_ms에 포함되지 않는다. 정적 보정은 비동기이며 움직이는 대상 융합에는 카메라별 timestamp 지연 보정 및 시간 동기화가 추가로 필요하다.
 
 ## 실기 기록 (2026-12-15)

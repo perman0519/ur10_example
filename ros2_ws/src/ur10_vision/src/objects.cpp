@@ -8,7 +8,7 @@
 namespace vision {
 void ObjectOptions::validate() const {
     if (!(scale > 0 && min_excess_m > 0 && min_height_m > 0 && max_height_m > min_height_m &&
-          min_size_m > 0 && max_size_m > min_size_m && max_size_m <= 1 && border_m >= 0 &&
+          min_fill >= 0 && min_fill <= 1 && marker_height_m >= 0 && min_size_m > 0 && max_size_m > min_size_m && max_size_m <= 1 && border_m >= 0 &&
           max_view_gap_m > 0 && std::isfinite(scale + max_height_m + border_m + max_view_gap_m)) ||
         table_window_px < 32 || max_objects < 1 || max_objects > 50)
         throw std::invalid_argument("invalid object localization settings");
@@ -229,6 +229,23 @@ void ObjectLocalizer::prepare(const View &view) {
     }
 }
 
+bool ObjectLocalizer::onMarker(const cv::Mat &color, const std::vector<cv::Point> &outline) {
+    const cv::Rect box = cv::boundingRect(outline);
+    const int margin = std::max(40, std::max(box.width, box.height));
+    const cv::Rect window = cv::Rect(box.x-margin, box.y-margin, box.width+2*margin, box.height+2*margin) &
+        cv::Rect({}, color.size());
+    cv::Mat gray;
+    cv::cvtColor(color(window), gray, cv::COLOR_BGR2GRAY);
+    const cv::Point2f middle(box.x + box.width/2.0f - window.x, box.y + box.height/2.0f - window.y);
+    for (const auto &corners : detector.readable(gray)) {
+        const cv::Point2f center = (corners[0] + corners[1] + corners[2] + corners[3]) * 0.25f;
+        std::vector<cv::Point2f> paper;
+        for (const auto &corner : corners) paper.push_back(center + (corner - center) * 1.5f);
+        if (cv::pointPolygonTest(paper, middle, false) >= 0) return true;
+    }
+    return false;
+}
+
 std::vector<Object> ObjectLocalizer::localize(const cv::Mat &depth, const View &primary, const View *secondary) {
     if (!primary.lens.valid() || depth.type() != CV_16UC1 || depth.size() != primary.lens.size ||
         primary.color.size() != depth.size() || primary.color.type() != CV_8UC3)
@@ -301,6 +318,11 @@ std::vector<Object> ObjectLocalizer::localize(const cv::Mat &depth, const View &
         object.top_z = quantile(inside, 0.95);
         object.height = object.top_z - object.table_z;
         if (object.height < options.min_height_m || object.height > options.max_height_m) continue;
+        const auto raised = std::count_if(inside.begin(), inside.end(), [&](double height) {
+            return height - object.table_z > options.min_excess_m / 2;
+        });
+        if (raised < options.min_fill * inside.size()) continue;
+        if (object.height < options.marker_height_m && onMarker(primary.color, object.outline)) continue;
 
         const double middle = object.height / 2;
         const auto outline = slice(object.outline, primary, middle);
@@ -342,9 +364,9 @@ std::vector<Object> ObjectLocalizer::localize(const cv::Mat &depth, const View &
     return objects;
 }
 
-ObjectTracker::ObjectTracker(double gate_m, double still_m, double gain)
-    : gate(gate_m), still(still_m), smoothing(gain) {
-    if (!(gate > 0 && still > 0 && still <= gate && smoothing > 0 && smoothing <= 1))
+ObjectTracker::ObjectTracker(double gate_m, double still_m, double gain, int confirm_frames)
+    : gate(gate_m), still(still_m), smoothing(gain), confirm(confirm_frames) {
+    if (confirm < 1 || confirm > 100 || !(gate > 0 && still > 0 && still <= gate && smoothing > 0 && smoothing <= 1))
         throw std::invalid_argument("invalid object tracking settings");
 }
 
@@ -384,11 +406,14 @@ const std::vector<Track> &ObjectTracker::update(const std::vector<Object> &objec
         }
         track.observations = smooth ? track.observations + 1 : 1;
         track.seen = stamp;
+        track.confirmed = ++track.hits >= confirm || track.confirmed;
         current.push_back(track);
     }
     for (size_t index = 0; index < tracks.size(); ++index)
-        if (!used[index] && stamp >= tracks[index].seen && stamp - tracks[index].seen < 1.0)
+        if (!used[index] && stamp >= tracks[index].seen && stamp - tracks[index].seen < 1.0) {
+            tracks[index].hits = std::max(0, tracks[index].hits - 2);
             current.push_back(tracks[index]);
+        }
     tracks = std::move(current);
     return tracks;
 }

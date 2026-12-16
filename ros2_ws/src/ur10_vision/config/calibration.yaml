@@ -24,6 +24,7 @@ ambiguity_gap_px: 0.2
 distinct_pose_deg: 3.0
 movement_px: 5.0
 movement_frames: 4
+min_visible: 2
 occlusion_timeout_s: 8.0
 input_timeout_s: 2.0
 max_age_s: 0.5

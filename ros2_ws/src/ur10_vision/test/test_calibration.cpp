@@ -99,6 +99,32 @@ TEST_F(Calibration, OcclusionAndMovement) {
     EXPECT_FALSE(tracker.valid());
 }
 
+TEST_F(Calibration, PartialOcclusionKeepsCalibration) {
+    Tracker tracker;
+    double time = 1;
+    auto observe = [&](const Pixels &points, double step = 0.1) {
+        tracker.observe(points, time, 8, lens, settings);
+        time += step;
+    };
+    for (int index = 0; index < settings.samples; ++index) observe(pixels);
+    ASSERT_TRUE(tracker.valid());
+    Pixels two = pixels, one = pixels, moved = pixels;
+    two.erase(0);
+    two.erase(1);
+    one = {*pixels.begin()};
+    for (int index = 0; index < 60; ++index) observe(two, 1);
+    EXPECT_TRUE(tracker.valid());
+    for (auto &[id, point] : two) moved[id].x = point.x + 15;
+    moved.erase(0);
+    moved.erase(1);
+    for (int index = 0; index < settings.movement_frames; ++index) observe(moved);
+    EXPECT_FALSE(tracker.valid());
+    for (int index = 0; index < settings.samples; ++index) observe(pixels);
+    ASSERT_TRUE(tracker.valid());
+    for (int index = 0; index < 10; ++index) observe(one, 1);
+    EXPECT_FALSE(tracker.valid());
+}
+
 TEST_F(Calibration, InvalidPhysicalPose) {
     settings.min_height_m = 1.2;
     EXPECT_FALSE(estimate(pixels, lens, settings).failure.empty());

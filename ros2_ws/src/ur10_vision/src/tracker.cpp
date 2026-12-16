@@ -32,6 +32,10 @@ void Tracker::observe(const Pixels &pixels, double now, double timeout,
             last_seen = now;
             moved = 0;
             transition("CALIBRATED");
+        } else if (!shifted && steady(pixels, result.observed, settings.movement_px) >= settings.min_visible) {
+            last_seen = now;
+            moved = 0;
+            transition("CALIBRATED", "partly occluded");
         } else {
             moved = 0;
             transition("CALIBRATED", "occluded or isolated marker shift");

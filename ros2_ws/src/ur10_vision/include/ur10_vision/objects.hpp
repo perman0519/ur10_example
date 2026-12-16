@@ -11,6 +11,8 @@ struct ObjectOptions {
     double max_size_m = 0.30;
     double border_m = 0.02;
     double max_view_gap_m = 0.03;
+    double min_fill = 0.5;
+    double marker_height_m = 0.020;
     int table_window_px = 240;
     int max_objects = 5;
     void validate() const;
@@ -37,6 +39,8 @@ struct Track {
     Object object;
     unsigned observations = 0;
     double seen = 0;
+    int hits = 0;
+    bool confirmed = false;
 };
 
 std::vector<cv::Point2d> projectPoints(const std::vector<cv::Point3d> &points, const View &view);
@@ -48,7 +52,9 @@ class ObjectLocalizer {
     Lens cached_lens{};
     Pose cached_pose = Pose::Identity();
     cv::Mat slopes, workspace;
+    Detector detector;
     void prepare(const View &view);
+    bool onMarker(const cv::Mat &color, const std::vector<cv::Point> &outline);
 public:
     ObjectLocalizer(ObjectOptions settings, const Points &markers);
     std::vector<Object> localize(const cv::Mat &depth, const View &primary, const View *secondary);
@@ -56,10 +62,11 @@ public:
 
 class ObjectTracker {
     double gate, still, smoothing;
+    int confirm;
     unsigned next = 1;
     std::vector<Track> tracks;
 public:
-    ObjectTracker(double gate_m, double still_m, double gain);
+    ObjectTracker(double gate_m, double still_m, double gain, int confirm_frames = 1);
     const std::vector<Track> &update(const std::vector<Object> &objects, double stamp);
     void clear() { tracks.clear(); }
 };

@@ -35,6 +35,12 @@ void Detector::find(const cv::Mat &gray, Detection &found) {
 }
 #endif
 
+Corners Detector::readable(const cv::Mat &gray) {
+    Detection found;
+    find(gray, found);
+    return found.corners;
+}
+
 Detection Detector::detect(const cv::Mat &gray, const Lens &lens, const Settings &settings) {
     Detection found;
     find(gray, found);

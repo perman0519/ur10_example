@@ -15,6 +15,9 @@ object_localization_node:
     max_objects: 5
     use_c920: true
     max_view_gap_m: 0.03
+    min_fill: 0.5
+    marker_height_m: 0.020
+    confirm_frames: 4
     track_gate_m: 0.08
     still_m: 0.008
     smoothing: 0.25
