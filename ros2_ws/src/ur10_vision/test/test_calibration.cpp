@@ -125,6 +125,33 @@ TEST_F(Calibration, PartialOcclusionKeepsCalibration) {
     EXPECT_FALSE(tracker.valid());
 }
 
+TEST_F(Calibration, RestoresEarlierCalibrationOnlyWithoutCameraMotion) {
+    Tracker first;
+    double time = 1;
+    for (int index = 0; index < settings.samples; ++index) first.observe(pixels, time += 0.1, 8, lens, settings);
+    ASSERT_TRUE(first.valid());
+    ASSERT_EQ(first.known.size(), 1u);
+    Pixels two = pixels, one = {*pixels.begin()}, shifted;
+    two.erase(0);
+    two.erase(1);
+    for (auto [id, point] : two) shifted[id] = {point.x + 4, point.y};
+    auto restart = [&](const Pixels &seen) {
+        Tracker tracker;
+        tracker.known = first.known;
+        for (int index = 0; index < settings.restore_frames * 2; ++index)
+            tracker.observe(seen, time += 0.1, 8, lens, settings);
+        return tracker;
+    };
+    const auto restored = restart(two);
+    ASSERT_TRUE(restored.valid());
+    EXPECT_LT((restored.result.pose.translation() - first.result.pose.translation()).norm(), 1e-6);
+    EXPECT_FALSE(restart(shifted).valid());
+    EXPECT_FALSE(restart(one).valid());
+    Tracker unknown;
+    for (int index = 0; index < 40; ++index) unknown.observe(two, time += 0.1, 8, lens, settings);
+    EXPECT_FALSE(unknown.valid());
+}
+
 TEST_F(Calibration, InvalidPhysicalPose) {
     settings.min_height_m = 1.2;
     EXPECT_FALSE(estimate(pixels, lens, settings).failure.empty());

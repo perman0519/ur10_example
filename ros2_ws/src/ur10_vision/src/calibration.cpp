@@ -12,7 +12,8 @@ Settings::Settings(const YAML::Node &config, const YAML::Node &table) {
     samples = config["samples"].as<int>();
     movement_frames = config["movement_frames"].as<int>();
     min_visible = config["min_visible"].as<int>();
-    if (min_visible < 2 || samples < 3 || movement_frames < 2 || table["frame"].as<std::string>() != "base")
+    restore_frames = config["restore_frames"].as<int>();
+    if (min_visible < 2 || restore_frames < 2 || samples < 3 || movement_frames < 2 || table["frame"].as<std::string>() != "base")
         throw std::invalid_argument("samples, movement_frames, min_visible or base frame");
     min_edge_px = positive("min_edge_px");
     outlier_px = positive("outlier_px");
@@ -27,6 +28,7 @@ Settings::Settings(const YAML::Node &config, const YAML::Node &table) {
     ambiguity_gap_px = positive("ambiguity_gap_px");
     distinct_pose_deg = positive("distinct_pose_deg");
     movement_px = positive("movement_px");
+    restore_px = positive("restore_px");
     for (auto group : {"fit", "validation"}) {
         for (auto entry : table[group]) {
             int id = entry.first.as<int>();

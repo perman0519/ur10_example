@@ -15,6 +15,25 @@ void Tracker::reset(std::string next, std::string message) {
     transition(next, message);
 }
 
+bool Tracker::restore(const Pixels &pixels, double now, const Lens &lens, const Settings &settings) {
+    for (const auto &earlier : known) {
+        if (displaced(pixels, earlier, settings.restore_px) ||
+            steady(pixels, earlier, settings.restore_px) < settings.min_visible) continue;
+        if (++matched < settings.restore_frames) return false;
+        const Result candidate = estimate(earlier, lens, settings);
+        matched = 0;
+        if (!candidate.failure.empty()) return false;
+        samples.clear();
+        moved = 0;
+        result = candidate;
+        last_seen = now;
+        transition("CALIBRATED", "restored, camera has not moved");
+        return true;
+    }
+    matched = 0;
+    return false;
+}
+
 void Tracker::observe(const Pixels &pixels, double now, double timeout,
                       const Lens &lens, const Settings &settings) {
     bool visible = complete(pixels, settings.fit);
@@ -44,6 +63,7 @@ void Tracker::observe(const Pixels &pixels, double now, double timeout,
     }
     if (last_seen && now - last_seen > timeout)
         reset("DETECTING_MARKERS", "sample window expired");
+    if (!visible && settings.validation.empty() && restore(pixels, now, lens, settings)) return;
     if (!visible || !complete(pixels, settings.validation)) {
         transition("DETECTING_MARKERS", visible ? "missing validation marker" : "missing or duplicate fit marker");
         return;
@@ -72,6 +92,10 @@ void Tracker::observe(const Pixels &pixels, double now, double timeout,
     if (!result.failure.empty()) {
         samples.clear();
         transition("CALIBRATION_FAILED", result.failure);
-    } else transition("CALIBRATED");
+    } else {
+        known.insert(known.begin(), result.observed);
+        if (known.size() > 10) known.pop_back();
+        transition("CALIBRATED");
+    }
 }
 }

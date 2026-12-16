@@ -26,10 +26,10 @@ struct Lens {
 
 struct Settings {
     Points fit, validation;
-    int samples, movement_frames, min_visible;
+    int samples, movement_frames, min_visible, restore_frames;
     double min_edge_px, outlier_px, max_rms_px, max_error_px, max_table_mm,
         max_validation_mm, max_translation_std_mm, max_rotation_deg, min_height_m,
-        max_range_m, ambiguity_gap_px, distinct_pose_deg, movement_px;
+        max_range_m, ambiguity_gap_px, distinct_pose_deg, movement_px, restore_px;
     Settings(const YAML::Node &config, const YAML::Node &table);
 };
 

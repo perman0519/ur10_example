@@ -201,6 +201,32 @@ class CalibrationNode : public rclcpp::Node {
         write(camera.name + "_" + std::to_string(now().nanoseconds()) + ".yaml", data);
     }
 
+    void recall(Camera &camera) {
+        std::vector<fs::path> files;
+        std::error_code error;
+        for (const auto &entry : fs::directory_iterator(output, error))
+            if (entry.path().extension() == ".yaml" && entry.path().filename().string().rfind(camera.name + "_", 0) == 0)
+                files.push_back(entry.path());
+        std::sort(files.rbegin(), files.rend());
+        for (const auto &file : files) {
+            if (camera.tracker.known.size() >= 10) break;
+            try {
+                const auto data = YAML::LoadFile(file.string());
+                Pixels pixels;
+                // yaml-cpp writes consecutive IDs starting at zero as a sequence.
+                const auto points = data["image_xy"];
+                for (const auto &marker : settings.fit) {
+                    const int id = marker.first;
+                    const auto xy = points[id].as<std::array<double,2>>();
+                    pixels[id] = {xy[0], xy[1]};
+                }
+                if (data["valid"].as<bool>() && complete(pixels, settings.fit)) camera.tracker.known.push_back(pixels);
+            } catch (const std::exception &) {
+            }
+        }
+        RCLCPP_INFO(get_logger(), "%s: %zu earlier calibrations to compare with", camera.name.c_str(), camera.tracker.known.size());
+    }
+
     void publishMarkers(const rclcpp::Time &time) {
         if (!markers->get_subscription_count()) return;
         Markers array;
@@ -319,6 +345,7 @@ public:
         occlusion = positive("occlusion_timeout_s");
         setup(cameras[0], "c920");
         setup(cameras[1], "d435i");
+        for (auto &camera : cameras) recall(camera);
         status = create_publisher<Text>("/calibration/status", 1);
         valid = create_publisher<Flag>("/calibration/valid", 1);
         markers = create_publisher<Markers>("/calibration/markers", 1);
