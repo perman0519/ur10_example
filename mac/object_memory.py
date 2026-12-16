@@ -39,7 +39,8 @@ class ObjectMemory:
             old = self.objects.get(number)
             self.numbers = {i: n for i, n in self.numbers.items() if n != number}
             self.numbers[o["id"]] = number
-            o = {**o, "id": number, "first": old["first"] if old else now, "seen": now, "hidden": False}
+            o = {**o, "id": number, "first": old["first"] if old else now, "seen": now, "hidden": False,
+                 "settled": bool(old and old.get("settled"))}
             if old and not o["judged"]:
                 o["name"], o["conf"] = old["name"], old["conf"]
             self.objects[number] = o

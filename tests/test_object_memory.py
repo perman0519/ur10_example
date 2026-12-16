@@ -97,6 +97,12 @@ class Memory(unittest.TestCase):
         self.assertEqual(self.ids(), {1, 2})
         self.assertEqual((self.memory.objects[1]["hidden"], self.memory.objects[2]["hidden"]), (True, False))
 
+    def test_taking_one_mouse_away_does_not_rename_the_other(self):
+        a, b = thing(20, -0.44, -0.31, name="mouse"), thing(21, -0.3, 0.1, name="mouse")
+        self.run_for([a, b])
+        self.run_for([b], 3.0)
+        self.assertEqual(self.ids(), {2})
+
     def test_two_candidates_keep_the_memory(self):
         self.run_for([thing(20, -0.44, -0.31, name="mouse")])
         self.covered = [(-0.44, -0.31)]
