@@ -2,6 +2,8 @@
 
 > **맥에서 MuJoCo로 조작하기 (2026-12-15):** `./run_robot.sh`가 켜져 있으면 관절값과 상태가 `/mujoco/state`로 나가고, 명령은 `/mujoco/command`로 들어옵니다(std_msgs/String, JSON). 맥은 foxglove_bridge(127.0.0.1:8765, SSH 터널)로 접속합니다. 이 Jetson의 로봇 쪽 랜은 `nmcli` 연결 `ur10-robot`(192.168.0.20/24)이고, 펜던트 External Control의 Host IP도 192.168.0.20이어야 합니다. 로컬 UDP(`linux/` 프로그램)도 그대로 동작합니다.
 
+> **Jetson C920 + D435i 위치 측정** — [설치, 실행, 검증 가이드](docs/FUSION.md). 새 경로는 ROS 관찰 전용으로 시작합니다. 아래 기존 UR 제어 절차는 카메라 검증에 필요하지 않습니다.
+
 실제 UR10(CB3)의 관절 값을 ROS 2 드라이버로 받아서 Ubuntu PC의 MuJoCo(공식 메시)에 실시간으로 미러링합니다.
 **읽기 전용**이라 로봇에 동작 명령을 보내지 않습니다.
 

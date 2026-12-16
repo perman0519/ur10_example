@@ -41,6 +41,8 @@ import mujoco
 import mujoco.viewer
 import numpy as np
 
+from vision_packet import candidates, fresh_measurement
+
 SCENE = Path(__file__).resolve().parent.parent / "models" / "ur10_control_scene.xml"
 ENV = Path(__file__).resolve().parent.parent / ".env"
 
@@ -409,6 +411,9 @@ def main():
     def obj_changed(a, b):
         if a is None or b is None:
             return a is not b
+        if "source" in a or "source" in b:
+            if a.get("source") != b.get("source") or abs(a["z"] - b["z"]) > 0.003:
+                return True
         dyaw = abs((a["yaw"] - b["yaw"] + np.pi / 2) % np.pi - np.pi / 2)
         return np.hypot(a["x"] - b["x"], a["y"] - b["y"]) > 0.01 or dyaw > np.radians(5)
 
@@ -491,7 +496,7 @@ def main():
                     vmsg = json.loads(vis_rx.recv(65535))
                 except BlockingIOError:
                     break
-                cands = vmsg.get("objects", [])
+                cands = candidates(vmsg, time.time())
                 for o in cands:
                     if o["name"] not in seen or seen[o["name"]][1] < now or o["conf"] > seen[o["name"]][0]["conf"]:
                         seen[o["name"]] = (o, now)
@@ -505,8 +510,10 @@ def main():
                 else:
                     best = None
                 best = best or (max(cands, key=lambda o: o["conf"]) if cands else None)
+                if best is None and ("calibration_valid" in vmsg or "source" in vmsg):
+                    obj = None
                 if best is not None:
-                    if obj is not None and np.hypot(best["x"] - obj["x"], best["y"] - obj["y"]) < 0.05:
+                    if "source" not in best and obj is not None and np.hypot(best["x"] - obj["x"], best["y"] - obj["y"]) < 0.05:
                         a = 0.3  # light smoothing against detection jitter (yaw averaged on the doubled angle)
                         best = dict(best)
                         for kk in ("x", "y", "length", "width"):
@@ -514,7 +521,7 @@ def main():
                         z2 = (1 - a) * np.exp(2j * obj["yaw"]) + a * np.exp(2j * best["yaw"])
                         best["yaw"] = float(np.angle(z2) / 2)
                     obj, obj_t = best, now
-            obj_fresh = obj is not None and now - obj_t < 1.0
+            obj_fresh = obj is not None and now - obj_t < 1.0 and fresh_measurement(obj, time.time())
             frozen = bool(status.get("frozen"))
 
             with viewer.lock():

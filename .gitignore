@@ -8,3 +8,4 @@ models/assets/objects/*/
 # simulation outputs (video, results)
 out/
 logs/
+.venv-fusion/

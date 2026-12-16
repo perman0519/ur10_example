@@ -23,7 +23,6 @@ import time
 from pathlib import Path
 
 import cv2
-import mujoco
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -38,6 +37,8 @@ class Robot:
     """Live flange position from the bridge's joint states + MuJoCo forward kinematics."""
 
     def __init__(self, port):
+        import mujoco
+        self.mujoco = mujoco
         self.m = mujoco.MjModel.from_xml_path(str(ROOT / "models" / "ur10_cb3.xml"))
         self.d = mujoco.MjData(self.m)
         self.site = self.m.site("tool0").id
@@ -64,7 +65,7 @@ class Robot:
 
     def flange(self):
         self.d.qpos[:6] = self.q
-        mujoco.mj_kinematics(self.m, self.d)
+        self.mujoco.mj_kinematics(self.m, self.d)
         return self.d.site_xpos[self.site].copy()
 
 
