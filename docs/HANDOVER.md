@@ -1,6 +1,8 @@
 # UR10 + 맥북 제어 시스템 인수인계
 
-> **2026-12-15 구성 변경:** 로봇 랜선은 맥이 아니라 Jetson에 연결되어 있습니다. 드라이버와 브리지는 Jetson의 `~/ur10_example/run_robot.sh`로 실행하고, 맥은 8765 SSH 터널로만 통신합니다(`mac/robot_link.py`). 아래의 맥 이더넷·Docker·UDP 9870/9871 설명은 예전 구성입니다. 최신 실행 순서는 README 맨 위를 보세요.
+> **2026-12-15 구성 변경:** 로봇 랜선은 맥이 아니라 Jetson에 연결되어 있습니다. 드라이버와 브리지는 Jetson의 `~/ur10_example/run_robot.sh`로 실행하고, 맥은 8765 SSH 터널로만 통신합니다. 아래의 맥 이더넷·Docker·UDP 9870/9871 설명은 예전 구성입니다. 최신 실행 순서는 README 맨 위를 보세요.
+>
+> **2026-12-16 변경:** 맥 프로그램은 C++(`mac/cpp`)로 바뀌었고 아래에 나오는 `mac/*.py`는 삭제했습니다. `mjpython mac/mujoco_control.py ...`는 `mac/cpp/build/mujoco_control ...`, `mujoco_mirror.py`는 `mac/cpp/build/mujoco_mirror`, `object_stream.py`는 `mac/cpp/build/monitor`입니다. 보정 방법은 README 5단계를 보세요.
 
 작성: 2026-12-10. 이 문서만 읽고 로봇을 켜서 데모까지 돌릴 수 있게 쓰는 것이 목표입니다.
 명령어별 세부 설명은 `README.md`에 있고, 여기서는 **순서, 현재 상태, 주의할 점, 다음 할 일**을 정리합니다.
@@ -23,7 +25,7 @@
   펜던트: External Control 프로그램         │
                                           ├─ Docker (ROS 2 Jazzy)
                                           │    driver: ur_robot_driver (포트 32001~32004)
-                                          │    bridge: ros/ur_udp_bridge.py
+                                          │    bridge: ros2_ws/src/ur10_bridge
                                           │       → UDP 9870: 관절 값·상태를 맥으로
                                           │       ← UDP 9871: 맥에서 동작 명령
                                           └─ macOS
@@ -41,7 +43,6 @@
 | 사인파 데모 | `--demo` |
 | 픽앤플레이스 흉내 데모 (그리퍼 없음, 정지 + 가상 상자) | `--pick` |
 | Jetson 카메라로 찾은 물체 위로 내려가기 (YOLO로 종류 확인, 기본 `mouse`) | `--vision` |
-| Gazebo 시뮬레이션에서 목표 자세로 이동하고 오차 측정 | README 6단계 |
 
 **아직 없는 것**: 그리퍼. 집는 동작은 전부 흉내뿐입니다.
 
@@ -192,9 +193,9 @@ mjpython mac/mujoco_control.py --vision       # 8765 SSH 터널과 Jetson의 ur1
 |---|---|
 | `restart_robot.sh` | 데이터가 끊겼을 때 복구 (3장) |
 | `.env` | IP, 포트, 속도 제한 |
-| `docker-compose.yml`, `docker/` | 드라이버·브리지 컨테이너 (Gazebo는 `--profile gz`) |
+| `docker-compose.yml`, `docker/` | 드라이버·브리지 컨테이너 |
 | `ros/start_driver.sh` | 드라이버 실행 (포트 32001~32004, 수신 타임아웃) |
-| `ros/ur_udp_bridge.py` | ROS 2 ↔ 맥 UDP. 속도 제한, 범위 검사, 프로그램 실행 여부 확인 |
+| `ros2_ws/src/ur10_bridge` | ROS 2 ↔ 맥 UDP. 속도 제한, 범위 검사, 프로그램 실행 여부 확인 |
 | `mac/mujoco_control.py` | 메인 앱: 화면, IK, 충돌 검사, 모드, 비전 수신, 펜던트 자동 Play |
 | `mac/pick_demo.py` | `--pick`, `--vision` 궤적 계획 (IK, 수직 이동, 부드러운 시작·정지) |
 | `mac/mujoco_mirror.py` | 보기 전용 미러 |
@@ -207,7 +208,6 @@ mjpython mac/mujoco_control.py --vision       # 8765 SSH 터널과 Jetson의 ur1
 | `models/workspace.xml` | 충돌 검사용 주변 장애물. 책상 등을 여기에 추가 |
 | `models/assets/objects/` | 27종 물체 3D 모델 (`manifest.json`만 git에 있음) |
 | `tools/` | 물체 모델 다운로드, 마커·보드 PDF 생성, UR 메시 변환 |
-| `ros/gz_*` | Gazebo 시나리오 (README 6단계) |
 | `docs/UR10_MuJoCo_Control_Report.pdf` | 영어 기술 보고서 (구조, 경로 계획, 충돌 검사, 모델 출처) |
 
 ---

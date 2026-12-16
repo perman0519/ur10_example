@@ -17,11 +17,11 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from label import HEIGHT, TABLE_X, TABLE_Y, fit_markers, views  # noqa: E402
-from object_classifier import Webcam  # noqa: E402
+from table import table_area  # noqa: E402
 
 
 def area(camera, shape, rng=None):
-    x0, y0, x1, y1 = Webcam([m[:2] for m in fit_markers().values()]).table_area(camera, shape)
+    x0, y0, x1, y1 = table_area([m[:2] for m in fit_markers().values()], camera, shape)
     if rng is not None:
         p = rng.integers(-15, 110, 4)
         x0, y0, x1, y1 = max(0, x0 - p[0]), max(0, y0 - p[1]), min(shape[1], x1 + p[2]), min(shape[0], y1 + p[3])

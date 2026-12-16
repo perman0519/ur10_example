@@ -22,7 +22,7 @@ Ubuntu 24.04 PC 한 대로 실제 UR10을 MuJoCo 화면에서 보고 조종합�
   펜던트: External Control 프로그램         │
                                           ├─ ROS 2 Jazzy (apt 설치, ./run_robot.sh)
                                           │    driver: ur_robot_driver (포트 32001~32004)
-                                          │    bridge: ros/ur_udp_bridge.py
+                                          │    bridge: ros2_ws/src/ur10_bridge
                                           │       → UDP 9870: 관절 값·상태를 호스트로
                                           │       ← UDP 9871: 호스트에서 동작 명령
                                           └─ 호스트 (Ubuntu)
@@ -41,7 +41,6 @@ Ubuntu 24.04 PC 한 대로 실제 UR10을 MuJoCo 화면에서 보고 조종합�
 | 픽앤플레이스 흉내 데모 (그리퍼 없음, 정지 + 가상 상자) | `--pick` |
 | 웹캠으로 물체를 찾아 그 위로 내려가기 (27종) | `vision_yolo.py` + `--vision` |
 | 인식된 물체를 MuJoCo에 3D 모델로 표시 | `--vision` |
-| Gazebo 시뮬레이션에서 목표 자세로 이동하고 오차 측정 | README 6단계 |
 
 **아직 없는 것**: 그리퍼. 집는 동작은 전부 흉내뿐입니다.
 
@@ -199,7 +198,7 @@ python linux/mujoco_control.py --vision       # 터미널 2
 | `.env` | IP, 포트, 속도 제한 |
 | `run_robot.sh` | 드라이버·브리지 시작/종료, 로그는 `logs/` |
 | `ros/start_driver.sh` | 드라이버 실행 (포트 32001~32004, 수신 타임아웃) |
-| `ros/ur_udp_bridge.py` | ROS 2 ↔ 호스트 UDP. 속도 제한, 범위 검사, 프로그램 실행 여부 확인 |
+| `ros2_ws/src/ur10_bridge` | ROS 2 ↔ 호스트 UDP. 속도 제한, 범위 검사, 프로그램 실행 여부 확인 |
 | `linux/mujoco_control.py` | 메인 앱: 화면, IK, 충돌 검사, 모드, 비전 수신, 펜던트 자동 Play |
 | `linux/pick_demo.py` | `--pick`, `--vision` 궤적 계획 (IK, 수직 이동, 부드러운 시작·정지) |
 | `linux/mujoco_mirror.py` | 보기 전용 미러 |
@@ -211,7 +210,6 @@ python linux/mujoco_control.py --vision       # 터미널 2
 | `models/workspace.xml` | 충돌 검사용 주변 장애물. 책상 등을 여기에 추가 |
 | `models/assets/objects/` | 27종 물체 3D 모델 (`manifest.json`만 git에 있음) |
 | `tools/` | 물체 모델 다운로드, 마커·보드 PDF 생성, UR 메시 변환 |
-| `ros/gz_*` | Gazebo 시나리오 (README 6단계) |
 | `docs/UR10_MuJoCo_Control_Report.pdf` | 영어 기술 보고서 (구조, 경로 계획, 충돌 검사, 모델 출처) |
 
 ---

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# UR driver + UDP bridge, native ROS 2 Jazzy (no Docker).
+# UR driver + robot bridge (ros2_ws/src/ur10_bridge), native ROS 2 Jazzy (no Docker).
 #
 #   ./run_robot.sh            # (re)start both in the background, logs in logs/driver.log, logs/bridge.log
+#   ./run_robot.sh bridge     # (re)start only the bridge, driver and pendant program keep running
 #   ./run_robot.sh stop
 #   ./run_robot.sh status
 #   ./run_robot.sh fg         # run both in this terminal, Ctrl+C stops both
@@ -22,6 +23,12 @@ export ROS_AUTOMATIC_DISCOVERY_RANGE=${ROS_AUTOMATIC_DISCOVERY_RANGE:-LOCALHOST}
 
 [ -f /opt/ros/jazzy/setup.bash ] || { echo "ROS 2 Jazzy not found in /opt/ros/jazzy (README step 2)."; exit 1; }
 set +u; source /opt/ros/jazzy/setup.bash; set -u
+
+BRIDGE=$REPO/ros2_ws/install/ur10_bridge/lib/ur10_bridge/ur_bridge
+case "${1:-start}" in
+    start|bridge|fg) [ -x "$BRIDGE" ] || {
+        echo "robot bridge not built: cd ros2_ws && colcon build --packages-select ur10_bridge"; exit 1; } ;;
+esac
 
 alive() { [ -f "$LOGS/$1.pid" ] && kill -0 "$(cat "$LOGS/$1.pid")" 2>/dev/null; }
 
@@ -44,8 +51,13 @@ case "${1:-start}" in
         stop_one bridge; stop_one driver
         start_one driver bash ros/start_driver.sh
         sleep 2
-        start_one bridge /usr/bin/python3 -u ros/ur_udp_bridge.py
+        start_one bridge "$BRIDGE"
         echo "driver + bridge started (USE_MOCK=$USE_MOCK). Logs: tail -f logs/driver.log logs/bridge.log"
+        ;;
+    bridge)
+        stop_one bridge
+        start_one bridge "$BRIDGE"
+        echo "bridge started. Log: tail -f logs/bridge.log"
         ;;
     stop)
         stop_one bridge; stop_one driver
@@ -62,11 +74,11 @@ case "${1:-start}" in
         bash ros/start_driver.sh &
         drv=$!
         sleep 2
-        /usr/bin/python3 -u ros/ur_udp_bridge.py &
+        "$BRIDGE" &
         brg=$!
         trap 'kill -INT $brg $drv 2>/dev/null; wait' INT TERM
         wait
         ;;
     *)
-        echo "usage: $0 [start|stop|status|fg]"; exit 2 ;;
+        echo "usage: $0 [start|bridge|stop|status|fg]"; exit 2 ;;
 esac
