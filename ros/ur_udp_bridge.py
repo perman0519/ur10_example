@@ -14,9 +14,12 @@ The same messages go over two ROS topics (std_msgs/String, JSON), for MuJoCo on 
 foxglove_bridge (mac/robot_link.py):
     /mujoco/state     "q" messages (max STATE_HZ) and "status", each with "now" = time of this computer
     /mujoco/command   as above, plus
-                      "seen": the newest "now" the sender had -> late move / traj / play commands are rejected
-                      "id":   echoed as "last_id" in the status
-    {"cmd": "play"}   start the pendant program loaded on the robot (dashboard server)
+                      "seen": the newest "now" the sender had -> late move / traj commands are rejected
+                      "id":   echoed as "last_id" in the status once the command was handled
+    The status answers every move / traj with "reply": {"id": n, "accepted": bool, "reason": str}, as soon as
+    this bridge rejects it or the trajectory controller accepts / rejects it.
+
+Service /mujoco/start_program (std_srvs/Trigger): start the pendant program loaded on the robot (dashboard server)
 
 Safety (enforced here, independent of the host side):
   * rejects targets outside joint limits / wrong length / NaN
@@ -38,10 +41,13 @@ from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 from control_msgs.msg import JointTolerance
 from rclpy.action import ActionClient
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool, String
+from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 UR_JOINTS = [
@@ -85,7 +91,7 @@ def to_duration(t):
 
 def start_pendant_program(ip):
     """Play the program loaded on the pendant (External Control) over the dashboard server.
-    The program itself does not move the robot; it only lets the driver in. Returns a note."""
+    The program itself does not move the robot; it only lets the driver in. Returns (started, note)."""
     def ask(cmd):
         with socket.create_connection((ip, 29999), timeout=2.0) as s:
             s.recv(1024)  # welcome line
@@ -94,16 +100,16 @@ def start_pendant_program(ip):
     try:
         mode, safety = ask("robotmode"), ask("safetymode")
         if "RUNNING" not in mode:
-            return f"robot not ready ({mode}): power on + release brakes on the pendant"
+            return False, f"robot not ready ({mode}): power on + release brakes on the pendant"
         if "NORMAL" not in safety:
-            return f"{safety}: clear the stop on the pendant"
+            return False, f"{safety}: clear the stop on the pendant"
         ask("close popup")
         reply = ask("play")
     except OSError as e:
-        return f"dashboard server {ip}:29999 not reachable ({e})"
+        return False, f"dashboard server {ip}:29999 not reachable ({e})"
     if reply.lower().startswith("starting"):
-        return "pendant program started"
-    return f"play failed: {reply} (press Play on the pendant)"
+        return True, "pendant program started"
+    return False, f"play failed: {reply} (press Play on the pendant)"
 
 
 def resolve(host, tries=30):
@@ -131,11 +137,13 @@ class Bridge(Node):
         self.q_changed = 0.0  # last time any joint value changed (frozen-data watchdog)
         self.program_running = None
         self.goal_handle = None
+        self.cancel_requested = False
         self.goal_state = "idle"
         self.message = "ready"
         self.n_sent = 0
         self.lock = threading.Lock()
         self.last_id = None
+        self.reply = None
         self.state_time = 0.0
 
         self.create_subscription(JointState, "/joint_states", self.on_js, 10)
@@ -147,6 +155,8 @@ class Bridge(Node):
 
         self.state = self.create_publisher(String, "/mujoco/state", 10)
         self.create_subscription(String, "/mujoco/command", self.on_command, 10)
+        self.create_service(Trigger, "/mujoco/start_program", self.on_start_program,
+                            callback_group=MutuallyExclusiveCallbackGroup())
 
         self.create_timer(0.5, self.send_status)
         self.create_timer(5.0, self.report)
@@ -192,7 +202,8 @@ class Bridge(Node):
 
     def send_status(self):
         st = {"program_running": self.program_running, "goal": self.goal_state, "msg": self.message,
-              "require_program": REQUIRE_PROGRAM, "frozen": self.frozen(), "max_joint_vel": MAX_JOINT_VEL, "last_id": self.last_id}
+              "require_program": REQUIRE_PROGRAM, "frozen": self.frozen(), "max_joint_vel": MAX_JOINT_VEL,
+              "last_id": self.last_id, "reply": self.reply}
         self.out.sendto(json.dumps({"status": st}).encode(), self.out_addr)
         self.state.publish(String(data=json.dumps({"status": st, "now": time.time()})))
 
@@ -219,9 +230,8 @@ class Bridge(Node):
             if cmd.get("cmd") != "stop":
                 age = time.time() - float(cmd["seen"])
                 if not 0 <= age <= MAX_COMMAND_AGE:
-                    self.set_msg(f"rejected: command arrived {age:.1f} s late (network)")
                     self.last_id = cmd.get("id")
-                    return self.send_status()
+                    return self.reject(cmd.get("id"), f"command arrived {age:.1f} s late (network)")
             self.execute(cmd)
             self.last_id = cmd.get("id")
             self.send_status()
@@ -232,15 +242,26 @@ class Bridge(Node):
         if cmd.get("cmd") == "stop":
             self.stop()
         elif cmd.get("cmd") == "move":
-            self.move(cmd.get("q"))
+            self.move(cmd.get("q"), cmd.get("id"))
         elif cmd.get("cmd") == "traj":
-            self.traj(cmd.get("points"), cmd.get("dt"))
-        elif cmd.get("cmd") == "play":
-            if USE_MOCK:
-                return self.set_msg("mock hardware: the real pendant is left alone", warn=False)
+            self.traj(cmd.get("points"), cmd.get("dt"), cmd.get("id"))
+
+    def on_start_program(self, _, response):
+        if USE_MOCK:
+            response.success, response.message = False, "mock hardware: the real pendant is left alone"
+        else:
             self.set_msg("starting the pendant program ...", warn=False)
-            threading.Thread(target=lambda: self.set_msg(start_pendant_program(ROBOT_IP), warn=False),
-                             daemon=True).start()
+            response.success, response.message = start_pendant_program(ROBOT_IP)
+        self.set_msg(response.message, warn=not response.success)
+        return response
+
+    def answer(self, ident, accepted, reason):
+        self.reply = {"id": ident, "accepted": accepted, "reason": reason}
+        self.send_status()
+
+    def reject(self, ident, reason):
+        self.set_msg("rejected: " + reason)
+        self.answer(ident, False, reason)
 
     def set_msg(self, text, warn=True):
         self.message = text
@@ -248,7 +269,10 @@ class Bridge(Node):
 
     def stop(self):
         gh = self.goal_handle
-        if gh is not None and self.goal_state in ("accepted", "executing"):
+        if self.goal_state == "accepted":
+            self.cancel_requested = True
+            self.set_msg("STOP: goal will be canceled as soon as the controller answers")
+        elif gh is not None and self.goal_state == "executing":
             gh.cancel_goal_async()
             self.set_msg("STOP: goal canceled, robot holds position")
         else:
@@ -285,23 +309,24 @@ class Bridge(Node):
             return None, "trajectory controller action server not available"
         return q, None
 
-    def send_goal(self, points, msg):
+    def send_goal(self, points, msg, ident):
         goal = FollowJointTrajectory.Goal()
         goal.trajectory.joint_names = UR_JOINTS
         goal.trajectory.points = points
         goal.path_tolerance = [JointTolerance(name=j, position=PATH_TOLERANCE) for j in UR_JOINTS]
+        self.cancel_requested = False
         self.goal_state = "accepted"
         self.set_msg(msg, warn=False)
         fut = self.action.send_goal_async(goal)
-        fut.add_done_callback(self.on_goal_response)
+        fut.add_done_callback(lambda f: self.on_goal_response(f, ident, msg))
 
-    def move(self, target):
+    def move(self, target, ident=None):
         target, why = self.parse_point(target)
         if why:
-            return self.set_msg("rejected: " + why)
+            return self.reject(ident, why)
         q, why = self.robot_ready()
         if why:
-            return self.set_msg("rejected: " + why)
+            return self.reject(ident, why)
 
         dq = max(abs(a - b) for a, b in zip(target, q))
         duration = max(MIN_DURATION, dq / MAX_JOINT_VEL)
@@ -311,37 +336,37 @@ class Bridge(Node):
         pt.velocities = [0.0] * 6
         pt.time_from_start = to_duration(duration)
         self.send_goal([pt], f"moving: max dq {math.degrees(dq):.1f} deg over {duration:.1f} s "
-                             f"(x pendant speed slider)")
+                             f"(x pendant speed slider)", ident)
 
-    def traj(self, points, dt):
+    def traj(self, points, dt, ident=None):
         try:
             dt = float(dt)
         except (TypeError, ValueError):
-            return self.set_msg("rejected traj: dt missing")
+            return self.reject(ident, "dt missing")
         if not 0.02 <= dt <= 0.5:
-            return self.set_msg("rejected traj: dt must be 0.02..0.5 s")
+            return self.reject(ident, "dt must be 0.02..0.5 s")
         if not isinstance(points, list) or not 2 <= len(points) <= TRAJ_MAX_POINTS:
-            return self.set_msg(f"rejected traj: need 2..{TRAJ_MAX_POINTS} points")
+            return self.reject(ident, f"need 2..{TRAJ_MAX_POINTS} points")
         if (len(points) - 1) * dt > TRAJ_MAX_SECONDS:
-            return self.set_msg(f"rejected traj: longer than {TRAJ_MAX_SECONDS:.0f} s")
+            return self.reject(ident, f"longer than {TRAJ_MAX_SECONDS:.0f} s")
         pts = []
         for i, p in enumerate(points):
             p, why = self.parse_point(p)
             if why:
-                return self.set_msg(f"rejected traj: point {i}: {why}")
+                return self.reject(ident, f"point {i}: {why}")
             pts.append(p)
         vmax = max(abs(b[j] - a[j]) / dt for a, b in zip(pts, pts[1:]) for j in range(6))
         if vmax > MAX_JOINT_VEL * 1.05:
-            return self.set_msg(f"rejected traj: {math.degrees(vmax):.1f} deg/s > limit "
+            return self.reject(ident, f"{math.degrees(vmax):.1f} deg/s > limit "
                                 f"{math.degrees(MAX_JOINT_VEL):.1f} deg/s")
         if max(abs(b - a) for a, b in zip(pts[-2], pts[-1])) / dt > 0.05:  # ~2.9 deg/s
-            return self.set_msg("rejected traj: must end at rest")
+            return self.reject(ident, "must end at rest")
         q, why = self.robot_ready()
         if why:
-            return self.set_msg("rejected traj: " + why)
+            return self.reject(ident, why)
         off = max(abs(a - b) for a, b in zip(pts[0], q))
         if off > math.radians(1.0):
-            return self.set_msg(f"rejected traj: starts {math.degrees(off):.1f} deg away from current pose")
+            return self.reject(ident, f"starts {math.degrees(off):.1f} deg away from current pose")
 
         msg_pts = []
         n = len(pts)
@@ -355,15 +380,18 @@ class Bridge(Node):
             pt.time_from_start = to_duration((i + 1) * dt)
             msg_pts.append(pt)
         self.send_goal(msg_pts, f"playing trajectory: {n} pts, {n * dt:.1f} s, peak "
-                                f"{math.degrees(vmax):.1f} deg/s (x pendant speed slider)")
+                                f"{math.degrees(vmax):.1f} deg/s (x pendant speed slider)", ident)
 
-    def on_goal_response(self, fut):
+    def on_goal_response(self, fut, ident, msg):
         gh = fut.result()
         if not gh.accepted:
             self.goal_state = "rejected"
-            return self.set_msg("controller rejected the goal")
+            return self.reject(ident, "the trajectory controller refused the goal")
         self.goal_handle = gh
         self.goal_state = "executing"
+        self.answer(ident, True, msg)
+        if self.cancel_requested:
+            self.stop()
         gh.get_result_async().add_done_callback(self.on_result)
 
     def on_result(self, fut):
@@ -376,7 +404,9 @@ class Bridge(Node):
 
 def main():
     rclpy.init()
-    rclpy.spin(Bridge())
+    executor = MultiThreadedExecutor(num_threads=2)
+    executor.add_node(Bridge())
+    executor.spin()
 
 
 if __name__ == "__main__":

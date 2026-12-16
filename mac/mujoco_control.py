@@ -27,8 +27,9 @@ Pick-and-place demo (no gripper: pause + virtual blue box), 3-5 min, see mac/pic
 
 The robot hangs on the Jetson: joint angles and commands go through foxglove_bridge (SSH tunnel to port 8765,
 see mac/robot_link.py) to ./run_robot.sh on the Jetson.
-If the pendant program (External Control) has stopped, the first Enter starts it (dashboard server, through
-the Jetson) and the second Enter sends the motion.
+If the pendant program (External Control) has stopped, the first Enter asks the Jetson to start it (service
+/mujoco/start_program) and, once it reports success, the second Enter sends the motion.
+The Jetson answers every motion with accepted or REJECTED and the reason.
 
 Nothing moves unless you press Enter. Keep the pendant speed slider low and the e-stop at hand.
 """
@@ -446,7 +447,6 @@ def main():
     plan_t0 = time.time()
     phase_now = "-"
     overlay, texts_t = Overlay(), 0.0
-    sent_at = 0.0        # bridge status arrives at 2 Hz; treat the robot as busy right after sending
 
     def on_key(k):
         keys.put(k)
@@ -465,6 +465,10 @@ def main():
                 last_rx = now
             if status_new is not None:
                 status = status_new
+            answer = link.answer()
+            if answer is not None:
+                note = answer
+                print(note, flush=True)
             if link.stop_failing():
                 note = "STOP NOT CONFIRMED by the Jetson: USE THE E-STOP"
             fresh = last_rx is not None and now - last_rx < STALE_S
@@ -516,7 +520,7 @@ def main():
 
                 pert = viewer.perturb
                 dragging = bool(pert.active) and pert.select == c.mocap_body
-                busy = status.get("goal") in ("accepted", "executing") or now - sent_at < 1.5
+                busy = status.get("goal") in ("accepted", "executing") or link.waiting()
                 if args.vision:
                     shown = plan["obj"] if (busy and plan is not None) else (obj if obj_fresh else None)
                     # boxes of the measured size: pink = target, grey = the other objects
@@ -591,8 +595,8 @@ def main():
                         elif frozen:
                             problem = "robot data frozen (brakes on? driver lost RTDE -> ./restart_robot.sh)"
                         elif status.get("require_program", True) and status.get("program_running") is not True:
-                            problem = (link.send({"cmd": "play"})
-                                       or "pendant program stopped -> starting it, press Enter again in a moment")
+                            problem = (link.start_program()
+                                       or "pendant program stopped -> asking the Jetson to start it ...")
                         elif busy:
                             problem = "robot is still moving (Space = stop)"
                         elif args.vision and not obj_fresh:
@@ -615,9 +619,8 @@ def main():
                             note = problem if problem.startswith("pendant program") else "NOT sent: " + problem
                         else:
                             plan, plan_t0 = new, now  # preview in sync with the robot
-                            sent_at = now
                             note = (f"demo sent: {(len(qs) - 1) * dt:.0f} s, "
-                                    f"peak {np.degrees(vmax):.1f} deg/s")
+                                    f"peak {np.degrees(vmax):.1f} deg/s, waiting for the answer ...")
                     elif k in (KEY_ENTER, KEY_KP_ENTER):
                         problem = None
                         if not fresh:
@@ -625,8 +628,8 @@ def main():
                         elif frozen:
                             problem = "robot data frozen (brakes on? driver lost RTDE -> ./restart_robot.sh)"
                         elif status.get("require_program", True) and status.get("program_running") is not True:
-                            problem = (link.send({"cmd": "play"})
-                                       or "pendant program stopped -> starting it, press Enter again in a moment")
+                            problem = (link.start_program()
+                                       or "pendant program stopped -> asking the Jetson to start it ...")
                         else:
                             problem = c.check_path(c.real_q, c.target_q)
                         if problem is None and np.max(np.abs(c.target_q - c.real_q)) < np.radians(0.2):
@@ -636,7 +639,7 @@ def main():
                         if problem:
                             note = problem if problem.startswith("pendant program") else "NOT sent: " + problem
                         else:
-                            note = "move sent"
+                            note = "move sent, waiting for the answer ..."
 
             viewer.sync()
 

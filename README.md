@@ -34,6 +34,9 @@ mjpython mac/mujoco_control.py --vision
 
 - `run_vision.sh`를 처음 켤 때는 팔을 테이블 마커 네 개 앞에서 치우세요. 검출만 다시 켤 때는 보정이 유지되는 `./run_vision.sh objects`를 씁니다.
 - 이동·재생 명령은 Jetson이 보낸 최신 시각을 함께 실어 보내고, 왕복 1초보다 늦게 도착하면 Jetson이 거부합니다. 네트워크가 막혔다 풀리면서 로봇이 뒤늦게 움직이는 것을 막기 위해서입니다.
+- Jetson은 이동·재생 명령마다 수락 여부와 이유를 돌려줍니다(`/mujoco/state`의 `reply`). 화면에 `accepted: ...` 또는 `REJECTED: 이유`로 나오고, 2초 안에 답이 없으면 `NO ANSWER ... the robot may still move`가 나옵니다.
+- 펜던트 프로그램이 멈춰 있으면 첫 Enter가 서비스 `/mujoco/start_program`(std_srvs/Trigger)으로 시작을 요청합니다. `pendant program started -> press Enter again`이 나오면 다시 Enter를 누르세요.
+- `mac/robot_link.py`와 `ros/ur_udp_bridge.py`는 같은 버전이어야 합니다. 한쪽을 바꾸면 Jetson에도 복사하고 `./run_robot.sh`로 다시 시작하세요.
 - 정지(Space)는 Jetson이 확인할 때까지 다시 보냅니다. 1초 안에 확인되지 않으면 화면에 `STOP NOT CONFIRMED ... USE THE E-STOP`이 나옵니다.
 - **이동 중 Wi-Fi가 끊겨도 로봇은 받은 궤적을 끝까지 실행합니다.** 이때는 Space로 멈출 수 없으니 비상정지 버튼을 손 닿는 곳에 두세요.
 - 로봇 없이 시험할 때는 Jetson에서 `USE_MOCK=true ./run_robot.sh`로 실행합니다. 모의 모드에서는 실제 펜던트에 접속하지 않습니다.
