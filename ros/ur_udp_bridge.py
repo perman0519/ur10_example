@@ -41,8 +41,7 @@ from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 from control_msgs.msg import JointTolerance
 from rclpy.action import ActionClient
-from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
@@ -155,8 +154,6 @@ class Bridge(Node):
 
         self.state = self.create_publisher(String, "/mujoco/state", 10)
         self.create_subscription(String, "/mujoco/command", self.on_command, 10)
-        self.create_service(Trigger, "/mujoco/start_program", self.on_start_program,
-                            callback_group=MutuallyExclusiveCallbackGroup())
 
         self.create_timer(0.5, self.send_status)
         self.create_timer(5.0, self.report)
@@ -404,9 +401,12 @@ class Bridge(Node):
 
 def main():
     rclpy.init()
-    executor = MultiThreadedExecutor(num_threads=2)
-    executor.add_node(Bridge())
-    executor.spin()
+    bridge, starter = Bridge(), Node("ur_program_starter")
+    starter.create_service(Trigger, "/mujoco/start_program", bridge.on_start_program)
+    slow = SingleThreadedExecutor()
+    slow.add_node(starter)
+    threading.Thread(target=slow.spin, daemon=True).start()
+    rclpy.spin(bridge)
 
 
 if __name__ == "__main__":
