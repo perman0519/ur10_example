@@ -1,10 +1,10 @@
-"""UDP <-> ROS 2 bridge between the Mac (MuJoCo) and the UR driver, running inside Docker.
+"""UDP <-> ROS 2 bridge between the host PC (MuJoCo) and the UR driver (native ROS 2 Jazzy).
 
-Robot -> Mac  (to UDP_HOST:UDP_PORT)
+Robot -> host (to UDP_HOST:UDP_PORT)
     {"q": [6 rad], "t": stamp}                        every /joint_states message
     {"status": {...}}                                  2 Hz: program running, last goal state, message
 
-Mac -> Robot  (listens on 0.0.0.0:CMD_PORT)
+host -> Robot (listens on CMD_BIND:CMD_PORT, default 127.0.0.1)
     {"cmd": "move", "q": [6 rad], "id": n}           move to joint target (safely time-scaled)
     {"cmd": "traj", "dt": s, "points": [[6 rad], ...]} play a sampled trajectory (e.g. the demo motion);
                                                        first point must equal the current pose
@@ -18,7 +18,7 @@ foxglove_bridge (mac/robot_link.py):
                       "id":   echoed as "last_id" in the status
     {"cmd": "play"}   start the pendant program loaded on the robot (dashboard server)
 
-Safety (enforced here, independent of the Mac side):
+Safety (enforced here, independent of the host side):
   * rejects targets outside joint limits / wrong length / NaN
   * duration = max(MIN_DURATION, max|dq| / MAX_JOINT_VEL)   (pendant speed slider scales it further)
   * trajectories: every segment must stay under MAX_JOINT_VEL, start at the current pose, end at rest
@@ -118,13 +118,13 @@ def resolve(host, tries=30):
 class Bridge(Node):
     def __init__(self):
         super().__init__("ur_udp_bridge")
-        host = os.environ.get("UDP_HOST", "host.docker.internal")
+        host = os.environ.get("UDP_HOST", "127.0.0.1")
         self.out_addr = (resolve(host), int(os.environ.get("UDP_PORT", "9870")))
         cmd_port = int(os.environ.get("CMD_PORT", "9871"))
 
         self.out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.inp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.inp.bind(("0.0.0.0", cmd_port))
+        self.inp.bind((os.environ.get("CMD_BIND", "127.0.0.1"), cmd_port))
 
         self.q = None
         self.q_time = 0.0
@@ -157,7 +157,7 @@ class Bridge(Node):
             f"max {math.degrees(MAX_JOINT_VEL):.0f} deg/s, min {MIN_DURATION:.1f} s, "
             f"require program: {REQUIRE_PROGRAM}")
 
-    # ---------------- robot -> mac ----------------
+    # ---------------- robot -> host ----------------
     def on_js(self, msg: JointState):
         idx = {n: i for i, n in enumerate(msg.name)}
         q = []
@@ -197,13 +197,13 @@ class Bridge(Node):
         self.state.publish(String(data=json.dumps({"status": st, "now": time.time()})))
 
     def report(self):
-        frozen = " | DATA FROZEN (robot off/brakes on, or driver lost RTDE -> docker compose up -d --force-recreate)" \
+        frozen = " | DATA FROZEN (robot off/brakes on, or driver lost RTDE -> ./restart_robot.sh)" \
             if self.frozen() else ""
         self.get_logger().info(f"joint_states {self.n_sent / 5:.0f} Hz | goal: {self.goal_state} | "
                                f"{self.message}{frozen}")
         self.n_sent = 0
 
-    # ---------------- mac -> robot ----------------
+    # ---------------- host -> robot ----------------
     def rx_loop(self):
         while rclpy.ok():
             try:

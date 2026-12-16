@@ -30,7 +30,7 @@ services:
       memlock: -1
     environment:
       - ROBOT_IP=${ROBOT_IP}
-      - MAC_IP=${MAC_IP}
+      - HOST_IP=${HOST_IP}
       - USE_MOCK=${USE_MOCK}
       - ROBOT_RECEIVE_TIMEOUT=${ROBOT_RECEIVE_TIMEOUT}
     command: bash /ros/start_driver.sh
@@ -45,6 +45,7 @@ services:
       - ./ros:/ros
     environment:
       - UDP_HOST=host.docker.internal
+      - CMD_BIND=0.0.0.0
       - UDP_PORT=${UDP_PORT}
       - CMD_PORT=${CMD_PORT}
       - MAX_JOINT_VEL=${MAX_JOINT_VEL}

@@ -35,6 +35,7 @@ mjpython mac/mujoco_control.py --vision
 - 정지(Space)는 Jetson이 확인할 때까지 다시 보냅니다. 1초 안에 확인되지 않으면 화면에 `STOP NOT CONFIRMED ... USE THE E-STOP`이 나옵니다.
 - **이동 중 Wi-Fi가 끊겨도 로봇은 받은 궤적을 끝까지 실행합니다.** 이때는 Space로 멈출 수 없으니 비상정지 버튼을 손 닿는 곳에 두세요.
 - 로봇 없이 시험할 때는 Jetson에서 `USE_MOCK=true ./run_robot.sh`로 실행합니다. 모의 모드에서는 실제 펜던트에 접속하지 않습니다.
+- Ubuntu PC나 Jetson에서 MuJoCo까지 모두 실행하는 구성(`linux/`, Docker 없음)은 [linux/README.md](linux/README.md)와 [linux/HANDOVER.md](linux/HANDOVER.md)를 보세요.
 - 아래 0단계와 2단계의 맥 이더넷·Docker 내용은 **로봇을 맥에 직접 연결하던 예전 구성**입니다. 지금의 `mac/` 프로그램은 그 구성과 통신하지 않습니다.
 
 ## 0단계: 랜 연결과 네트워크 설정 (예전 구성: 맥 직결)
