@@ -46,6 +46,23 @@ struct Track {
 std::vector<cv::Point2d> projectPoints(const std::vector<cv::Point3d> &points, const View &view);
 std::vector<cv::Point3d> boxCorners(const Object &object);
 
+class OutlineCache {
+    struct Entry {
+        int camera, uses;
+        bool fresh;
+        cv::Rect box, window;
+        cv::Mat patch;
+        std::vector<cv::Point> outline;
+    };
+    std::vector<Entry> entries;
+public:
+    int refresh = 15;
+    unsigned computed = 0;
+    void begin();
+    void finish();
+    std::vector<cv::Point> outline(const cv::Mat &color, const std::vector<cv::Point> &seed, int camera);
+};
+
 class ObjectLocalizer {
     ObjectOptions options;
     std::vector<cv::Point2f> polygon;
@@ -53,11 +70,13 @@ class ObjectLocalizer {
     Pose cached_pose = Pose::Identity();
     cv::Mat slopes, workspace;
     Detector detector;
+    OutlineCache cache;
     void prepare(const View &view);
     bool onMarker(const cv::Mat &color, const std::vector<cv::Point> &outline);
 public:
     ObjectLocalizer(ObjectOptions settings, const Points &markers);
     std::vector<Object> localize(const cv::Mat &depth, const View &primary, const View *secondary);
+    unsigned outlinesComputed() const { return cache.computed; }
 };
 
 class ObjectTracker {

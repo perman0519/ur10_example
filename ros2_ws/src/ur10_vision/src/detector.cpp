@@ -17,6 +17,7 @@ Detector::Detector() : dictionary(cv::aruco::getPredefinedDictionary(cv::aruco::
                        parameters(cv::aruco::DetectorParameters::create()) {
     parameters->cornerRefinementMethod = cv::aruco::CORNER_REFINE_SUBPIX;
     parameters->cornerRefinementWinSize = 3;
+    parameters->adaptiveThreshWinSizeMax = 45;
 }
 
 void Detector::find(const cv::Mat &gray, Detection &found) {
@@ -27,6 +28,7 @@ Detector::Detector() : detector(cv::aruco::getPredefinedDictionary(cv::aruco::DI
     auto params = detector.getDetectorParameters();
     params.cornerRefinementMethod = cv::aruco::CORNER_REFINE_SUBPIX;
     params.cornerRefinementWinSize = 3;
+    params.adaptiveThreshWinSizeMax = 45;
     detector.setDetectorParameters(params);
 }
 

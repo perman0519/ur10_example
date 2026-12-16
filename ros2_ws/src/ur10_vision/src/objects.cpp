@@ -61,6 +61,12 @@ std::vector<cv::Point3d> boxCorners(const Object &object) {
     return corners;
 }
 
+static cv::Mat within(const cv::Mat &mask, double radius) {
+    cv::Mat distance;
+    cv::distanceTransform(mask == 0, distance, cv::DIST_L2, cv::DIST_MASK_5);
+    return distance <= radius;
+}
+
 static std::vector<cv::Point3d> slice(const std::vector<cv::Point> &outline, const View &view, double height) {
     std::vector<cv::Point2d> pixels(outline.begin(), outline.end());
     std::vector<cv::Point3d> points;
@@ -92,7 +98,7 @@ static std::vector<cv::Point> segment(const cv::Mat &color, const std::vector<cv
                                      box.width+2*padding, box.height+2*padding) & image;
     cv::Mat filled = cv::Mat::zeros(window.size(), CV_8U), near, core;
     cv::fillPoly(filled, std::vector<std::vector<cv::Point>>{seed}, 1, cv::LINE_8, 0, -window.tl());
-    cv::dilate(filled, near, ellipse(reach));
+    near = within(filled, reach);
     cv::erode(filled, core, ellipse(std::max(1, cvRound(narrow * 0.2))), {-1,-1}, 1,
               cv::BORDER_CONSTANT, 0);
     if (!cv::countNonZero(core) || cv::countNonZero(near) == int(near.total())) return {};
@@ -135,6 +141,47 @@ static std::vector<cv::Point> silhouette(const cv::Mat &color, const std::vector
     for (auto &point : outline)
         point = {cvRound((point.x+0.5)/scale-0.5) + window.x, cvRound((point.y+0.5)/scale-0.5) + window.y};
     return outline;
+}
+
+void OutlineCache::begin() {
+    for (auto &entry : entries) entry.fresh = false;
+}
+
+void OutlineCache::finish() {
+    entries.erase(std::remove_if(entries.begin(), entries.end(),
+                                 [](const Entry &entry) { return !entry.fresh; }), entries.end());
+}
+
+std::vector<cv::Point> OutlineCache::outline(const cv::Mat &color, const std::vector<cv::Point> &seed, int camera) {
+    const cv::Rect box = cv::boundingRect(seed);
+    const int span = std::max(box.width, box.height), slack = std::max(4, cvRound(span * 0.12));
+    auto reduce = [&](const cv::Rect &window) {
+        cv::Mat patch;
+        cv::resize(color(window), patch, {32, 32}, 0, 0, cv::INTER_AREA);
+        return patch;
+    };
+    for (auto &entry : entries) {
+        if (entry.camera != camera || entry.fresh || std::abs(entry.box.x - box.x) > slack ||
+            std::abs(entry.box.y - box.y) > slack || std::abs(entry.box.br().x - box.br().x) > slack ||
+            std::abs(entry.box.br().y - box.br().y) > slack) continue;
+        cv::Mat change;
+        cv::absdiff(reduce(entry.window), entry.patch, change);
+        const cv::Scalar mean = cv::mean(change);
+        const int altered = cv::countNonZero(change.reshape(1) > 24);
+        if (entry.uses >= refresh + 5 * camera || std::max({mean[0], mean[1], mean[2]}) > 5 || altered > 60) {
+            entry.box = {};
+            continue;
+        }
+        ++entry.uses;
+        entry.fresh = true;
+        return entry.outline;
+    }
+    const cv::Rect window = cv::Rect(box.x-span/4, box.y-span/4, box.width+span/2, box.height+span/2) &
+        cv::Rect({}, color.size());
+    if (window.empty()) return {};
+    ++computed;
+    entries.push_back({camera, 0, true, box, window, reduce(window), silhouette(color, seed)});
+    return entries.back().outline;
 }
 
 static double overlap(const Polygon &first, const std::vector<Polygon> &others, std::vector<cv::Point2d> &cells) {
@@ -253,6 +300,7 @@ std::vector<Object> ObjectLocalizer::localize(const cv::Mat &depth, const View &
     if (secondary && (!secondary->lens.valid() || secondary->color.size() != secondary->lens.size ||
                       secondary->color.type() != CV_8UC3)) secondary = nullptr;
     prepare(primary);
+    cache.begin();
     cv::Mat heights(depth.size(), CV_32F, cv::Scalar(NAN));
     const double origin = primary.pose.translation().z();
     for (int row = 0; row < depth.rows; ++row)
@@ -293,7 +341,7 @@ std::vector<Object> ObjectLocalizer::localize(const cv::Mat &depth, const View &
     for (const auto &seed : seeds) {
         if (int(objects.size()) >= options.max_objects || cv::contourArea(seed) < 60) break;
         Object object;
-        object.outline = silhouette(primary.color, seed);
+        object.outline = cache.outline(primary.color, seed, 0);
         if (object.outline.empty()) object.outline = seed;
 
         const cv::Rect box = cv::boundingRect(object.outline);
@@ -302,8 +350,8 @@ std::vector<Object> ObjectLocalizer::localize(const cv::Mat &depth, const View &
             cv::Rect({}, depth.size());
         cv::Mat mask = cv::Mat::zeros(window.size(), CV_8U), guard, ring;
         cv::fillPoly(mask, std::vector<std::vector<cv::Point>>{object.outline}, 1, cv::LINE_8, 0, -window.tl());
-        cv::dilate(mask, guard, ellipse(5));
-        cv::dilate(mask, ring, ellipse(margin));
+        guard = within(mask, 5);
+        ring = within(mask, margin);
         guard |= excess(window);
         std::vector<double> inside, around;
         for (int row = 0; row < window.height; ++row)
@@ -337,7 +385,7 @@ std::vector<Object> ObjectLocalizer::localize(const cv::Mat &depth, const View &
         if (secondary) {
             std::vector<cv::Point> projected;
             for (const auto &pixel : projectPoints(outline, *secondary)) projected.emplace_back(pixel);
-            if (projected.size() >= 3) object.second_outline = silhouette(secondary->color, projected);
+            if (projected.size() >= 3) object.second_outline = cache.outline(secondary->color, projected, 1);
             if (!object.second_outline.empty()) {
                 const auto other = flat(slice(object.second_outline, *secondary, middle));
                 auto levels = limits(object.second_outline, *secondary);
@@ -361,6 +409,7 @@ std::vector<Object> ObjectLocalizer::localize(const cv::Mat &depth, const View &
             continue;
         objects.push_back(std::move(object));
     }
+    cache.finish();
     return objects;
 }
 

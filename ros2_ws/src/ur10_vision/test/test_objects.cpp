@@ -124,6 +124,32 @@ TEST_F(Objects, IgnoresRaisedLookingMarkerButKeepsObjectOnIt) {
     EXPECT_EQ(localizer.localize(depth, tall, nullptr).size(), 1u);
 }
 
+TEST_F(Objects, ReusesOutlineOnlyWhileTheImageIsUnchanged) {
+    cv::Mat depth;
+    auto primary = make({848,480}, 610, {-0.93,-0.5,0.5}, &depth);
+    auto secondary = make({1280,720}, 930, {-1.35,0.37,0.55}, nullptr);
+    ObjectLocalizer localizer({}, markers);
+    const auto first = localizer.localize(depth, primary, &secondary);
+    ASSERT_EQ(first.size(), 1u);
+    EXPECT_EQ(localizer.outlinesComputed(), 2u);
+    for (int index = 0; index < 10; ++index) {
+        const auto again = localizer.localize(depth, primary, &secondary);
+        ASSERT_EQ(again.size(), 1u);
+        EXPECT_LT((again[0].center - first[0].center).norm(), 1e-9);
+    }
+    EXPECT_EQ(localizer.outlinesComputed(), 2u);
+    for (int index = 0; index < 20; ++index) localizer.localize(depth, primary, &secondary);
+    EXPECT_GT(localizer.outlinesComputed(), 2u);
+    const unsigned before = localizer.outlinesComputed();
+    center.x() += 0.006;
+    primary = make({848,480}, 610, {-0.93,-0.5,0.5}, &depth);
+    secondary = make({1280,720}, 930, {-1.35,0.37,0.55}, nullptr);
+    const auto moved = localizer.localize(depth, primary, &secondary);
+    ASSERT_EQ(moved.size(), 1u);
+    EXPECT_EQ(localizer.outlinesComputed(), before + 2);
+    EXPECT_LT((moved[0].center - center).head<2>().norm(), 0.008);
+}
+
 TEST_F(Objects, RejectsOutsideWorkspaceAndBadInput) {
     cv::Mat depth;
     center = {-0.05,-0.08,0.02};

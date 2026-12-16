@@ -40,7 +40,10 @@ class ObjectNode : public rclcpp::Node {
     double preview_hz, last_preview = 0, min_period, last_update = 0;
     rclcpp::Subscription<Rgbd>::SharedPtr input;
     rclcpp::Subscription<Info>::SharedPtr depth_infos, webcam_infos;
-    rclcpp::Subscription<Text>::SharedPtr calibration;
+    rclcpp::Subscription<Text>::SharedPtr calibration, label_input;
+    std::map<unsigned, std::string> names;
+    std::vector<std::pair<std::string, std::vector<cv::Point>>> webcam_found;
+    double labelled = 0;
     rclcpp::Publisher<ObjectsMessage>::SharedPtr output;
     rclcpp::Publisher<Markers>::SharedPtr markers;
     rclcpp::Publisher<Text>::SharedPtr status;
@@ -57,6 +60,28 @@ class ObjectNode : public rclcpp::Node {
             }
         } catch (const YAML::Exception &) {
             calibrations.clear();
+        }
+    }
+
+    void updateLabels(const Text &message) {
+        try {
+            const auto data = YAML::Load(message.data);
+            auto title = [](const YAML::Node &entry) {
+                return entry["name"].as<std::string>() + cv::format(" %.2f", entry["conf"].as<double>());
+            };
+            names.clear();
+            webcam_found.clear();
+            for (const auto &entry : data["objects"])
+                if (!entry["name"].IsNull()) names[entry["id"].as<unsigned>()] = title(entry);
+            for (const auto &entry : data["webcam"]) {
+                std::vector<cv::Point> outline;
+                for (const auto &point : entry["outline"]) outline.emplace_back(point[0].as<int>(), point[1].as<int>());
+                if (outline.size() >= 3) webcam_found.emplace_back(title(entry), outline);
+            }
+            labelled = now().seconds();
+        } catch (const YAML::Exception &) {
+            names.clear();
+            webcam_found.clear();
         }
     }
 
@@ -83,9 +108,14 @@ class ObjectNode : public rclcpp::Node {
         return result;
     }
 
-    static std::string describe(const Track &track) {
+    bool labelsFresh() const { return std::abs(now().seconds() - labelled) < 2; }
+
+    std::string describe(const Track &track) const {
         const auto &object = track.object;
-        return cv::format("#%u X%+.0f Y%+.0f H%.0f mm yaw%+.0f", track.id, object.center.x()*1000,
+        const auto name = names.find(track.id);
+        // named objects go without the number: it counts up with every loss of sight, the Mac keeps its own
+        const std::string title = labelsFresh() && name != names.end() ? name->second : cv::format("#%u ?", track.id);
+        return cv::format("%s X%+.0f Y%+.0f H%.0f mm yaw%+.0f", title.c_str(), object.center.x()*1000,
                           object.center.y()*1000, object.height*1000, object.yaw*180/CV_PI);
     }
 
@@ -138,7 +168,15 @@ class ObjectNode : public rclcpp::Node {
         markers->publish(array);
     }
 
-    static void draw(cv::Mat &image, const View &view, const std::vector<Track> &tracks, bool second) {
+    static void caption(cv::Mat &image, const std::string &label, const cv::Rect &box, const cv::Scalar &color) {
+        const auto extent = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, 0.5, 1, nullptr);
+        cv::Point text(std::clamp(box.x, 0, std::max(0, image.cols - extent.width)), std::max(16, box.y - 8));
+        cv::rectangle(image, text + cv::Point(-2, 4), text + cv::Point(extent.width+2, -extent.height-3),
+                      {16,16,16}, -1);
+        cv::putText(image, label, text, cv::FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv::LINE_AA);
+    }
+
+    void draw(cv::Mat &image, const View &view, const std::vector<Track> &tracks, bool second) const {
         for (const auto &track : tracks) {
             const auto &outline = second ? track.object.second_outline : track.object.outline;
             if (!outline.empty())
@@ -154,13 +192,7 @@ class ObjectNode : public rclcpp::Node {
             const auto &center = track.object.center;
             const auto mark = projectPoints({{center.x(), center.y(), center.z()}}, view);
             if (mark.size() == 1) cv::drawMarker(image, mark[0], {0,0,255}, cv::MARKER_CROSS, 14, 2);
-            const auto box = cv::boundingRect(corners);
-            const auto label = describe(track);
-            const auto extent = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, 0.5, 1, nullptr);
-            cv::Point text(std::clamp(box.x, 0, std::max(0, image.cols - extent.width)), std::max(16, box.y - 8));
-            cv::rectangle(image, text + cv::Point(-2, 4), text + cv::Point(extent.width+2, -extent.height-3),
-                          {16,16,16}, -1);
-            cv::putText(image, label, text, cv::FONT_HERSHEY_SIMPLEX, 0.5, {255,255,255}, 1, cv::LINE_AA);
+            caption(image, describe(track), cv::boundingRect(corners), {255,255,255});
         }
     }
 
@@ -175,6 +207,12 @@ class ObjectNode : public rclcpp::Node {
         if (secondary) {
             cv::Mat other = secondary->color.clone();
             draw(other, *secondary, tracks, true);
+            if (labelsFresh())
+                for (const auto &[title, outline] : webcam_found) {
+                    cv::polylines(other, std::vector<std::vector<cv::Point>>{outline}, true, {80,255,80}, 2, cv::LINE_AA);
+                    const auto box = cv::boundingRect(outline);
+                    caption(other, "YOLO " + title, {box.x, box.br().y + 28, box.width, 1}, {80,255,80});
+                }
             cv::resize(other, other, {}, double(canvas.rows)/other.rows, double(canvas.rows)/other.rows, cv::INTER_AREA);
             cv::hconcat(canvas, other, canvas);
         }
@@ -224,11 +262,13 @@ class ObjectNode : public rclcpp::Node {
             result.header.stamp = depth.header.stamp;
             YAML::Emitter yaml;
             yaml << YAML::BeginMap << YAML::Key << "state" << YAML::Value << (tracks.empty() ? "NO_OBJECTS" : "TRACKING")
+                 << YAML::Key << "stamp_ns" << YAML::Value << stamp
                  << YAML::Key << "count" << YAML::Value << tracks.size()
                  << YAML::Key << "c920" << YAML::Value << (secondary ? "ok" : reason)
                  << YAML::Key << "objects" << YAML::Value << YAML::BeginSeq;
             for (const auto &track : tracks) {
                 const auto &object = track.object;
+                const cv::Rect box = cv::boundingRect(object.outline);
                 ObjectMessage entry;
                 entry.id = track.id;
                 entry.pose.position.x = object.center.x();
@@ -254,6 +294,7 @@ class ObjectNode : public rclcpp::Node {
                      << YAML::Key << "size_mm" << YAML::Value << cv::format("%.1f %.1f %.1f", object.size.x()*1000,
                             object.size.y()*1000, object.size.z()*1000)
                      << YAML::Key << "yaw_deg" << YAML::Value << cv::format("%.1f", entry.yaw_deg)
+                     << YAML::Key << "box_px" << YAML::Value << cv::format("%d %d %d %d", box.x, box.y, box.width, box.height)
                      << YAML::Key << "views" << YAML::Value << object.views << YAML::EndMap;
             }
             const double elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -317,6 +358,8 @@ public:
             [this](Info::ConstSharedPtr info) { webcam_info = info; });
         calibration = create_subscription<Text>("/calibration/status", 1,
             [this](const Text &message) { updateCalibration(message); });
+        label_input = create_subscription<Text>("/objects/labels", 1,
+            [this](const Text &message) { updateLabels(message); });
         output = create_publisher<ObjectsMessage>("/objects/detections", 1);
         markers = create_publisher<Markers>("/objects/markers", 1);
         status = create_publisher<Text>("/objects/status", 1);
