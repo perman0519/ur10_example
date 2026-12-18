@@ -10,12 +10,15 @@ if [[ ! -x .venv/bin/python ]]; then
     "$python" -m venv .venv
 fi
 python=.venv/bin/python
+"$python" -c 'import sys, platform; sys.exit(0 if sys.version_info[:2] == (3,12) and platform.machine() == "arm64" else "mac/hand_tracking/.venv 환경을 ARM64 Python 3.12로 다시 만드세요.")'
+if [[ ${1:-} == --mujoco ]]; then
+    "$python" -c 'import mujoco' 2>/dev/null || "$python" -m pip install --only-binary=:all: mujoco==4.0.1
+    exit
+fi
 if ! "$python" - <<'PY'
 import importlib.metadata as packages
 from pathlib import Path
-import sys, platform
-if sys.version_info[:2] != (3, 12) or platform.machine() != "arm64":
-    sys.exit("mac/hand_tracking/.venv 환경을 ARM64 Python 3.12로 다시 만드세요.")
+import sys
 try:
     for line in Path("requirements.txt").read_text().splitlines():
         name, version = line.split("==")
