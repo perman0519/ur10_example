@@ -43,11 +43,14 @@ private:
     void followPlan();
     void drawObjects();
     Plan makePlan(const Joints &start);
-    bool objectMoved() const;
+    bool objectMoved();
+    const Detection *findBox() const;
+    std::vector<Footprint> obstacles(bool with_box) const;
 
     void handleKeys();
     Problem robotProblem();
     Problem sendPlan();
+    void continueSequence();
     Problem sendTarget();
     Problem sendGrip();
     Problem gripperProblem() const;
@@ -85,7 +88,10 @@ private:
     std::optional<Plan> plan_;
     std::optional<BoxMotion> box_motion_;
     double plan_started_ = 0;
+    std::optional<double> measuring_;  // s, since when the robot rests above the object, 0 on the way
     std::string phase_ = "-";
+    struct Place { Vector3 position; std::array<double, 4> rotation; };
+    std::optional<Place> carried_;  // the object while the plan moves it
 
     std::vector<Detection> listed_;
     double listed_at_ = 0;

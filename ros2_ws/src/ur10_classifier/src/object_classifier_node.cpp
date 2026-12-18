@@ -12,11 +12,13 @@
 //                "outline": [[u, v], ...] pixels of that camera}]}
 //   name is null until several looks agree, and for objects that are no known class.
 //
-// Wrist D435: the whole picture is searched, pixels only, no position on the table.
+// Wrist D435: the whole picture is searched.
 //   /wrist/objects/preview/compressed  picture with the outlines
 //   /wrist/objects/labels (std_msgs/String, JSON):
 //     {"stamp": s, "size": [width, height],
-//      "objects": [{"name": "mouse", "conf": 0.75, "box": [u, v, width, height], "center": [u, v]}]}
+//      "objects": [{"name": "mouse", "conf": 0.75, "box": [u, v, width, height], "center": [u, v],
+//                   "x", "y", "yaw", "length", "width"}]}     m / rad in the robot base frame, only if the camera rests
+//                                                             above a flat object of known size that is seen completely
 #include "ur10_classifier/detector.hpp"
 #include "ur10_classifier/status.hpp"
 #include <algorithm>
@@ -31,6 +33,7 @@
 #include <cv_bridge/cv_bridge.hpp>
 #include <nlohmann/json.hpp>
 #include <opencv2/imgproc.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/compressed_image.hpp>
@@ -57,6 +60,10 @@ constexpr double calibration_live = 1.0;  // s
 constexpr auto wrist_period = 200ms;
 constexpr int wrist_size = 320;          // px, network input: the model knows objects as small as the fixed cameras see them
 constexpr double straight_down = 0.9;    // cosine
+constexpr double still = 0.0005, rest = 0.6;  // m and s: the wrist has not moved more for this long
+constexpr double flat_height = 0.06;     // m, objects below this are located from above
+constexpr double same_shape = 0.20;      // relative difference to the known length and width
+constexpr int picture_border = 4;        // px
 
 double seconds() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -134,10 +141,10 @@ public:
         for (const auto &marker : table["fit"])
             markers.emplace_back(marker.second[0].as<double>(), marker.second[1].as<double>());
         sizes_ = YAML::LoadFile(declare_parameter("sizes", ament_index_cpp::get_package_share_directory(
-            "ur10_vision") + "/config/object_sizes.yaml")).as<std::map<std::string, std::array<double, 3>>>();
+            "ur10_vision") + "/config/object_sizes.yaml")).as<std::map<std::string, Size>>();
         const auto heights = std::make_shared<Heights>(typicalHeights());
-        views_.push_back(std::make_unique<View>(View{{"C920", 1001, markers, heights}, "c920_optical_frame", {}, {}, 0}));
-        views_.push_back(std::make_unique<View>(View{{"D435i", 2001, markers, heights}, "camera_color_optical_frame", {}, {}, 0}));
+        views_.push_back(std::make_unique<View>(View{{"C920", 1001, markers, heights, sizes_}, "c920_optical_frame", {}, {}, 0}));
+        views_.push_back(std::make_unique<View>(View{{"D435i", 2001, markers, heights, sizes_}, "camera_color_optical_frame", {}, {}, 0}));
 
         labels_out_ = create_publisher<Text>(declare_parameter("output", "/objects/labels"), 1);
         watch(*views_[0], "/webcam/image_raw", "/webcam/camera_info", "/calibration/c920/valid");
@@ -151,6 +158,14 @@ public:
         wrist_labels_ = create_publisher<Text>("/wrist/objects/labels", 1);
         wrist_in_ = create_subscription<Image>(declare_parameter("wrist_image", "/wrist/d435/color/image_raw"), 1,
                                                [this](Image::ConstSharedPtr message) { wrist_picture_ = message; });
+        const auto mount = YAML::LoadFile(declare_parameter("wrist_camera", ament_index_cpp::get_package_share_directory(
+            "ur10_vision") + "/config/wrist_camera.yaml"));
+        const auto place = mount["position"].as<std::array<double, 3>>();
+        const auto turn = mount["quaternion"].as<std::array<double, 4>>();
+        wrist_mount_ = Transform::fromQuaternion({place[0], place[1], place[2]}, turn[0], turn[1], turn[2], turn[3]);
+        table_ = {mount["table"]["height"].as<double>(), mount["table"]["slope_x"].as<double>(), mount["table"]["slope_y"].as<double>()};
+        flange_in_ = create_subscription<geometry_msgs::msg::PoseStamped>("/tcp_pose_broadcaster/pose", rclcpp::SensorDataQoS(),
+            [this](const geometry_msgs::msg::PoseStamped &message) { onFlange(message); });
         wrist_info_in_ = create_subscription<CameraInfo>(declare_parameter("wrist_info", "/wrist/d435/color/camera_info"), 1,
                                                          [this](CameraInfo::ConstSharedPtr message) { wrist_info_ = message; });
         wrist_timer_ = create_wall_timer(wrist_period, [this] { searchWrist(); });
@@ -213,6 +228,31 @@ private:
         return Camera{cv::Matx33d(view.info->k.data()), view.info->d, pose};
     }
 
+    void onFlange(const geometry_msgs::msg::PoseStamped &message) {
+        const auto &p = message.pose.position;
+        const auto &q = message.pose.orientation;
+        const Transform pose = Transform::fromQuaternion({p.x, p.y, p.z}, q.x, q.y, q.z, q.w);
+        if (!flange_ || cv::norm(pose.position - flange_->position) > still || cv::norm(pose.rotation, flange_->rotation) > 4 * still) {
+            flange_ = pose;
+            flange_moved_ = seconds();
+        }
+    }
+
+    std::optional<Footprint> placeFromAbove(const Found &found, const cv::Size &picture) const {
+        const auto size = sizes_.find(found.name);
+        if (size == sizes_.end() || size->second[2] > flat_height || !flange_ || !wrist_info_ || seconds() - flange_moved_ < rest) return std::nullopt;
+        const cv::Rect box = cv::boundingRect(found.body);
+        if (box.x < picture_border || box.y < picture_border || box.br().x > picture.width - picture_border ||
+            box.br().y > picture.height - picture_border) return std::nullopt;
+        const Camera camera{cv::Matx33d(wrist_info_->k.data()), wrist_info_->d, *flange_ * wrist_mount_};
+        if (camera.pose.rotation(2, 2) > -straight_down) return std::nullopt;
+        const double table = table_[0] + table_[1] * (camera.pose.position[0] + 0.4) + table_[2] * camera.pose.position[1];
+        const auto place = fromAbove(camera, found.body, table + size->second[2] / 2);
+        if (!place || std::abs(place->length / size->second[0] - 1) > same_shape ||
+            std::abs(place->width / size->second[1] - 1) > same_shape) return std::nullopt;
+        return place;
+    }
+
     // Distance from the wrist camera to the table while the gripper points down.
     std::optional<double> wristDistance() const {
         Transform pose;
@@ -252,8 +292,10 @@ private:
         if (area.width < 50 || area.height < 50) return;
         auto found = detector_.detect({image->image(area).clone()}, search_size, keep_confidence)[0];
         std::erase_if(found, [](const Found &entry) { return entry.outline.size() < 5; });
-        for (auto &entry : found)
+        for (auto &entry : found) {
             for (auto &point : entry.outline) point += cv::Point2f(area.tl());
+            for (auto &point : entry.body) point += cv::Point2f(area.tl());
+        }
         view.table.update(*camera, std::move(found), measured_, now);
         for (const auto &track : view.table.tracks())
             if (track.seen == now && track.match) labels_.look(*track.match, {track.name, track.confidence}, now);
@@ -270,7 +312,12 @@ private:
         std::erase_if(found, [&](const Found &entry) { return !seen.insert(entry.name).second; });
 
         Json objects = Json::array();
-        for (const auto &entry : found) objects.push_back(describe(entry));
+        for (const auto &entry : found) {
+            objects.push_back(describe(entry));
+            if (const auto place = placeFromAbove(entry, image.size()))
+                objects.back().update({{"x", place->x}, {"y", place->y}, {"yaw", place->yaw},
+                                       {"length", place->length}, {"width", place->width}});
+        }
         Text text;
         text.data = Json{{"stamp", rclcpp::Time(picture->header.stamp).seconds()}, {"size", {image.cols, image.rows}},
                          {"objects", objects}}.dump();
@@ -357,8 +404,13 @@ private:
     double wrist_confidence_ = 0.6;
     double wrist_drop_ = 0.08;                    // m, camera below the flange
     CameraInfo::ConstSharedPtr wrist_info_;
+    Transform wrist_mount_;
+    std::array<double, 3> table_{};               // m, slopes
+    std::optional<Transform> flange_;
+    double flange_moved_ = 0;                     // s
+    rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr flange_in_;
     cv::Rect2f wrist_finger_;                     // px, where the gripper finger is in the wrist picture
-    std::map<std::string, std::array<double, 3>> sizes_;  // length, width, height in m
+    std::map<std::string, Size> sizes_;           // length, width, height in m
     Image::ConstSharedPtr wrist_picture_;         // not searched yet
     std::map<std::string, Link> links_;           // frame -> place in its parent
 

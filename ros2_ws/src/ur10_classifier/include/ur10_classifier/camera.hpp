@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <optional>
 #include <vector>
 #include <opencv2/core.hpp>
@@ -30,4 +31,12 @@ struct Footprint {
 
 double halfTurn(double angle);  // the same line in [-pi/2, pi/2)
 std::optional<Footprint> footprint(const Camera &camera, const Outline &outline, double height);
+
+// Seen from above: the rectangle around the outline on a level plane.
+std::optional<Footprint> fromAbove(const Camera &camera, const Outline &outline, double level);
+
+using Size = std::array<double, 3>;  // m, length, width, height
+std::vector<cv::Point3d> boxCorners(const Footprint &place, double height);
+// Place of a box of known size standing on the table, whose silhouette covers the outline best.
+std::optional<Footprint> fitBox(const Camera &camera, const Outline &outline, const Size &size);
 }

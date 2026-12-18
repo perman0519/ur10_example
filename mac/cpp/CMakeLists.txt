@@ -64,7 +64,7 @@ if(APPLE)
 endif()
 
 add_library(ur10 STATIC src/foxglove.cpp src/robot_link.cpp src/object_stream.cpp src/object_memory.cpp
-            src/controller.cpp src/gripper_model.cpp src/pick_plan.cpp src/text_panel.cpp src/viewer.cpp src/control_options.cpp
+            src/controller.cpp src/gripper_model.cpp src/pick_plan.cpp src/into_box.cpp src/arm_ik.cpp src/text_panel.cpp src/viewer.cpp src/control_options.cpp
             src/control_app.cpp)
 target_include_directories(ur10 PUBLIC include)
 target_include_directories(ur10 SYSTEM PRIVATE ${stb_SOURCE_DIR} ${Boost_INCLUDE_DIRS})

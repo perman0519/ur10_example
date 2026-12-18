@@ -147,7 +147,7 @@ def mjcf(a):
   </asset>
 
   <worldbody>
-    <body name="profile_table" pos="{a.x:g} {a.y:g} 0" euler="0 0 {a.yaw:g}">
+    <body name="profile_table" pos="{a.x:g} {a.y:g} {a.z:g}" euler="0 0 {a.yaw:g}">
       <geom name="table" type="mesh" mesh="aluminum" material="aluminum" contype="0" conaffinity="0" group="2"/>
       <geom name="table_caps" type="mesh" mesh="caps" material="cap" contype="0" conaffinity="0" group="2"/>
       <geom name="floor" type="plane" pos="0 0 {-a.height:g}" size="3 3 0.1" material="grid" contype="0" conaffinity="0"/>
@@ -195,6 +195,7 @@ def main():
     ap.add_argument("--shelf", type=float, default=0.12, help="floor to lower shelf top (m)")
     ap.add_argument("--x", type=float, default=-0.220, help="table centre in the robot base frame (m)")
     ap.add_argument("--y", type=float, default=-0.033)
+    ap.add_argument("--z", type=float, default=-0.0065, help="middle of the table top, measured with the wrist camera")
     ap.add_argument("--yaw", type=float, default=-1.0, help="deg")
     ap.add_argument("--glb", type=Path, help="also export robot + table as one GLB")
     a = ap.parse_args()

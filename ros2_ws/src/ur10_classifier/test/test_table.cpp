@@ -41,6 +41,19 @@ protected:
     TableSearch search{"C920", 1001, markers, heights};
 };
 
+TEST(Geometry, FitsStandingBox) {
+    const Size size{0.075, 0.075, 0.110};
+    for (const auto &[x, y, yaw] : {std::tuple{-0.45, 0.15, 0.3}, {-0.35, -0.2, -0.6}, {-0.5, 0.0, 0.0}}) {
+        const auto pixels = testCamera().project(boxCorners({x, y, yaw, size[0], size[1]}, size[2]));
+        const Outline outline(pixels.begin(), pixels.end());
+        const auto place = fitBox(testCamera(), outline, size);
+        ASSERT_TRUE(place);
+        EXPECT_LT(std::hypot(place->x - x, place->y - y), 0.002);
+        EXPECT_LT(std::abs(std::remainder(place->yaw - yaw, CV_PI / 2)), 0.05);
+    }
+    EXPECT_FALSE(fitBox(testCamera(), outlineOf(testCamera(), -0.4, 0, 0.2), size));
+}
+
 TEST(Geometry, SizeAtDistance) {
     auto upright = [](float width, float height) { return Outline{{0, 0}, {width, 0}, {width, height}, {0, height}}; };
     EXPECT_TRUE(plausibleSize(upright(165, 200), 0.058, 614, 0.217));

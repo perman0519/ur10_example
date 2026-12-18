@@ -21,6 +21,8 @@ struct ControlOptions {
     double hover = 0.05, approach = 0.15;  // m
     std::string target = "mouse";
     bool go_back = false;
+    bool into_box = false;
+    double opening = 0.075;  // m, of the gripper while it is not connected
 };
 
 // Throws std::invalid_argument; nullopt: --help was printed.

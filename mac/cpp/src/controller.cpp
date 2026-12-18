@@ -8,15 +8,18 @@
 namespace ur10 {
 namespace {
 constexpr const char *height_checked[] = {"forearm_link", "wrist_1_link", "wrist_2_link", "wrist_3_link"};
+constexpr const char *control_scene = "ur10_control_scene.xml";
 constexpr const char *hand[] = {"wrist_1_link", "wrist_2_link", "wrist_3_link"};
 constexpr double hand_low = 0.30, hand_radius = 0.10;  // m
 constexpr int real_group = 5;                          // geom group of the real robot's collision meshes
 constexpr float ghost_color[] = {0.2f, 0.9f, 0.35f, 0.35f}, ghost_bad_color[] = {1.0f, 0.15f, 0.1f, 0.45f};
-constexpr double finger_clearance = 0.003, lowest_fingertip = 0.005;  // m to the table top, m above z = 0
+constexpr double finger_clearance = 0.003, lowest_fingertip = -0.004;  // m to the table top, m
 constexpr int move_samples = 40;
 constexpr double check_step = 2 * pi / 180;  // largest joint step between two checked poses
 constexpr double demo_frequencies[] = {0.5, 0.4, 0.6, 0.7, 0.8, 0.9};
 constexpr double demo_ramp = 3.0;  // s
+constexpr int most_obstacles = 8;
+constexpr double largest_obstacle = 0.2, obstacle_clearance = 0.006;  // m, half side, m
 
 using Jacobian = Eigen::Matrix<double, 3, Eigen::Dynamic, Eigen::RowMajor>;
 }
@@ -30,9 +33,27 @@ ModelPointer loadModel(const std::string &scene, const std::vector<std::string> 
         attachGripper(*spec, robot);
         if (robot == "target_") addGripperSlider(*spec, robot);
     }
+    for (int index = 0; scene == control_scene && index < most_obstacles; ++index) {
+        mjsBody *body = mjs_addBody(mjs_findBody(spec.get(), "world"), nullptr);
+        mjs_setName(body->element, ("object_" + std::to_string(index)).c_str());
+        body->mocap = 1;
+        body->pos[2] = -5;
+        mjsGeom *geom = mjs_addGeom(body, nullptr);
+        mjs_setName(geom->element, ("object_" + std::to_string(index)).c_str());
+        geom->type = mjGEOM_BOX;
+        std::fill_n(geom->size, 3, largest_obstacle);
+        geom->margin = obstacle_clearance;
+        geom->group = 4;
+        geom->contype = geom->conaffinity = 2;
+    }
     ModelPointer model(mj_compile(spec.get(), nullptr));
     if (!model) throw std::runtime_error(std::string("cannot load ") + scene + ": " + mjs_getError(spec.get()));
     return model;
+}
+
+// Measured with the wrist camera on 2026-12-18, see ur10_vision/config/wrist_camera.yaml.
+double tableHeight(double x, double y) {
+    return -0.0071 - 0.0068 * (x + 0.4) - 0.0011 * y;
 }
 
 int findId(const mjModel &model, mjtObj type, const std::string &name) {
@@ -85,7 +106,7 @@ std::vector<Pose> interpolate(const Path &path, double step) {
 }
 
 Controller::Controller(double lowest, bool gripper)
-    : model_(loadModel("ur10_control_scene.xml",
+    : model_(loadModel(control_scene,
                        gripper ? std::vector<std::string>{"real_", "target_"} : std::vector<std::string>{})),
       data_(mj_makeData(model_.get())), lowest_(lowest) {
     const mjModel &m = *model_;
@@ -114,6 +135,8 @@ Controller::Controller(double lowest, bool gripper)
             model_->geom_matid[geom] = -1;
             ghost_geoms_.push_back(geom);
         }
+    for (int index = 0; index < most_obstacles; ++index)
+        obstacles_.push_back(findId(m, mjOBJ_GEOM, "object_" + std::to_string(index)));
     filterCollisions();
     target_ << 0, -pi / 2, 0, -pi / 2, 0, 0;
     apply();
@@ -256,9 +279,30 @@ std::vector<std::string> Controller::collisions() const {
     return {result.begin(), result.end()};
 }
 
+void Controller::setObstacles(const std::vector<Footprint> &objects, std::optional<double> last_clearance) {
+    for (size_t index = 0; index < obstacles_.size(); ++index) {
+        const int body = model_->geom_bodyid[obstacles_[index]], mocap = model_->body_mocapid[body];
+        double *position = data_->mocap_pos + 3 * mocap, *rotation = data_->mocap_quat + 4 * mocap;
+        if (index >= objects.size()) {
+            position[2] = -5;
+            continue;
+        }
+        const Footprint &object = objects[index];
+        model_->geom_margin[obstacles_[index]] = model_->body_margin[body] =
+            index + 1 == objects.size() ? last_clearance.value_or(obstacle_clearance) : obstacle_clearance;
+        const double size[] = {object.length / 2, object.width / 2, object.z / 2};
+        for (int axis = 0; axis < 3; ++axis) model_->geom_size[3 * obstacles_[index] + axis] = std::min(size[axis], largest_obstacle);
+        const double place[] = {object.x, object.y, tableHeight(object.x, object.y) + object.z / 2};
+        const double turn[] = {std::cos(object.yaw / 2), 0, 0, std::sin(object.yaw / 2)};
+        std::copy_n(place, 3, position);
+        std::copy_n(turn, 4, rotation);
+    }
+}
+
 Controller::Problem Controller::checkTarget() const {
-    if (hasGripper() && toolPosition()[2] < lowest_fingertip)
-        return std::format("fingertips too low: {:.0f} mm < {:.0f} mm", toolPosition()[2] * 1000, lowest_fingertip * 1000);
+    const double fingertip = hasGripper() ? toolPosition()[2] + fingertipRise(target_width_) * -toolRotation()(2, 2) : INFINITY;
+    if (fingertip < lowest_fingertip)
+        return std::format("fingertips too low: {:.0f} mm < {:.0f} mm", fingertip * 1000, lowest_fingertip * 1000);
     double lowest = INFINITY;
     for (int body : height_bodies_) lowest = std::min(lowest, data_->xpos[3 * body + 2]);
     if (lowest < lowest_)

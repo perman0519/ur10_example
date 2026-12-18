@@ -32,7 +32,8 @@ Heights typicalHeights();
 // Objects found in the whole picture of one camera, followed from search to search.
 class TableSearch {
 public:
-    TableSearch(std::string camera, int64_t first_id, std::vector<cv::Point2d> markers, std::shared_ptr<Heights> heights);
+    TableSearch(std::string camera, int64_t first_id, std::vector<cv::Point2d> markers, std::shared_ptr<Heights> heights,
+                std::map<std::string, Size> sizes = {});
 
     const std::string &camera() const { return camera_; }
     const std::vector<Track> &tracks() const { return tracks_; }
@@ -49,6 +50,7 @@ private:
     const std::vector<cv::Point2d> markers_;
     std::vector<cv::Point2f> hull_;
     std::shared_ptr<Heights> heights_;
+    const std::map<std::string, Size> sizes_;
     std::vector<Track> tracks_;
     int64_t next_;
 };

@@ -18,6 +18,8 @@ struct Plan {
     std::vector<std::string> phases;
     std::optional<std::string> problem;
     std::optional<Detection> object;  // what the robot points at
+    std::optional<Detection> box;     // where it puts it
+    Vector3 held = Vector3::Zero();   // middle of the object seen from the fingertips while it is carried
 
     double seconds() const { return (path.size() - 1) * step; }
     double peakVelocity() const;  // rad/s
@@ -48,12 +50,23 @@ public:
         double approach, hover;  // m
         bool go_back;
     };
+    struct IntoBox {
+        bool powered;                      // the gripper opens and closes
+        bool go_back;
+        std::vector<Footprint> obstacles;  // other things on the table
+    };
 
     PickPlanner(Controller &controller, Settings settings) : controller_(controller), settings_(settings) {}
 
     void setMaxVelocity(double velocity) { max_velocity_ = velocity; }
     Plan pickAndPlace(const Joints &start);
     Plan pointAt(const Joints &start, const Detection &object, const Approach &approach);
+    // The wrist camera hangs over the object, so that its measurement is fresh.
+    bool isAbove(const Joints &joints, const Footprint &object);
+    // The wrist camera above the object, to measure its place.
+    Plan lookAt(const Joints &start, const Detection &object, const std::vector<Footprint> &obstacles);
+    // Grips a flat object, turns it upright and lowers it into an open box.
+    Plan intoBox(const Joints &start, const Detection &object, const Detection &box, const IntoBox &how);
     BoxMotion boxMotion(const Plan &plan);
 
 private:
@@ -68,6 +81,11 @@ private:
     Path jointMove(const Joints &from, const Joints &to) const;
     Path travel(const Joints &from, const Joints &to, Route route) const;
     Path vertical(const Joints &from, double height, Plan &plan);
+    struct Goal {
+        Vector3 tool;  // fingertips
+        Rotation rotation;
+    };
+    std::vector<Joints> poses(const Goal &goal, const Joints &near);
     Plan pickOption(const Joints &start, const Joints &seed, Route route);
     Plan pointOption(const Joints &start, const Joints &seed, Route route, const Detection &object,
                      const Approach &approach);

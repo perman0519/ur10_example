@@ -10,6 +10,7 @@ namespace ur10 {
 namespace {
 constexpr int key_enter = 257, key_keypad_enter = 335, key_space = 32, key_backtick = 96;
 constexpr double panel_period = 0.2;  // s
+constexpr double settle_time = 1.0, measure_time = 8.0;  // s
 const std::string frozen_text = "robot data frozen (brakes on? driver lost RTDE -> ./restart_robot.sh)";
 
 std::string describe(const Detection &object) {
@@ -27,6 +28,7 @@ ControlApp::ControlApp(ControlOptions options)
       planner_(controller_, {Vector3(options_.pick.data()), radians(options_.turn), options_.lift, options_.cycles,
                              options_.cart_speed, options_.object}),
       viewer_(controller_.model(), controller_.data()), link_(options_.url), wanted_(options_.target) {
+    controller_.setRealWidth(options_.opening);
     const mjModel &model = controller_.model();
     auto mocap = [&](const char *name) { return model.body_mocapid[findId(model, mjOBJ_BODY, name)]; };
     box_ = mocap("demo_box");
@@ -62,6 +64,7 @@ void ControlApp::step() {
         if (vision()) drawObjects();
         updateTarget();
         handleKeys();
+        continueSequence();
     }
     viewer_.sync();
     if (now_ - painted_ >= panel_period) {
@@ -197,8 +200,9 @@ void ControlApp::drawObjects() {
         const double size[] = {shown->length / 2, shown->width / 2, shown->z / 2};
         mju_copy3(model.geom_size + 3 * object_geom_, size);
         model.geom_rgba[4 * object_geom_ + 3] = shown->hidden ? 0.4f : 0.85f;
-        moveBody(object_marker_, {shown->x, shown->y, shown->z / 2},
-                 {std::cos(shown->yaw / 2), 0, 0, std::sin(shown->yaw / 2)});
+        if (carried_) moveBody(object_marker_, carried_->position, carried_->rotation);
+        else moveBody(object_marker_, {shown->x, shown->y, shown->z / 2},
+                      {std::cos(shown->yaw / 2), 0, 0, std::sin(shown->yaw / 2)});
     } else {
         moveBody(object_marker_, {0, 0, -5}, {1, 0, 0, 0});
     }
@@ -256,6 +260,22 @@ void ControlApp::followPlan() {
     controller_.setTargetWidth(width.empty() ? controller_.realWidth()
                                              : width[index] + (width[index + 1] - width[index]) * (position - index));
     if (!plan_->phases.empty()) phase_ = plan_->phases[index];
+    if (plan_->box) {
+        const auto held = std::ranges::find(plan_->grip, true) - plan_->grip.begin();
+        carried_.reset();
+        if (plan_->grip[index]) {
+            controller_.placeTarget(controller_.target());
+            const Rotation turn = controller_.toolRotation();
+            carried_ = {controller_.tool() + turn * plan_->held, quaternion(turn.data())};
+        } else if (static_cast<long>(index) > held) {
+            const double yaw = plan_->box->yaw, half = plan_->object->length / 2;
+            Rotation upright;
+            upright << 0, -std::sin(yaw), std::cos(yaw), 0, std::cos(yaw), std::sin(yaw), -1, 0, 0;
+            carried_ = {{plan_->box->x, plan_->box->y, half}, quaternion(upright.data())};
+        }
+    } else {
+        carried_.reset();
+    }
     if (!box_motion_) return;
     moveBody(box_, box_motion_->box[index].position, box_motion_->box[index].rotation);
     for (size_t pad = 0; pad < pads_.size(); ++pad) moveBody(pads_[pad], box_motion_->pads[pad], {1, 0, 0, 0});
@@ -263,6 +283,22 @@ void ControlApp::followPlan() {
 
 Plan ControlApp::makePlan(const Joints &start) {
     planner_.setMaxVelocity(options_.speed * status_.max_velocity);
+    if (options_.into_box) {
+        const Detection *box = findBox();
+        if (object_->views < 3 || !planner_.isAbove(start, *object_)) {
+            Plan plan = planner_.lookAt(start, *object_, obstacles(true));
+            return plan;
+        }
+        if (!box) {
+            Plan plan;
+            plan.path = {start, start};
+            plan.phases = {"-", "-"};
+            plan.object = *object_;
+            plan.problem = "no box on the table";
+            return plan;
+        }
+        return planner_.intoBox(start, *object_, *box, {!gripperProblem(), options_.go_back, obstacles(false)});
+    }
     if (vision()) return planner_.pointAt(start, *object_, {options_.approach, options_.hover, options_.go_back});
     if (options_.mode == Mode::pick) {
         Plan plan = planner_.pickAndPlace(start);
@@ -276,8 +312,32 @@ Plan ControlApp::makePlan(const Joints &start) {
     return plan;
 }
 
-bool ControlApp::objectMoved() const {
+const Detection *ControlApp::findBox() const {
+    const Detection *best = nullptr;
+    for (const auto &object : listed_)
+        if (object.name == "box" && (!best || object.observations > best->observations)) best = &object;
+    return best;
+}
+
+std::vector<Footprint> ControlApp::obstacles(bool with_box) const {
+    std::vector<Footprint> result;
+    const Detection *box = findBox();
+    for (const auto &object : listed_)
+        if (object.id != object_->id && (&object != box || with_box)) result.push_back(object);
+    return result;
+}
+
+bool ControlApp::objectMoved() {
     if (!object_ || !plan_->object) return object_.has_value() != plan_->object.has_value();
+    if (options_.into_box) {
+        const Detection *box = findBox();
+        const bool ready = box && object_->views == 3 && controller_.real() && planner_.isAbove(*controller_.real(), *object_);
+        if (ready != plan_->box.has_value()) return true;
+        if (!ready) return distance(*object_, *plan_->object) > 0.02;
+        return distance(*box, *plan_->box) > 0.005 || distance(*object_, *plan_->object) > 0.003 ||
+               std::abs(std::remainder(box->yaw - plan_->box->yaw, pi / 2)) > radians(4) ||
+               std::abs(halfTurn(object_->yaw - plan_->object->yaw)) > radians(4);
+    }
     return distance(*object_, *plan_->object) > 0.01 ||
            std::abs(halfTurn(object_->yaw - plan_->object->yaw)) > radians(5);
 }
@@ -286,6 +346,7 @@ bool ControlApp::objectMoved() const {
 void ControlApp::handleKeys() {
     while (const auto key = viewer_.nextKey()) {
         if (key == key_space) {
+            measuring_.reset();
             const auto problem = link_.send({{"cmd", "stop"}});
             note_ = problem ? "STOP NOT SENT: USE THE E-STOP (" + *problem + ")" : "STOP sent";
         } else if (key == key_backtick && !planned()) {
@@ -336,9 +397,31 @@ ControlApp::Problem ControlApp::sendPlan() {
         return problem;
     note_ = std::format("demo sent: {:.0f} s, peak {:.1f} deg/s, waiting for the answer ...", plan.seconds(),
                         degrees(plan.peakVelocity()));
+    measuring_ = options_.into_box && !plan.box ? std::optional(0.0) : std::nullopt;
     plan_ = std::move(plan);
     plan_started_ = now_;
     return std::nullopt;
+}
+
+// Above the object the wrist camera measures it, then the robot grips it without another Enter.
+void ControlApp::continueSequence() {
+    if (!measuring_ || busy()) return;
+    if (*measuring_ == 0) {
+        if (now_ - plan_started_ < settle_time) return;
+        if (status_.goal != "succeeded") {
+            measuring_.reset();
+            return;
+        }
+        measuring_ = now_;
+    }
+    if (now_ - *measuring_ < settle_time) return;
+    if (objectFresh() && object_->views == 3) {
+        measuring_.reset();
+        if (const auto problem = sendPlan()) note_ = "NOT sent: " + *problem;
+    } else if (now_ - *measuring_ > measure_time) {
+        measuring_.reset();
+        note_ = "the wrist camera could not measure the object: Enter = try again";
+    }
 }
 
 ControlApp::Problem ControlApp::gripperProblem() const {
@@ -432,6 +515,7 @@ Panel ControlApp::modePanel() const {
             if (objectFresh()) {
                 const Detection &object = *object_;
                 const std::string source = object.hidden ? std::format("hidden {:.0f} s", now_ - object.seen)
+                    : object.views == 3 ? "wrist camera"
                     : object.source != "depth" ? object.source + " only" : std::format("{} cam", object.views);
                 add("object", std::format("#{} {}  ({:.0f}, {:.0f}) mm  h {:.0f}  {:.0f} deg  {}", object.id,
                                           describe(object), millimetres(object.x), millimetres(object.y),
@@ -442,7 +526,14 @@ Panel ControlApp::modePanel() const {
             add("motion", plan_ ? std::format("{:.0f} s, hover {:.0f} mm", plan_->seconds(),
                                               millimetres(options_.hover)) : "-");
             add("now", plan_ ? phase_ : "-");
-            add("Enter", "go above it and point");
+            if (options_.into_box) {
+                const Detection *box = findBox();
+                add("box", box ? std::format("({:.0f}, {:.0f}) mm  {:.0f} deg", millimetres(box->x), millimetres(box->y),
+                                             degrees(box->yaw)) : "not seen");
+                if (plan_ && plan_->problem) add("problem", *plan_->problem);
+            }
+            add("Enter", !options_.into_box ? "go above it and point"
+                : objectFresh() && object_->views == 3 ? "put it into the box" : "measure it, then put it into the box");
             add("Space", "STOP");
             break;
         }

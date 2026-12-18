@@ -12,6 +12,8 @@ namespace {
 constexpr double frozen_after = 2.0;     // s
 constexpr double state_period = 1 / 50.0;
 constexpr double grip_timeout = 8.0;      // s
+constexpr double slip = 0.004;            // m the fingers may close further around a held object
+constexpr int slip_checks = 3;            // in a row, 50 ms apart
 constexpr double max_command_age = 1.0;  // s, round trip: state message -> sender -> command
 
 double wallTime() {
@@ -293,6 +295,8 @@ void Bridge::grip(const Json &command, const Json &id) {
 
 void Bridge::startGrip(const Grip &grip) {
     gripping_ = true;
+    closing_ = grip.width < gripper_->state().width - 0.01;
+    held_.reset();
     grip_started_ = wallTime();
     goal_state_ = "executing";
     gripper_->move(grip);
@@ -300,8 +304,18 @@ void Bridge::startGrip(const Grip &grip) {
 }
 
 void Bridge::finishGrip() {
-    if (!gripping_) return;
     const auto state = gripper_->state();
+    if (!gripping_) {
+        const bool lost = held_ && moving() && (!state.detected || state.width < *held_ - slip);
+        slipping_ = lost ? slipping_ + 1 : 0;
+        if (slipping_ >= slip_checks) {
+            stop();
+            slipping_ = 0;
+            held_.reset();
+            warn("STOP: the object slipped out of the gripper");
+        }
+        return;
+    }
     if (!state.problem.empty()) return fail(state.problem);
     if (gripper_->waiting()) {
         if (wallTime() - grip_started_ > grip_timeout) {
@@ -313,6 +327,8 @@ void Bridge::finishGrip() {
     gripping_ = false;
     goal_state_ = "succeeded";
     inform(std::format("gripper at {:.0f} mm, {}", state.width * 1000, state.detected ? "object held" : "no object"));
+    held_ = state.detected ? std::optional(state.width) : std::nullopt;
+    if (closing_ && !legs_.empty() && !held_) return fail("nothing between the fingers");
     if (legs_.empty()) return;
     const auto points = std::move(legs_.front().points);
     legs_.pop_front();

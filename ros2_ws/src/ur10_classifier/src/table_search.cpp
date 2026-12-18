@@ -12,6 +12,7 @@ constexpr double default_height = 0.03;  // m
 constexpr double same_object = 0.05;     // m between the two cameras' centres
 constexpr double at_rest = 0.008;        // m, smaller changes are smoothed
 constexpr double smoothing = 0.3;
+constexpr double tall_height = 0.06;     // m, known objects above this are fitted as a box
 
 struct Range {
     double shortest = 0, longest = 1;
@@ -25,8 +26,9 @@ Heights typicalHeights() {
 }
 
 TableSearch::TableSearch(std::string camera, int64_t first_id, std::vector<cv::Point2d> markers,
-                         std::shared_ptr<Heights> heights)
-    : camera_(std::move(camera)), markers_(std::move(markers)), heights_(std::move(heights)), next_(first_id) {
+                         std::shared_ptr<Heights> heights, std::map<std::string, Size> sizes)
+    : camera_(std::move(camera)), markers_(std::move(markers)), heights_(std::move(heights)),
+      sizes_(std::move(sizes)), next_(first_id) {
     cv::convexHull(std::vector<cv::Point2f>(markers_.begin(), markers_.end()), hull_);
 }
 
@@ -34,7 +36,7 @@ cv::Rect TableSearch::area(const Camera &camera, const cv::Size &image) const {
     cv::Point2d middle;
     for (const auto &marker : markers_) middle += marker * (1.0 / markers_.size());
     std::vector<cv::Point3d> corners;
-    for (double height : {0.0, 0.08})
+    for (double height : {0.0, 0.12})
         for (const auto &marker : markers_) {
             const cv::Point2d wide = middle + (marker - middle) * 1.12;
             corners.emplace_back(wide.x, wide.y, height);
@@ -53,8 +55,11 @@ cv::Rect TableSearch::area(const Camera &camera, const cv::Size &image) const {
 std::optional<Track> TableSearch::locate(const Camera &camera, const Found &found,
                                          const std::vector<Measured> &measured) const {
     const auto known = heights_->find(found.name);
-    const double typical = known == heights_->end() ? default_height : known->second;
-    const auto pose = footprint(camera, found.outline, typical);
+    const auto size = sizes_.find(found.name);
+    const bool tall = size != sizes_.end() && size->second[2] > tall_height;
+    const double typical = tall ? size->second[2] : known == heights_->end() ? default_height : known->second;
+    const auto pose = tall ? fitBox(camera, found.body.empty() ? found.outline : found.body, size->second)
+                           : footprint(camera, found.outline, typical);
     if (!pose) return std::nullopt;
     Track track{*pose, 0, {}, found.name, found.confidence, typical, 1, 0, found.outline};
     double nearest = same_object;
@@ -63,9 +68,9 @@ std::optional<Track> TableSearch::locate(const Camera &camera, const Found &foun
         if (distance >= nearest) continue;
         nearest = distance;
         track.match = object.id;
-        track.height = object.height;
+        if (!tall) track.height = object.height;
     }
-    if (track.match)
+    if (track.match && !tall)
         static_cast<Footprint &>(track) = footprint(camera, found.outline, track.height).value_or(*pose);
     return track;
 }
@@ -98,6 +103,8 @@ void TableSearch::update(const Camera &camera, std::vector<Found> found, const s
             used[*old] = true;
             track.id = previous.id;
             track.hits = previous.hits + 1;
+            if (std::abs(track.length - track.width) < 1e-6)
+                track.yaw = previous.yaw + std::remainder(track.yaw - previous.yaw, CV_PI / 2);
             if (nearest < at_rest) {
                 auto blend = [](double before, double after) { return before + smoothing * (after - before); };
                 track.x = blend(previous.x, track.x);

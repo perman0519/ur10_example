@@ -32,6 +32,7 @@ inline constexpr double demo_step = 0.2;  // s between two points of the demo
 
 // A gripper is attached to every robot named in "grippers" (prefix of its names, e.g. "real_").
 ModelPointer loadModel(const std::string &scene, const std::vector<std::string> &grippers = {});
+double tableHeight(double x, double y);  // m, the real table top in the robot base frame
 int findId(const mjModel &model, mjtObj type, const std::string &name);
 std::array<double, 4> quaternion(const double *matrix);
 
@@ -89,6 +90,9 @@ public:
     Vector3 tool() const { return Vector3(toolPosition()); }
     Rotation toolRotation() const { return Rotation(data_->site_xmat + 9 * tool_); }
 
+    // Boxes on the table that the robot must not touch. The last one may get its own clearance (m).
+    void setObstacles(const std::vector<Footprint> &objects, std::optional<double> last_clearance = {});
+
     Problem checkTarget() const;
     Problem checkMove(const Joints &from, const Joints &to);
     Problem checkPath(const Path &path, double step = demo_step, const std::vector<double> &widths = {});
@@ -120,6 +124,7 @@ private:
     std::array<int, 6> real_address_, target_address_, target_dof_;
     Joints lower_, upper_;
     int tool_, real_tool_, marker_body_, marker_;
+    std::vector<int> obstacles_;  // geoms
     std::vector<int> height_bodies_, hand_bodies_, ghost_geoms_;
     double lowest_;
     std::optional<GripperModel> real_gripper_, target_gripper_;

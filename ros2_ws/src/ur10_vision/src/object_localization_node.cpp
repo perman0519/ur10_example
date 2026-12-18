@@ -43,9 +43,15 @@ class ObjectNode : public rclcpp::Node {
     rclcpp::Subscription<Info>::SharedPtr depth_infos, webcam_infos;
     rclcpp::Subscription<Text>::SharedPtr calibration, label_input;
     std::map<unsigned, std::string> names;
-    struct Outline { std::string title; bool webcam; std::vector<cv::Point> points; unsigned match; std::optional<Object> box; };
+    struct Outline { std::string name, title; bool webcam; std::vector<cv::Point> points; unsigned match; std::optional<Object> box; };
     std::map<unsigned, std::string> kinds;
     std::map<std::string, std::array<double,3>> known_sizes;
+    struct Refined { Eigen::Vector2d fixed; double x, y, yaw; };
+    std::map<std::string, Refined> refined;      // place seen by the wrist camera and where the fixed cameras saw it then
+    struct Above { double x, y, yaw, time; };
+    std::map<std::string, Above> above;          // newest places from the wrist camera
+    rclcpp::Subscription<Text>::SharedPtr wrist_input;
+    std::map<unsigned, Object> placed;           // track -> box of known size where YOLO sees it
     std::map<unsigned, std::string> identified;  // track -> name, kept as long as the track
     std::vector<Outline> outlines;
     double labelled = 0;
@@ -86,7 +92,7 @@ class ObjectNode : public rclcpp::Node {
                 std::vector<cv::Point> outline;
                 for (const auto &point : entry["outline"]) outline.emplace_back(point[0].as<int>(), point[1].as<int>());
                 if (outline.size() >= 3)
-                    outlines.push_back({title(entry), entry["camera"].as<std::string>("C920") == "C920", outline,
+                    outlines.push_back({entry["name"].as<std::string>(), title(entry), entry["camera"].as<std::string>("C920") == "C920", outline,
                                         entry["match"].IsNull() ? 0u : entry["match"].as<unsigned>(), knownBox(entry)});
             }
             labelled = now().seconds();
@@ -128,12 +134,128 @@ class ObjectNode : public rclcpp::Node {
                         current[track.id] = name;
         }
         identified = std::move(current);
+        placed.clear();
+        for (const auto &track : tracks) {
+            const auto name = identified.find(track.id);
+            if (name == identified.end()) continue;
+            const auto size = known_sizes.find(name->second);
+            if (size == known_sizes.end()) continue;
+            if (labelsFresh())
+                if (const auto place = yoloPlace(name->second, track.object.center, size->second)) placed[track.id] = *place;
+            refine(track.id, name->second, size->second, shown(track));
+        }
+    }
+
+    // Mean of the cameras that see an object of this name near the place.
+    std::optional<Object> yoloPlace(const std::string &name, const Eigen::Vector3d &near, const std::array<double,3> &size) const {
+        std::optional<Object> result;
+        const double turn = std::abs(size[0] - size[1]) < 1e-3 ? CV_PI / 2 : CV_PI;
+        for (const auto &found : outlines) {
+            if (!found.box || found.name != name || (found.box->center - near).head<2>().norm() > 0.12) continue;
+            if (!result) {
+                result = *found.box;
+                continue;
+            }
+            result->view_gap = (found.box->center - result->center).head<2>().norm();
+            result->views = 2;
+            if (result->view_gap < 0.03) {
+                result->center = (result->center + found.box->center) / 2;
+                result->yaw += std::remainder(found.box->yaw - result->yaw, turn) / 2;
+            }
+            break;
+        }
+        return result;
+    }
+
+    // Objects of known size that YOLO sees but the depth picture does not separate from their neighbour.
+    void addUnmeasured(std::vector<Track> &tracks) {
+        if (!labelsFresh()) return;
+        unsigned id = 1000000;
+        for (const auto &[name, size] : known_sizes) {
+            ++id;
+            const bool measured = std::any_of(tracks.begin(), tracks.end(), [&, &wanted = name](const Track &track) {
+                const auto found = identified.find(track.id);
+                return found != identified.end() && found->second == wanted;
+            });
+            const auto seen = std::find_if(outlines.begin(), outlines.end(), [&, &wanted = name](const Outline &found) {
+                return found.box && found.name == wanted;
+            });
+            if (measured || seen == outlines.end()) continue;
+            const auto place = yoloPlace(name, seen->box->center, size);
+            if (!place) continue;
+            Track track;
+            track.id = id;
+            track.object = *place;
+            track.observations = 1;
+            track.confirmed = true;
+            identified[id] = name;
+            placed[id] = *place;
+            refine(id, name, size, *place);
+            tracks.push_back(track);
+        }
+    }
+
+    // Pieces of an object that already stands at its place.
+    void mergePieces(std::vector<Track> &tracks) const {
+        std::vector<Track> kept;
+        for (const auto &track : tracks) {
+            const bool piece = std::any_of(tracks.begin(), tracks.end(), [&](const Track &other) {
+                const auto place = placed.find(other.id);
+                if (other.id == track.id || place == placed.end()) return false;
+                const double distance = (place->second.center - shown(track).center).head<2>().norm();
+                const bool unnamed = identified.find(track.id) == identified.end();
+                const bool twin = placed.count(track.id) && identified.at(track.id) == identified.at(other.id) && other.id < track.id;
+                return distance < place->second.size.head<2>().norm() / 2 && (unnamed || twin);
+            });
+            if (!piece) kept.push_back(track);
+        }
+        tracks = std::move(kept);
     }
 
     Object shown(const Track &track) const {
+        if (const auto place = placed.find(track.id); place != placed.end()) {
+            Object object = track.object;
+            object.center = place->second.center;
+            object.yaw = place->second.yaw;
+            object.size = place->second.size;
+            object.height = place->second.height;
+            object.views = place->second.views;
+            object.view_gap = place->second.view_gap;
+            return object;
+        }
         const auto name = identified.find(track.id);
         const auto size = name == identified.end() ? known_sizes.end() : known_sizes.find(name->second);
         return size == known_sizes.end() ? track.object : resized(track.object, size->second);
+    }
+
+    void updateWrist(const Text &message) {
+        try {
+            for (const auto &entry : YAML::Load(message.data)["objects"])
+                if (entry["x"]) above[entry["name"].as<std::string>()] =
+                    {entry["x"].as<double>(), entry["y"].as<double>(), entry["yaw"].as<double>(), now().seconds()};
+        } catch (const YAML::Exception &) {
+        }
+    }
+
+    // The wrist camera looks straight down, so its place counts until the fixed cameras see the object move.
+    void refine(unsigned id, const std::string &name, const std::array<double,3> &size, const Object &seen) {
+        const Eigen::Vector2d fixed = seen.center.head<2>();
+        const auto view = above.find(name);
+        if (view != above.end() && std::abs(now().seconds() - view->second.time) < 0.7 &&
+            (fixed - Eigen::Vector2d(view->second.x, view->second.y)).norm() < 0.04)
+            refined[name] = {fixed, view->second.x, view->second.y, view->second.yaw};
+        const auto known = refined.find(name);
+        if (known == refined.end()) return;
+        if ((known->second.fixed - fixed).norm() > 0.008) {
+            refined.erase(known);
+            return;
+        }
+        Object object = seen;
+        object.center.x() = known->second.x;
+        object.center.y() = known->second.y;
+        object.yaw = known->second.yaw;
+        object.views = 3;
+        placed[id] = resized(object, size);
     }
 
     bool calibrated(const std::string &name, int64_t stamp) const {
@@ -324,6 +446,8 @@ class ObjectNode : public rclcpp::Node {
             for (const auto &track : tracker->update(objects, time.seconds()))
                 if (track.confirmed && track.seen == time.seconds()) tracks.push_back(track);
             identify(tracker->latest());
+            mergePieces(tracks);
+            addUnmeasured(tracks);
 
             ObjectsMessage result;
             result.header.frame_id = "base";
@@ -433,6 +557,7 @@ public:
             [this](const Text &message) { updateCalibration(message); });
         label_input = create_subscription<Text>("/objects/labels", 1,
             [this](const Text &message) { updateLabels(message); });
+        wrist_input = create_subscription<Text>("/wrist/objects/labels", 1, [this](const Text &message) { updateWrist(message); });
         output = create_publisher<ObjectsMessage>("/objects/detections", 1);
         markers = create_publisher<Markers>("/objects/markers", 1);
         status = create_publisher<Text>("/objects/status", 1);

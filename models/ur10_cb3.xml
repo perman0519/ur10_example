@@ -76,7 +76,7 @@
       <geom class="visual" mesh="base_0" material="ur_base" euler="0 0 3.141593"/>
       <geom class="collision" mesh="base_c" euler="0 0 3.141593"/>
 
-      <body name="shoulder_link" pos="0 0 0.1273">
+      <body name="shoulder_link" pos="0 0 0.1282318" quat="1.000000000 -0.000000000 -0.000000000 -0.000015388">
         <joint name="shoulder_pan_joint"/>
         <inertial pos="0.021 -0.027 0" mass="7.1"
                   fullinertia="0.03408 0.02156 0.03529 0.00425 0.00002 -0.00008"/>
@@ -85,7 +85,7 @@
         <geom class="visual" mesh="shoulder_2" material="ur_grey"  euler="0 0 3.141593"/>
         <geom class="collision" mesh="shoulder_c" euler="0 0 3.141593"/>
 
-        <body name="upper_arm_link" euler="1.570796 0 0">
+        <body name="upper_arm_link" pos="0.0001683419 0 0" quat="0.707370591 0.706842872 -0.000026541 0.000026561">
           <joint name="shoulder_lift_joint"/>
           <inertial pos="-0.232 0 0.158" mass="12.7"
                     fullinertia="0.02814 0.77068 0.76943 0.00005 -0.01561 0.00002"/>
@@ -95,7 +95,7 @@
           <geom class="visual" mesh="upperarm_3" material="ur_light" pos="0 0 0.220941" euler="1.570796 0 -1.570796"/>
           <geom class="collision" mesh="upperarm_c" pos="0 0 0.220941" euler="1.570796 0 -1.570796"/>
 
-          <body name="forearm_link" pos="-0.612 0 0">
+          <body name="forearm_link" pos="-0.6124771 0 0" quat="0.999991696 -0.004073672 0.000100079 0.000047267">
             <joint name="elbow_joint" range="-3.1416 3.1416"/>
             <inertial pos="-0.3323 0 0.068" mass="4.27"
                       fullinertia="0.01014 0.30928 0.30646 0.00008 0.00916 0"/>
@@ -106,7 +106,7 @@
             <geom class="visual" mesh="forearm_4" material="ur_dark"  pos="0 0 0.049042" euler="1.570796 0 -1.570796"/>
             <geom class="collision" mesh="forearm_c" pos="0 0 0.049042" euler="1.570796 0 -1.570796"/>
 
-            <body name="wrist_1_link" pos="-0.5723 0 0.163941">
+            <body name="wrist_1_link" pos="-0.571279 0.0008256123 0.1635463" quat="0.999996663 -0.002524051 0.000550406 0.000029274">
               <joint name="wrist_1_joint"/>
               <inertial pos="0 -0.018 0.007" mass="2.0"
                         fullinertia="0.00296 0.00258 0.00222 0 -0.00001 0.00024"/>
@@ -115,7 +115,7 @@
               <geom class="visual" mesh="wrist1_2" material="ur_grey"  pos="0 0 -0.1149" euler="1.570796 0 0"/>
               <geom class="collision" mesh="wrist1_c" pos="0 0 -0.1149" euler="1.570796 0 0"/>
 
-              <body name="wrist_2_link" pos="0 -0.1157 0" euler="1.570796 0 0">
+              <body name="wrist_2_link" pos="1.899166e-05 -0.1157144 -9.224246e-05" quat="0.706824888 0.707388562 0.000015228 -0.000015216">
                 <joint name="wrist_2_joint"/>
                 <inertial pos="0 0.018 -0.007" mass="2.0"
                           fullinertia="0.00296 0.00258 0.00222 0 0.00001 0.00024"/>
@@ -124,7 +124,7 @@
                 <geom class="visual" mesh="wrist2_2" material="ur_grey"  pos="0 0 -0.1158"/>
                 <geom class="collision" mesh="wrist2_c" pos="0 0 -0.1158"/>
 
-                <body name="wrist_3_link" pos="0 0.0922 0" euler="1.570796 3.141593 3.141593">
+                <body name="wrist_3_link" pos="0.0001164719 0.09227602 -6.719077e-05" quat="0.706849294 -0.707364174 0.000023059 0.000023042">
                   <joint name="wrist_3_joint"/>
                   <inertial pos="0 0 -0.026" mass="0.365" diaginertia="0.0004 0.00041 0.00034"/>
                   <geom class="visual" mesh="wrist3_0" material="ur_grey" pos="0 0.001 -0.0922" euler="1.570796 0 0"/>

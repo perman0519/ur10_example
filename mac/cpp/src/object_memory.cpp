@@ -39,7 +39,10 @@ std::vector<Detection> trusted(const std::vector<Detection> &found, const Object
     for (Detection object : found) {
         const auto outline = std::ranges::find_if(object.outlines, view.clear);
         const bool clear = outline != object.outlines.end();
-        if (object.depth && !view.hidden(object) && (!clear || !view.hidden(*outline))) {
+        if (object.depth && object.views == 3) {
+            object.source = "depth";
+            result.push_back(std::move(object));
+        } else if (object.depth && !view.hidden(object) && (!clear || !view.hidden(*outline))) {
             if (clear && outline->confidence >= sure && !object.name) {
                 object.name = outline->name;
                 object.confidence = outline->confidence;

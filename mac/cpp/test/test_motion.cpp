@@ -1,3 +1,4 @@
+#include "arm_ik.hpp"
 #include "control_options.hpp"
 #include "pick_plan.hpp"
 #include "text_panel.hpp"
@@ -90,6 +91,81 @@ TEST(Planning, GripsOnlyWhileTheArmRests) {
     EXPECT_DOUBLE_EQ(planner.boxMotion(plan).size, 0.05);
 }
 
+TEST(Planning, ArmPosesReachTheFlange) {
+    Controller controller(0.05, false);
+    controller.placeTarget(home);
+    const Vector3 position = controller.tool();
+    const Rotation rotation = controller.toolRotation();
+    const auto poses = armPoses(position, rotation);
+    ASSERT_GE(poses.size(), 4);
+    for (const Joints &joints : poses) {
+        controller.placeTarget(joints);
+        EXPECT_LT((controller.tool() - position).norm(), 0.015);
+        EXPECT_GT((controller.toolRotation().transpose() * rotation).trace(), 2.999);
+    }
+}
+
+static Detection thing(const char *name, double x, double y, double yaw, double length, double width, double height) {
+    Detection object;
+    object.name = name;
+    object.x = x;
+    object.y = y;
+    object.yaw = yaw;
+    object.length = length;
+    object.width = width;
+    object.z = height;
+    object.views = 2;
+    return object;
+}
+
+TEST(Planning, PutsTheMouseUprightIntoTheBox) {
+    Controller controller;
+    controller.setReal(home);
+    controller.setRealWidth(0.075);
+    PickPlanner planner(controller, {{-0.7, -0.16, 0.3}, radians(-90), 0.15, 1, 0.08});
+    planner.setMaxVelocity(0.8);
+    for (const auto &[x, y, yaw, box_x, box_y, box_yaw] : {std::tuple{-0.55, 0.08, -0.8, -0.40, 0.20, 0.3},
+                                                           {-0.45, -0.15, 0.4, -0.50, 0.10, 0.0},
+                                                           {-0.40, 0.15, 1.2, -0.45, -0.15, -0.5}}) {
+        const Detection mouse = thing("mouse", x, y, yaw, 0.104, 0.058, 0.032), box = thing("box", box_x, box_y, box_yaw, 0.075, 0.075, 0.105);
+        for (bool powered : {false, true}) {
+            const Plan plan = planner.intoBox(home, mouse, box, {powered, false, {}});
+            ASSERT_EQ(plan.problem, std::nullopt) << x << " " << powered;
+            EXPECT_EQ(plan.events.size(), powered ? 3 : 0);
+            const auto released = std::ranges::find(plan.phases, powered ? "release" : "release (gripper not connected)") - plan.phases.begin();
+            controller.placeTarget(plan.path[released]);
+            const Rotation turn = controller.toolRotation();
+            const Vector3 middle = controller.tool() + turn * plan.held;
+            EXPECT_NEAR(middle.x(), box_x, 2e-3);
+            EXPECT_NEAR(middle.y(), box_y, 2e-3);
+            EXPECT_NEAR(turn(2, 0), -1, 1e-3);
+            const double lower_end = middle.z() - 0.052, rim = tableHeight(box_x, box_y) + 0.105;
+            EXPECT_LT(lower_end, rim - 0.02);
+            EXPECT_GT(lower_end, tableHeight(box_x, box_y));
+        }
+    }
+    Detection doubtful = thing("box", -0.40, 0.20, 0.3, 0.075, 0.075, 0.105);
+    doubtful.gap_mm = 12;
+    EXPECT_NE(planner.intoBox(home, thing("mouse", -0.55, 0.08, -0.8, 0.104, 0.058, 0.032), doubtful, {true, false, {}}).problem, std::nullopt);
+    EXPECT_NE(planner.intoBox(home, thing("mouse", -0.5, -0.1, 0, 0.104, 0.058, 0.032), thing("box", -0.5, 0.1, 0, 0.06, 0.06, 0.1), {true, false, {}}).problem, std::nullopt);
+}
+
+TEST(Planning, LooksStraightDownAtTheObject) {
+    Controller controller;
+    controller.setReal(home);
+    PickPlanner planner(controller, {{-0.7, -0.16, 0.3}, radians(-90), 0.15, 1, 0.08});
+    planner.setMaxVelocity(0.8);
+    const Plan plan = planner.lookAt(home, thing("mouse", -0.5, 0.05, 0.3, 0.104, 0.058, 0.032), {});
+    ASSERT_EQ(plan.problem, std::nullopt);
+    controller.placeTarget(plan.path.back());
+    const Vector3 camera = controller.tool() + controller.toolRotation() * Vector3(-0.043, 0.0275, 0);
+    EXPECT_NEAR(camera.x(), -0.5, 2e-3);
+    EXPECT_NEAR(camera.y(), 0.05, 2e-3);
+    EXPECT_TRUE(planner.isAbove(plan.path.back(), thing("mouse", -0.49, 0.06, 1.3, 0.104, 0.058, 0.032)));
+    EXPECT_FALSE(planner.isAbove(plan.path.back(), thing("mouse", -0.40, 0.05, 0.3, 0.104, 0.058, 0.032)));
+    EXPECT_FALSE(planner.isAbove(home, thing("mouse", -0.5, 0.05, 0.3, 0.104, 0.058, 0.032)));
+}
+
 TEST(Planning, WithoutAGripperNothingIsGripped) {
     Controller controller(0.05, false);
     controller.setReal(home);
@@ -123,8 +199,8 @@ TEST(Gripper, FingersAreAsFarApartAsCommanded) {
                 deepest = std::max(deepest, point.z());
             }
         }
-        EXPECT_NEAR(inner[1] - inner[0], width, 5e-4);
-        EXPECT_LT(deepest, 1e-3);
+        if (width < 0.095) EXPECT_NEAR(inner[1] - inner[0], width + 0.0092, 5e-4);
+        EXPECT_NEAR(deepest, -fingertipRise(width), 1.5e-3);
     }
 }
 
@@ -144,11 +220,12 @@ TEST(Gripper, MayComeCloseToTheTableWithTheFingertipsOnly) {
         controller.apply();
         return controller.checkTarget();
     };
-    for (double width : {0.0, 0.1}) {
+    for (double width : {0.0, 0.058, 0.1}) {
         controller.setTargetWidth(width);
-        EXPECT_EQ(check(0.012), std::nullopt);
-        EXPECT_NE(check(0.0), std::nullopt);
+        EXPECT_EQ(check(0.002 - fingertipRise(width)), std::nullopt) << width;
+        EXPECT_NE(check(-0.006 - fingertipRise(width)), std::nullopt) << width;
     }
+    controller.setTargetWidth(0);
     EXPECT_NE(check(-0.04), std::nullopt);
 }
 

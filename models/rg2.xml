@@ -3,6 +3,7 @@
   Meshes: github.com/tonydle/OnRobot_ROS2_Description (MIT), see assets/rg2/LICENSE.
   Origin = robot flange. The fingers open along y. All six joints always have the same angle.
   Mounting angle on the flange: euler of "base" (radians, z).
+  "camera": RealSense D435 strapped to the housing, place from ur10_vision/config/wrist_camera.yaml.
 -->
 <mujoco model="rg2">
   <compiler angle="radian" eulerseq="XYZ" autolimits="true" meshdir="assets/rg2"/>
@@ -35,6 +36,9 @@
       <inertial pos="0 0 0.075" mass="0.68" diaginertia="0.0016 0.0015 0.0004"/>
       <geom class="visual" mesh="base_v" material="metal"/>
       <geom class="collision" mesh="base_c"/>
+      <geom name="camera" type="box" contype="0" conaffinity="0" group="2" pos="-0.048 -0.004 0.102" size="0.0165 0.047 0.015" material="metal"/>
+      <geom name="camera_hull" type="box" contype="0" conaffinity="0" group="3" pos="-0.048 -0.004 0.102" size="0.0165 0.047 0.015"/>
+      <geom name="camera_plug" type="box" contype="0" conaffinity="0" group="3" pos="-0.048 -0.073 0.102" size="0.010 0.024 0.010"/>
       <site name="tcp" pos="0 0 0.2336" size="0.004" rgba="1 0 0 1"/>
       <body name="left_outer" pos="0 -0.017178 0.125797">
         <inertial pos="0 -0.02 0.02" mass="0.05" diaginertia="2e-5 2e-5 2e-5"/>

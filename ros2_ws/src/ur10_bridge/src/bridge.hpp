@@ -92,6 +92,9 @@ private:
     std::string goal_state_ = "idle", message_ = "ready";
     bool cancel_requested_ = false;
     std::deque<Leg> legs_;  // rest of the trajectory
+    std::optional<double> held_;  // m, opening while an object is held
+    bool closing_ = false;
+    int slipping_ = 0;
     bool gripping_ = false;
     double grip_started_ = 0;  // s
     Json last_id_, reply_;

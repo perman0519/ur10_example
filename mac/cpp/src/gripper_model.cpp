@@ -8,11 +8,17 @@ namespace ur10 {
 namespace {
 constexpr double link = 0.055, rest_angle = 0.7672;       // m, rad: outer link of a finger in models/rg2.xml
 constexpr double pivot = 0.017178, fingertip = 0.0189;    // m
+constexpr double pads = 0.0092;                           // m, both rubber fingertips, they are not part of the meshes
 constexpr const char *joints[] = {"left_outer", "left_finger", "left_inner", "right_outer", "right_finger", "right_inner"};
 }
 
+double fingertipRise(double width) {
+    return link * (std::sin(gripperAngle(0) + rest_angle) - std::sin(gripperAngle(width) + rest_angle));
+}
+
 double gripperAngle(double width) {
-    return std::acos((std::clamp(width, 0.0, widest_grip) / 2 + fingertip - pivot) / link) - rest_angle;
+    const double side = ((std::clamp(width, 0.0, widest_grip) + pads) / 2 + fingertip - pivot) / link;
+    return std::acos(std::min(side, 1.0)) - rest_angle;
 }
 
 void attachGripper(mjSpec &scene, const std::string &robot) {
