@@ -112,8 +112,14 @@ class MockDriver(unittest.TestCase):
             self.send("follow", x=0.51)
             self.assertTrue(self.read()["active"])
         # Suspend only the dedicated mock process. The guard must act on its own.
-        candidates = [p for p in Path("/proc").glob("[0-9]*/cmdline")
-                      if p.read_bytes().endswith(b"/ur_hand_bridge\0--docker-mock\0")]
+        candidates = []
+        for path in Path("/proc").glob("[0-9]*/cmdline"):
+            try:
+                command = path.read_bytes()
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            if command.endswith((b"/ur_hand_bridge\0--docker-mock\0", b"/ur_hand_bridge\0--mock\0")):
+                candidates.append(path)
         self.assertEqual(len(candidates), 1)
         pid = int(candidates[0].parent.name)
         os.kill(pid, signal.SIGSTOP)
