@@ -105,7 +105,7 @@ std::vector<Pose> interpolate(const Path &path, double step) {
     return result;
 }
 
-Controller::Controller(double lowest, bool gripper)
+Controller::Controller(double lowest, bool gripper, bool single_robot)
     : model_(loadModel(control_scene,
                        gripper ? std::vector<std::string>{"real_", "target_"} : std::vector<std::string>{})),
       data_(mj_makeData(model_.get())), lowest_(lowest) {
@@ -130,11 +130,21 @@ Controller::Controller(double lowest, bool gripper)
     for (const char *name : height_checked)
         height_bodies_.push_back(findId(m, mjOBJ_BODY, std::string("target_") + name));
     for (const char *name : hand) hand_bodies_.push_back(findId(m, mjOBJ_BODY, std::string("real_") + name));
-    for (int geom = 0; geom < m.ngeom; ++geom)
-        if (bodyName(geom).starts_with("target_") && m.geom_group[geom] == 2) {
-            model_->geom_matid[geom] = -1;
-            ghost_geoms_.push_back(geom);
+    // In local teleoperation only the collision-checked target is visible, in its original materials.
+    if (single_robot) {
+        for (int geom = 0; geom < m.ngeom; ++geom)
+            if (bodyName(geom).starts_with("real_")) model_->geom_rgba[4 * geom + 3] = 0;
+        for (int site = 0; site < m.nsite; ++site) {
+            const char *name = mj_id2name(&m, mjOBJ_SITE, site);
+            if (name && std::string_view(name).starts_with("real_")) model_->site_rgba[4 * site + 3] = 0;
         }
+    } else {
+        for (int geom = 0; geom < m.ngeom; ++geom)
+            if (bodyName(geom).starts_with("target_") && m.geom_group[geom] == 2) {
+                model_->geom_matid[geom] = -1;
+                ghost_geoms_.push_back(geom);
+            }
+    }
     for (int index = 0; index < most_obstacles; ++index)
         obstacles_.push_back(findId(m, mjOBJ_GEOM, "object_" + std::to_string(index)));
     filterCollisions();

@@ -18,16 +18,21 @@ constexpr int max_shapes = 200;
 
 class KeyAdapter : public mujoco::GlfwAdapter {
 public:
-    explicit KeyAdapter(Mailbox<int> &keys) : keys_(keys) {}
+    KeyAdapter(Mailbox<int> &keys, const std::vector<int> &reserved) : keys_(keys), reserved_(reserved) {}
 
 protected:
     void OnKey(int key, int scancode, int action) override {
+        if (std::ranges::find(reserved_, key) != reserved_.end()) {
+            if (IsKeyDownEvent(action)) keys_.push(key);
+            return;
+        }
         GlfwAdapter::OnKey(key, scancode, action);
         if (IsKeyDownEvent(action)) keys_.push(last_key_);
     }
 
 private:
     Mailbox<int> &keys_;
+    std::vector<int> reserved_;
 };
 
 void sleepFor(double seconds) {
@@ -39,14 +44,15 @@ bool sameArea(const mjrRect &first, const mjrRect &second) {
 }
 }
 
-Viewer::Viewer(mjModel &model, mjData &data) : model_(model), data_(data) {
+Viewer::Viewer(mjModel &model, mjData &data, const std::vector<int> &reserved_keys)
+    : model_(model), data_(data) {
     if (!glfwInit()) throw std::runtime_error("cannot open a window (GLFW)");
     mjv_defaultPerturb(&perturb);
     mjv_defaultCamera(&camera_);
     mjv_defaultOption(&options_);
     mjv_defaultScene(&scene);
     mjv_makeScene(&model_, &scene, max_shapes);
-    simulate_ = std::make_unique<mujoco::Simulate>(std::make_unique<KeyAdapter>(keys_), &camera_, &options_,
+    simulate_ = std::make_unique<mujoco::Simulate>(std::make_unique<KeyAdapter>(keys_, reserved_keys), &camera_, &options_,
                                                    &perturb, true);
     simulate_->user_scn = &scene;
 }

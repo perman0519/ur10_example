@@ -17,7 +17,7 @@ namespace ur10 {
 // macOS draws on the main thread only: run() draws there and calls the program on a second thread.
 class Viewer {
 public:
-    Viewer(mjModel &model, mjData &data);
+    Viewer(mjModel &model, mjData &data, const std::vector<int> &reserved_keys = {});
     ~Viewer();
 
     void run(const std::function<void()> &program);

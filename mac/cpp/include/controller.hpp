@@ -60,7 +60,7 @@ public:
         double error;  // m
     };
 
-    explicit Controller(double lowest = 0.05, bool gripper = true);
+    explicit Controller(double lowest = 0.05, bool gripper = true, bool single_robot = false);
 
     mjModel &model() { return *model_; }
     mjData &data() { return *data_; }
