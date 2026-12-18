@@ -8,10 +8,12 @@ namespace bridge {
 namespace {
 constexpr double pi = std::numbers::pi;
 constexpr Joints limits{2*pi, 2*pi, pi, 2*pi, 2*pi, 2*pi};
+constexpr double rest_tolerance = 1e-4;  // rad
 constexpr size_t max_points = 1500;
 constexpr double max_seconds = 360;
 constexpr double rest_velocity = 0.05;  // rad/s
 constexpr double start_tolerance = pi / 180;
+constexpr double max_width = 0.11, min_force = 3, max_force = 40;  // m, N
 }
 
 double degrees(double radians) {
@@ -65,6 +67,35 @@ Trajectory parseTrajectory(const Json &points, const Json &dt, double max_veloci
     if (result.peak > max_velocity * 1.05)
         throw Rejected(std::format("{:.1f} deg/s > limit {:.1f} deg/s", degrees(result.peak), degrees(max_velocity)));
     if (last > rest_velocity) throw Rejected("must end at rest");
+    return result;
+}
+
+Grip parseGrip(const Json &value) {
+    if (!value.is_object() || !value.contains("width") || !value.contains("force") ||
+        !value["width"].is_number() || !value["force"].is_number())
+        throw Rejected("grip needs width (m) and force (N)");
+    const Grip grip{value["width"].get<double>(), value["force"].get<double>()};
+    if (!(grip.width >= 0 && grip.width <= max_width))
+        throw Rejected(std::format("grip width must be 0..{:.0f} mm", max_width * 1000));
+    if (!(grip.force >= min_force && grip.force <= max_force))
+        throw Rejected(std::format("grip force must be {:.0f}..{:.0f} N", min_force, max_force));
+    return grip;
+}
+
+std::vector<TimedGrip> parseGrips(const Json &value, const Trajectory &trajectory) {
+    std::vector<TimedGrip> result;
+    if (value.is_null()) return result;
+    if (!value.is_array()) throw Rejected("grips must be a list");
+    for (const Json &entry : value) {
+        const Grip grip = parseGrip(entry);
+        if (!entry.contains("index") || !entry["index"].is_number_unsigned()) throw Rejected("grip without an index");
+        const size_t index = entry["index"].get<size_t>();
+        if (index < 1 || index >= trajectory.points.size() || (!result.empty() && index <= result.back().index))
+            throw Rejected(std::format("grip index {} out of order", index));
+        if (largestDifference(trajectory.points[index], trajectory.points[index - 1]) > rest_tolerance)
+            throw Rejected(std::format("point {}: the robot must rest while the gripper moves", index));
+        result.push_back({grip, index});
+    }
     return result;
 }
 

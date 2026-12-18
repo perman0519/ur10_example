@@ -69,6 +69,99 @@ TEST(Planning, StopsAboveTheObject) {
     EXPECT_LE(plan.peakVelocity(), 1.9);
 }
 
+TEST(Planning, GripsOnlyWhileTheArmRests) {
+    Controller controller;
+    controller.setReal(home);
+    PickPlanner planner(controller, {{-0.7, -0.16, 0.3}, radians(-90), 0.15, 1, 0.3, 0.05});
+    planner.setMaxVelocity(1.4);
+    const Plan plan = planner.pickAndPlace(home);
+    ASSERT_EQ(plan.problem, std::nullopt);
+    ASSERT_EQ(plan.width.size(), plan.path.size());
+    std::vector<double> widths;
+    for (const auto &event : plan.events) {
+        EXPECT_EQ(plan.path[event.index], plan.path[event.index - 1]);
+        widths.push_back(event.width);
+    }
+    EXPECT_EQ(widths, (std::vector<double>{0.1, 0, 0.1, 0, 0.1}));
+    controller.placeTarget(plan.path[plan.events[1].index]);
+    EXPECT_TRUE(controller.tool().isApprox(Vector3(-0.7, -0.16, 0.3), 1e-3));
+    for (size_t index = 0; index < plan.path.size(); ++index)
+        if (plan.grip[index]) EXPECT_DOUBLE_EQ(plan.width[index], 0.05);
+    EXPECT_DOUBLE_EQ(planner.boxMotion(plan).size, 0.05);
+}
+
+TEST(Planning, WithoutAGripperNothingIsGripped) {
+    Controller controller(0.05, false);
+    controller.setReal(home);
+    PickPlanner planner(controller, {{-0.7, -0.16, 0.3}, radians(-90), 0.15, 1, 0.3});
+    planner.setMaxVelocity(1.4);
+    const Plan plan = planner.pickAndPlace(home);
+    EXPECT_EQ(plan.problem, std::nullopt);
+    EXPECT_TRUE(plan.events.empty());
+    EXPECT_TRUE(plan.width.empty());
+}
+
+TEST(Gripper, FingersAreAsFarApartAsCommanded) {
+    Controller controller;
+    const mjModel &model = controller.model();
+    const mjData &data = controller.data();
+    const int tool = findId(model, mjOBJ_SITE, "target_rg2_tcp");
+    for (double width : {0.0, 0.03, 0.07, 0.1}) {
+        controller.setTargetWidth(width);
+        controller.apply();
+        double inner[2] = {-1, 1}, deepest = -1;
+        for (int side : {0, 1}) {
+            const int body = findId(model, mjOBJ_BODY, side ? "target_rg2_right_finger" : "target_rg2_left_finger");
+            const int geom = model.body_geomadr[body], mesh = model.geom_dataid[geom];
+            for (int vertex = 0; vertex < model.mesh_vertnum[mesh]; ++vertex) {
+                const Vector3 local = Eigen::Map<const Eigen::Vector3f>(
+                    model.mesh_vert + 3 * (model.mesh_vertadr[mesh] + vertex)).cast<double>();
+                const Vector3 world = Rotation(data.geom_xmat + 9 * geom) * local + Vector3(data.geom_xpos + 3 * geom);
+                const Vector3 point = Rotation(data.site_xmat + 9 * tool).transpose() *
+                                      (world - Vector3(data.site_xpos + 3 * tool));
+                inner[side] = side ? std::min(inner[side], point.y()) : std::max(inner[side], point.y());
+                deepest = std::max(deepest, point.z());
+            }
+        }
+        EXPECT_NEAR(inner[1] - inner[0], width, 5e-4);
+        EXPECT_LT(deepest, 1e-3);
+    }
+}
+
+TEST(Gripper, MayComeCloseToTheTableWithTheFingertipsOnly) {
+    Controller controller;
+    controller.setReal(home);
+    auto check = [&](double height) {
+        Joints seed{{0, -pi / 2, pi / 2, -pi / 2, -pi / 2, 0}};
+        controller.placeTarget(seed);
+        const Rotation down = controller.toolRotation();
+        const auto result = controller.solve(seed, {-0.5, 0, height}, quaternion(down.data()),
+            {300, 1e-5, 1e-4, 1e-4, [](const Joints &joints, const Joints &step) {
+                return Joints(joints + step.cwiseMax(-0.2).cwiseMin(0.2));
+            }});
+        EXPECT_LT(result.error, 1e-3);
+        controller.setTarget(result.joints);
+        controller.apply();
+        return controller.checkTarget();
+    };
+    for (double width : {0.0, 0.1}) {
+        controller.setTargetWidth(width);
+        EXPECT_EQ(check(0.012), std::nullopt);
+        EXPECT_NE(check(0.0), std::nullopt);
+    }
+    EXPECT_NE(check(-0.04), std::nullopt);
+}
+
+TEST(Gripper, SliderSetsTheOpening) {
+    Controller controller;
+    ASSERT_EQ(controller.model().nu, 7);
+    controller.data().ctrl[6] = 30;
+    EXPECT_TRUE(controller.slidersMoved());
+    controller.applySliders();
+    EXPECT_DOUBLE_EQ(controller.targetWidth(), 0.03);
+    EXPECT_EQ(Controller(0.05, false).model().nu, 6);
+}
+
 TEST(Options, ChecksValues) {
     auto parse = [](std::vector<const char *> words) {
         words.insert(words.begin(), "mujoco_control");
@@ -79,6 +172,9 @@ TEST(Options, ChecksValues) {
     EXPECT_THROW(parse({"--demo", "--vision"}), std::invalid_argument);
     EXPECT_THROW(parse({"--demo", "--amp", "40"}), std::invalid_argument);
     EXPECT_THROW(parse({"--speed=fast"}), std::invalid_argument);
+    EXPECT_FALSE(parse({"--no-gripper"})->gripper);
+    EXPECT_THROW(parse({"--force", "60"}), std::invalid_argument);
+    EXPECT_THROW(parse({"--object", "0.2"}), std::invalid_argument);
     EXPECT_THROW(parse({"--nonsense"}), std::invalid_argument);
 }
 

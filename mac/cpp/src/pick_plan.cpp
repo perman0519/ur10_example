@@ -5,12 +5,12 @@
 
 namespace ur10 {
 namespace {
-constexpr double grip_pause = 2.0;        // s
+constexpr double grip_pause = 2.0, gripper_pause = 0.8;  // s without and with a gripper
 constexpr double wall_clearance = 0.06;   // m preferred distance to the walls, the hard limit stays 3 cm
 constexpr double lower_approaches[] = {0.12, 0.09, 0.07, 0.05, 0.03, 0.02};  // m
 constexpr double max_seconds = 350;       // the robot bridge allows 360 s
 constexpr double reach_tolerance = 1e-3;  // m
-constexpr double box_half = 0.04;         // m
+constexpr double box_half = 0.04;         // m, without a gripper
 
 // Smoothstep from 0 to 1 without the first sample, for a move of this length.
 std::vector<double> profile(double seconds) {
@@ -103,7 +103,7 @@ Plan PickPlanner::best(const std::vector<Option> &options) {
             auto problem = plan.problem;
             if (!problem) {
                 const Controller::WallClearance distance(controller_, clearance);
-                problem = controller_.checkPath(plan.path, plan_step);
+                problem = controller_.checkPath(plan.path, plan_step, plan.width);
             }
             if (!problem) return plan;
             if (!clearance && !reason) reason = problem;
@@ -164,20 +164,38 @@ Plan PickPlanner::pickOption(const Joints &start, const Joints &seed, Route rout
     if (above.error > reach_tolerance)
         plan.problem = std::format("pick point not reachable ({:.0f} mm off)", above.error * 1000);
 
-    auto add = [&](const Path &path, bool grip, const std::string &phase) { append(plan, path, grip, phase); };
+    const bool gripper = controller_.hasGripper();
+    double width = controller_.realWidth();
+    auto add = [&](const Path &path, bool grip, const std::string &phase) {
+        append(plan, path, grip, phase);
+        if (gripper) plan.width.resize(plan.path.size(), width);
+    };
     auto last = [&] { return plan.path.back(); };
+    auto grip = [&](double command, double reached, const std::string &phase) {
+        const size_t first = plan.path.size();
+        const double before = width;
+        width = reached;
+        if (gripper) plan.events.push_back({first, command});
+        add(pause(last(), gripper ? gripper_pause : grip_pause), false, phase);
+        if (gripper)
+            for (size_t index = first; index < plan.path.size(); ++index)
+                plan.width[index] = before + (reached - before) * (index + 1 - first) / (plan.path.size() - first);
+    };
+    auto release = [&](const std::string &phase) { grip(widest_grip, widest_grip, phase); };
+    if (gripper) plan.width.assign(plan.path.size(), width);
     Joints turn = Joints::Zero();
     turn[0] = settings_.turn;
     add(travel(start, first, route), false, "to start of pick");
+    if (gripper) release("open");
     for (int cycle = 1; cycle <= settings_.cycles; ++cycle)
         for (const auto &[from, to, sign] : {std::tuple{"A", "B", 1.0}, {"B", "A", -1.0}}) {
             const std::string tag = std::format("cycle {}/{}: ", cycle, settings_.cycles);
             add(vertical(last(), -settings_.lift, plan), false, tag + "down to " + from);
-            add(pause(last(), grip_pause), false, tag + "grip at " + from);
+            grip(0, settings_.object, tag + "grip at " + from);
             add(vertical(last(), settings_.lift, plan), true, tag + "lift");
             add(jointMove(last(), last() + sign * turn), true, tag + "turn " + from + "->" + to);
             add(vertical(last(), -settings_.lift, plan), true, tag + "down to " + to);
-            add(pause(last(), grip_pause), false, tag + "release at " + to);
+            release(tag + "release at " + to);
             add(vertical(last(), settings_.lift, plan), false, tag + "lift");
         }
     add(travel(last(), start, reversed(route)), false, "return");
@@ -188,20 +206,23 @@ Plan PickPlanner::pickOption(const Joints &start, const Joints &seed, Route rout
     return plan;
 }
 
-// The virtual box hangs under the flange while it is carried and otherwise stays where it was put down.
+// The virtual box is between the fingertips (without a gripper: under the flange) while it is carried and otherwise stays where it was put down.
 BoxMotion PickPlanner::boxMotion(const Plan &plan) {
+    const bool gripper = controller_.hasGripper();
+    const double half = gripper ? settings_.object / 2 : box_half, below = gripper ? 0 : half;
     auto carried = [&](const Joints &joints) {
         const Rotation rotation = rotationAt(joints);
-        return BoxMotion::Pose{positionAt(joints) + rotation.col(2) * box_half, quaternion(rotation.data())};
+        return BoxMotion::Pose{positionAt(joints) + rotation.col(2) * below, quaternion(rotation.data())};
     };
     BoxMotion motion;
+    motion.size = 2 * half;
     const auto first = std::ranges::find(plan.grip, true) - plan.grip.begin();
     auto pose = carried(plan.path[static_cast<size_t>(first) < plan.path.size() ? first : 0]);
     for (size_t index = 0; index < plan.path.size(); ++index) {
         if (plan.grip[index]) pose = carried(plan.path[index]);
         motion.box.push_back(pose);
     }
-    const double height = std::max(settings_.pick.z() - 2 * box_half, 0.0045) - 0.004;
+    const double height = std::max(settings_.pick.z() - below - half, 0.0045) - 0.004;
     const double cosine = std::cos(settings_.turn), sine = std::sin(settings_.turn);
     const Vector3 &pick = settings_.pick;
     motion.pads = {Vector3(pick.x(), pick.y(), height),

@@ -11,6 +11,7 @@ namespace bridge {
 namespace {
 constexpr double frozen_after = 2.0;     // s
 constexpr double state_period = 1 / 50.0;
+constexpr double grip_timeout = 8.0;      // s
 constexpr double max_command_age = 1.0;  // s, round trip: state message -> sender -> command
 
 double wallTime() {
@@ -43,6 +44,7 @@ Config Config::fromEnvironment() {
         .require_program = environment("REQUIRE_PROGRAM", "true") != "false",
         .mock = environment("USE_MOCK", "false") == "true",
         .robot_ip = environment("ROBOT_IP", "192.168.0.100"),
+        .gripper_ip = environment("GRIPPER_IP", ""),
         .udp_host = environment("UDP_HOST", "127.0.0.1"),
         .command_host = environment("CMD_BIND", "127.0.0.1"),
         .udp_port = std::stoi(environment("UDP_PORT", "9870")),
@@ -78,6 +80,13 @@ Bridge::Bridge(Config config)
         sendStatus();
     });
     report_timer_ = create_wall_timer(5s, [this] { report(); });
+    if (!config_.gripper_ip.empty()) {
+        gripper_ = std::make_unique<Gripper>(config_.gripper_ip, config_.mock);
+        grip_timer_ = create_wall_timer(50ms, [this] {
+            std::lock_guard lock(mutex_);
+            finishGrip();
+        });
+    }
     udp_thread_ = std::thread([this] { receiveUdp(); });
 
     RCLCPP_INFO(get_logger(), "joint_states -> udp://%s:%d | commands <- udp :%d | max %.0f deg/s, min %.1f s, "
@@ -102,7 +111,9 @@ void Bridge::onJoints(const JointState &message) {
         position[joint] = message.position[found - message.name.begin()];
     }
     const double time = wallTime();
-    const Json packet{{"t", message.header.stamp.sec + message.header.stamp.nanosec * 1e-9}, {"q", position}};
+    Json packet{{"t", message.header.stamp.sec + message.header.stamp.nanosec * 1e-9}, {"q", position}};
+    if (gripper_)
+        if (const auto state = gripper_->state(); state.connected) packet["grip"] = state.width;
 
     std::lock_guard lock(mutex_);
     if (position != position_) changed_ = time;
@@ -134,12 +145,19 @@ void Bridge::publish(Json message) {
     state_->publish(text);
 }
 
+Json Bridge::gripperStatus() const {
+    if (!gripper_) return {};
+    const auto state = gripper_->state();
+    return {{"connected", state.connected}, {"busy", state.busy}, {"detected", state.detected},
+            {"width", state.width}, {"problem", state.problem}};
+}
+
 void Bridge::sendStatus() {
     const Json message{{"status", {
         {"program_running", program_running_ ? Json(*program_running_) : Json()},
         {"goal", goal_state_}, {"msg", message_}, {"require_program", config_.require_program},
         {"frozen", frozen()}, {"max_joint_vel", config_.max_velocity},
-        {"last_id", last_id_}, {"reply", reply_}}}};
+        {"last_id", last_id_}, {"reply", reply_}, {"gripper", gripperStatus()}}}};
     output_.sendTo(serialize(message), destination_);
     publish(message);
 }
@@ -149,6 +167,9 @@ void Bridge::report() {
     RCLCPP_INFO(get_logger(), "joint_states %.0f Hz | goal: %s | %s%s", joint_messages_ / 5.0,
                 goal_state_.c_str(), message_.c_str(), frozen() ?
                 " | DATA FROZEN (robot off/brakes on, or driver lost RTDE -> ./restart_robot.sh)" : "");
+    if (gripper_)
+        if (const auto state = gripper_->state(); !state.problem.empty())
+            RCLCPP_WARN(get_logger(), "%s", state.problem.c_str());
     joint_messages_ = 0;
 }
 
@@ -213,7 +234,8 @@ void Bridge::execute(const Json &command) {
     try {
         if (name == "stop") stop();
         else if (name == "move") move(field(command, "q"), id);
-        else if (name == "traj") play(field(command, "points"), field(command, "dt"), id);
+        else if (name == "traj") play(command, id);
+        else if (name == "grip") grip(command, id);
     } catch (const Rejected &error) {
         reject(id, error.what());
     }
@@ -231,24 +253,100 @@ void Bridge::move(const Json &target, const Json &id) {
                                   degrees(distance), seconds), id);
 }
 
-void Bridge::play(const Json &points, const Json &dt, const Json &id) {
-    const Trajectory trajectory = parseTrajectory(points, dt, config_.max_velocity);
+void Bridge::play(const Json &command, const Json &id) {
+    const Trajectory trajectory = parseTrajectory(field(command, "points"), field(command, "dt"), config_.max_velocity);
+    const auto grips = parseGrips(field(command, "grips"), trajectory);
     checkStart(trajectory, readyPosition());
+    if (!grips.empty()) checkGripper();
     const auto velocities = trajectory.velocities();
-    std::vector<Point> result(trajectory.points.size());
-    for (size_t index = 0; index < result.size(); ++index) {
-        const auto &position = trajectory.points[index], &velocity = velocities[index];
-        result[index].positions.assign(position.begin(), position.end());
-        result[index].velocities.assign(velocity.begin(), velocity.end());
-        result[index].time_from_start = duration((index + 1) * trajectory.dt);
+    auto points = [&](size_t first, size_t last) {
+        std::vector<Point> result(last - first + 1);
+        for (size_t index = first; index <= last; ++index) {
+            const auto &position = trajectory.points[index];
+            const Joints velocity = index == last ? Joints{} : velocities[index];
+            Point &point = result[index - first];
+            point.positions.assign(position.begin(), position.end());
+            point.velocities.assign(velocity.begin(), velocity.end());
+            point.time_from_start = duration((index - first + 1) * trajectory.dt);
+        }
+        return result;
+    };
+    const size_t last = trajectory.points.size() - 1;
+    legs_.clear();
+    for (size_t index = 0; index < grips.size(); ++index)
+        legs_.push_back({grips[index], points(grips[index].index, index + 1 < grips.size() ? grips[index + 1].index : last)});
+    const auto text = std::format("playing trajectory: {} pts, {} grips, {:.1f} s, peak {:.1f} deg/s "
+                                  "(x pendant speed slider)", trajectory.points.size(), grips.size(),
+                                  trajectory.points.size() * trajectory.dt, degrees(trajectory.peak));
+    sendGoal(points(0, grips.empty() ? last : grips.front().index), text, id);
+}
+
+// ---------------- gripper ----------------
+void Bridge::grip(const Json &command, const Json &id) {
+    const Grip grip = parseGrip(command);
+    checkIdle();
+    checkGripper();
+    legs_.clear();
+    startGrip(grip);
+    answer(id, true, message_);
+}
+
+void Bridge::startGrip(const Grip &grip) {
+    gripping_ = true;
+    grip_started_ = wallTime();
+    goal_state_ = "executing";
+    gripper_->move(grip);
+    inform(std::format("gripper to {:.0f} mm with {:.0f} N", grip.width * 1000, grip.force));
+}
+
+void Bridge::finishGrip() {
+    if (!gripping_) return;
+    const auto state = gripper_->state();
+    if (!state.problem.empty()) return fail(state.problem);
+    if (gripper_->waiting()) {
+        if (wallTime() - grip_started_ > grip_timeout) {
+            gripper_->stop();
+            fail("the gripper did not finish");
+        }
+        return;
     }
-    const auto text = std::format("playing trajectory: {} pts, {:.1f} s, peak {:.1f} deg/s (x pendant speed slider)",
-                                  result.size(), result.size() * trajectory.dt, degrees(trajectory.peak));
-    sendGoal(std::move(result), text, id);
+    gripping_ = false;
+    goal_state_ = "succeeded";
+    inform(std::format("gripper at {:.0f} mm, {}", state.width * 1000, state.detected ? "object held" : "no object"));
+    if (legs_.empty()) return;
+    const auto points = std::move(legs_.front().points);
+    legs_.pop_front();
+    try {
+        const Joints position = readyPosition();
+        Joints start;
+        std::copy_n(points.front().positions.begin(), start.size(), start.begin());
+        checkStart({{start}, 0, 0}, position);
+        sendGoal(points, message_, Json());
+    } catch (const Rejected &error) {
+        fail(error.what());
+    }
+}
+
+void Bridge::fail(const std::string &reason) {
+    legs_.clear();
+    gripping_ = false;
+    goal_state_ = "aborted";
+    warn("aborted: " + reason);
+}
+
+void Bridge::checkGripper() const {
+    if (!gripper_) throw Rejected("no gripper configured (GRIPPER_IP in .env)");
+    if (const auto state = gripper_->state(); !state.problem.empty()) throw Rejected(state.problem);
 }
 
 void Bridge::stop() {
-    if (goal_state_ == "accepted") {
+    legs_.clear();
+    if (gripping_) {
+        gripper_->stop();
+        gripping_ = false;
+        goal_state_ = "canceled";
+        warn("STOP: gripper stopped");
+    } else if (goal_state_ == "accepted") {
         cancel_requested_ = true;
         warn("STOP: goal will be canceled as soon as the controller answers");
     } else if (goal_ && goal_state_ == "executing") {
@@ -259,13 +357,20 @@ void Bridge::stop() {
     }
 }
 
+bool Bridge::moving() const {
+    return goal_state_ == "accepted" || goal_state_ == "executing";
+}
+
+void Bridge::checkIdle() const {
+    if (moving()) throw Rejected("previous move still running (Space = stop)");
+}
+
 Joints Bridge::readyPosition() const {
     if (!position_ || wallTime() - received_ > 0.5) throw Rejected("no fresh /joint_states");
     if (frozen()) throw Rejected("joint data frozen (brakes on, or driver lost RTDE -> restart)");
     if (config_.require_program && program_running_ != true)
         throw Rejected("External Control program is not running on the pendant");
-    if (goal_state_ == "accepted" || goal_state_ == "executing")
-        throw Rejected("previous move still running (Space = stop)");
+    checkIdle();
     if (!controller_->action_server_is_ready())
         throw Rejected("trajectory controller action server not available");
     return *position_;
@@ -296,11 +401,12 @@ void Bridge::onGoalResponse(const Goal::SharedPtr &goal, const Json &id, const s
     std::lock_guard lock(mutex_);
     if (!goal) {
         goal_state_ = "rejected";
+        legs_.clear();
         return reject(id, "the trajectory controller refused the goal");
     }
     goal_ = goal;
     goal_state_ = "executing";
-    answer(id, true, text);
+    if (!id.is_null()) answer(id, true, text);
     if (cancel_requested_) stop();
 }
 
@@ -312,6 +418,8 @@ void Bridge::onResult(const Goal::WrappedResult &result) {
         case rclcpp_action::ResultCode::ABORTED: goal_state_ = "aborted"; break;
         default: goal_state_ = "unknown";
     }
+    if (goal_state_ != "succeeded") legs_.clear();
+    if (!legs_.empty()) return startGrip(legs_.front().grip);
     std::string text = "move " + goal_state_;
     if (result.result && !result.result->error_string.empty()) text += ": " + result.result->error_string;
     goal_state_ == "succeeded" ? inform(text) : warn(text);

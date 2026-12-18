@@ -4,10 +4,17 @@
 namespace ur10 {
 inline constexpr double plan_step = 0.4;  // s between two points of a plan
 
+struct GripEvent {
+    size_t index;  // path point at which the robot rests and the gripper moves
+    double width;  // m
+};
+
 struct Plan {
     double step = plan_step;
     Path path;
     std::vector<bool> grip;           // the tool carries the box
+    std::vector<double> width;        // m, opening of the gripper, empty: it does not move
+    std::vector<GripEvent> events;
     std::vector<std::string> phases;
     std::optional<std::string> problem;
     std::optional<Detection> object;  // what the robot points at
@@ -23,17 +30,19 @@ struct BoxMotion {
     };
     std::vector<Pose> box;
     std::array<Vector3, 2> pads;
+    double size;  // m, edge of the box
 };
 
-// Plans with the tool pointing straight down: pick-and-place without a gripper, and "go above an object".
+// Plans with the tool pointing straight down: pick-and-place, and "go above an object".
 class PickPlanner {
 public:
     struct Settings {
-        Vector3 pick;       // tool position at A
+        Vector3 pick;       // tool position at A, with the gripper also the middle of the object
         double turn;        // rad, base rotation from A to B
         double lift;        // m
         int cycles;
         double cart_speed;  // m/s, peak of the vertical moves
+        double object = 0.05;  // m, width of the object between the fingers
     };
     struct Approach {
         double approach, hover;  // m

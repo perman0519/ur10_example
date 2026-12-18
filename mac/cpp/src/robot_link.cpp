@@ -215,6 +215,7 @@ void RobotLink::handleState(std::string_view cdr) {
     if (message.contains("q")) {
         const auto values = message.at("q").get<std::array<double, 6>>();
         update_.joints = Joints(values.data());
+        if (message.contains("grip")) update_.grip = message.at("grip").get<double>();
     } else if (message.contains("status")) {
         update_.status = message.at("status");
     }

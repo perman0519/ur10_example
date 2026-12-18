@@ -23,13 +23,14 @@ double millimetres(double metres) {
 }
 
 ControlApp::ControlApp(ControlOptions options)
-    : options_(std::move(options)), controller_(options_.lowest),
+    : options_(std::move(options)), controller_(options_.lowest, options_.gripper),
       planner_(controller_, {Vector3(options_.pick.data()), radians(options_.turn), options_.lift, options_.cycles,
-                             options_.cart_speed}),
+                             options_.cart_speed, options_.object}),
       viewer_(controller_.model(), controller_.data()), link_(options_.url), wanted_(options_.target) {
     const mjModel &model = controller_.model();
     auto mocap = [&](const char *name) { return model.body_mocapid[findId(model, mjOBJ_BODY, name)]; };
     box_ = mocap("demo_box");
+    box_geom_ = model.body_geomadr[findId(model, mjOBJ_BODY, "demo_box")];
     pads_ = {mocap("demo_pad_a"), mocap("demo_pad_b")};
     object_marker_ = mocap("vision_obj");
     object_geom_ = findId(model, mjOBJ_GEOM, "vision_obj");
@@ -72,11 +73,12 @@ void ControlApp::step() {
 
 // ---------------- input ----------------
 void ControlApp::readRobot() {
-    const auto [joints, status] = link_.poll();
+    const auto [joints, grip, status] = link_.poll();
     if (joints) {
         controller_.setReal(*joints);
         received_ = now_;
     }
+    if (grip) controller_.setRealWidth(*grip);
     if (status) {
         const Json running = status->value("program_running", Json());
         status_.program_running = running.is_boolean() ? std::optional(running.get<bool>()) : std::nullopt;
@@ -85,6 +87,7 @@ void ControlApp::readRobot() {
         status_.require_program = status->value("require_program", true);
         status_.frozen = status->value("frozen", false);
         status_.max_velocity = status->value("max_joint_vel", 0.26);
+        status_.gripper = status->value("gripper", Json());
     }
     while (auto answer = link_.answer()) {
         note_ = *answer;
@@ -249,6 +252,9 @@ void ControlApp::followPlan() {
     const double position = std::fmod(now_ - plan_started_, plan_->seconds()) / plan_->step;
     const size_t index = std::min(static_cast<size_t>(position), path.size() - 2);
     controller_.setTarget(path[index] + (path[index + 1] - path[index]) * (position - index));
+    const auto &width = plan_->width;
+    controller_.setTargetWidth(width.empty() ? controller_.realWidth()
+                                             : width[index] + (width[index + 1] - width[index]) * (position - index));
     if (!plan_->phases.empty()) phase_ = plan_->phases[index];
     if (!box_motion_) return;
     moveBody(box_, box_motion_->box[index].position, box_motion_->box[index].rotation);
@@ -261,6 +267,7 @@ Plan ControlApp::makePlan(const Joints &start) {
     if (options_.mode == Mode::pick) {
         Plan plan = planner_.pickAndPlace(start);
         box_motion_ = planner_.boxMotion(plan);
+        std::fill_n(controller_.model().geom_size + 3 * box_geom_, 3, box_motion_->size / 2);
         return plan;
     }
     Plan plan;
@@ -311,7 +318,9 @@ ControlApp::Problem ControlApp::sendPlan() {
     if (plan.peakVelocity() > 0.95 * status_.max_velocity)
         return std::format("demo peak {:.1f} deg/s > limit {:.1f} deg/s: use a smaller --amp / --speed",
                            degrees(plan.peakVelocity()), degrees(status_.max_velocity));
-    if (const auto problem = controller_.checkPath(plan.path, plan.step)) return problem;
+    if (const auto problem = controller_.checkPath(plan.path, plan.step, plan.width)) return problem;
+    if (!plan.events.empty())
+        if (const auto problem = gripperProblem()) return problem;
 
     Json points = Json::array();
     for (const auto &joints : plan.path) {
@@ -319,7 +328,11 @@ ControlApp::Problem ControlApp::sendPlan() {
         for (double angle : joints) point.push_back(std::nearbyint(angle * 1e5) / 1e5);
         points.push_back(std::move(point));
     }
-    if (const auto problem = link_.send({{"cmd", "traj"}, {"dt", plan.step}, {"points", std::move(points)}}))
+    Json grips = Json::array();
+    for (const auto &event : plan.events)
+        grips.push_back({{"index", event.index}, {"width", event.width}, {"force", options_.force}});
+    if (const auto problem = link_.send({{"cmd", "traj"}, {"dt", plan.step}, {"points", std::move(points)},
+                                         {"grips", std::move(grips)}}))
         return problem;
     note_ = std::format("demo sent: {:.0f} s, peak {:.1f} deg/s, waiting for the answer ...", plan.seconds(),
                         degrees(plan.peakVelocity()));
@@ -328,11 +341,30 @@ ControlApp::Problem ControlApp::sendPlan() {
     return std::nullopt;
 }
 
+ControlApp::Problem ControlApp::gripperProblem() const {
+    if (!status_.gripper.is_object()) return "the Jetson has no gripper (GRIPPER_IP in .env, ./run_robot.sh bridge)";
+    const std::string problem = status_.gripper.value("problem", "");
+    return problem.empty() ? std::nullopt : Problem(problem);
+}
+
+ControlApp::Problem ControlApp::sendGrip() {
+    if (const auto problem = gripperProblem()) return problem;
+    if (const auto problem = link_.send({{"cmd", "grip"}, {"width", controller_.targetWidth()},
+                                         {"force", options_.force}})) return problem;
+    note_ = std::format("gripper to {:.0f} mm, waiting for the answer ...", millimetres(controller_.targetWidth()));
+    return std::nullopt;
+}
+
 ControlApp::Problem ControlApp::sendTarget() {
-    if (const auto problem = robotProblem()) return problem;
+    if (!fresh()) return "no live robot data";
     const Joints &real = *controller_.real(), &target = controller_.target();
+    if ((target - real).cwiseAbs().maxCoeff() < radians(0.2)) {
+        if (controller_.hasGripper() && std::abs(controller_.targetWidth() - controller_.realWidth()) > 0.001)
+            return sendGrip();
+        return "target equals current pose";
+    }
+    if (const auto problem = robotProblem()) return problem;
     if (const auto problem = controller_.checkMove(real, target)) return problem;
-    if ((target - real).cwiseAbs().maxCoeff() < radians(0.2)) return "target equals current pose";
     const std::vector<double> joints(target.begin(), target.end());
     if (const auto problem = link_.send({{"cmd", "move"}, {"q", joints}})) return problem;
     note_ = "move sent, waiting for the answer ...";
@@ -359,6 +391,7 @@ Panel ControlApp::statusPanel() const {
         {"program", !running ? "unknown" : *running ? "RUNNING" : "stopped"},
         {"bridge", status_.message},
         {"goal", status_.goal},
+        {"gripper", gripperText()},
         {"", ""},
         {"target TCP mm", std::format("({:.0f}, {:.0f}, {:.0f})", millimetres(tool[0]), millimetres(tool[1]),
                                       millimetres(tool[2]))},
@@ -367,6 +400,14 @@ Panel ControlApp::statusPanel() const {
     panel.rows.emplace_back("", "");
     panel.rows.emplace_back("", note_);
     return panel;
+}
+
+std::string ControlApp::gripperText() const {
+    if (!controller_.hasGripper()) return "none (--no-gripper)";
+    if (const auto problem = gripperProblem()) return *problem;
+    return std::format("{:.0f} mm{}", millimetres(controller_.realWidth()),
+                       status_.gripper.value("busy", false) ? ", moving"
+                       : status_.gripper.value("detected", false) ? ", object held" : "");
 }
 
 Panel ControlApp::modePanel() const {
@@ -406,7 +447,7 @@ Panel ControlApp::modePanel() const {
             break;
         }
         case Mode::manual:
-            add("Enter", "send target");
+            add("Enter", controller_.hasGripper() ? "send the arm target, then the \"grip mm\" slider" : "send target");
             add("Space", "STOP");
             add("`", "target = real");
             add("double-click ball", "select IK target");

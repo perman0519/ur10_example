@@ -12,6 +12,7 @@ class RobotLink {
 public:
     struct Update {
         std::optional<Joints> joints;
+        std::optional<double> grip;  // m, opening of the gripper
         std::optional<Json> status;
     };
     using Problem = std::optional<std::string>;  // why nothing was sent
