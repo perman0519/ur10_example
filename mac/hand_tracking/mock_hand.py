@@ -17,8 +17,11 @@ def sample(t):
 if __name__ == "__main__":
     config = json.loads(CONFIG.read_text())
     sender = Sender(config["port"])
-    start = time.monotonic()
+    start = deadline = time.monotonic()
     while True:
         now = time.monotonic()
         sender.send(now, sample(now - start), 0.99)
-        time.sleep(1 / config["fps"])
+        deadline += 1 / config["fps"]
+        if deadline <= now:
+            deadline = now + 1 / config["fps"]
+        time.sleep(max(0, deadline - time.monotonic()))

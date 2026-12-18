@@ -42,7 +42,7 @@ void run(const HandSettings &settings) {
                                                GLFW_KEY_EQUAL, GLFW_KEY_MINUS, GLFW_KEY_KP_ADD, GLFW_KEY_KP_SUBTRACT});
     viewer.run([&] {
         viewer.setCamera({-0.3, 0, 0.5}, 2.65, -60, -20);
-        double previous = monotonicSeconds(), paint = 0;
+        double previous = monotonicSeconds(), next = previous, paint = 0;
         while (viewer.running()) {
             double now;
             HandInput input;
@@ -80,7 +80,10 @@ void run(const HandSettings &settings) {
                 viewer.showPanels(panels(control, input, settings.port));
                 paint = now + 0.1;
             }
-            std::this_thread::sleep_for(std::chrono::duration<double>(now + 1 / settings.hz - monotonicSeconds()));
+            // Keep the original phase across timer overshoot, without replaying missed ticks.
+            next += 1 / settings.hz;
+            if (next <= now) next = now + 1 / settings.hz;
+            std::this_thread::sleep_for(std::chrono::duration<double>(next - monotonicSeconds()));
         }
     });
 }
