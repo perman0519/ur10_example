@@ -62,6 +62,23 @@ class MockDriver(unittest.TestCase):
         rclpy.spin_until_future_complete(self.node, future, timeout_sec=2)
         self.assertTrue(future.done() and future.result().success, name)
 
+    def test_camera_between_control_ticks(self):
+        # 25 fps with 65 ms of capture/inference delay. Each new frame arrives
+        # before the previous 120 ms lease ends, but the next 50 Hz tick can be late.
+        self.arm(age=0.065)
+        for _ in range(25):
+            self.assertTrue(self.read()["active"], self.state)
+            self.send("follow", age=0.065)
+            self.assertTrue(self.read()["active"], self.state)
+        self.send("stop")
+        self.until(lambda v: not v["active"])
+        self.assertEqual(self.state["reason"], "paused")
+        for flag, reason in (("lost", "Mac tracking lost"), ("feedback_late", "Mac feedback delayed")):
+            self.arm()
+            self.send("stop", **{flag: True})
+            self.until(lambda v: not v["active"])
+            self.assertEqual(self.state["reason"], reason)
+
     def test_motion_and_interlocks(self):
         original = self.state
         self.assertFalse(original["active"])

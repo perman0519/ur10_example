@@ -106,6 +106,9 @@ public:
             }
             r->message = r->success ? reason_ : (error.empty() ? "not latched or still moving" : error);
         });
+        // The camera and servo clocks are asynchronous. Consume incoming frames
+        // between servo ticks so a queued replacement isn't left past expiry.
+        input_timer_ = create_wall_timer(4ms, [this] { receive(); });
         timer_ = create_wall_timer(20ms, [this] { tick(); });
         RCLCPP_INFO(get_logger(), "2D hand bridge %s, TCP 9877", mock ? "MOCK" : "REAL LOCKED");
     }
@@ -174,7 +177,8 @@ private:
             gripper_.stop();
             if (measured_ && steady() - feedback_at_ < 0.1 && rclcpp::ok()) publish(*measured_, 0.02);
         }
-        RCLCPP_WARN(get_logger(), "hand stop: %s", why.c_str());
+        if (why == "paused") RCLCPP_INFO(get_logger(), "hand paused");
+        else RCLCPP_WARN(get_logger(), "hand stop: %s", why.c_str());
     }
 
     void halt(const std::string &why) {
@@ -186,7 +190,11 @@ private:
         const std::string op = msg.at("op");
         if (op == "halt") return halt("Mac stop");
         if (op == "stop") {
-            if (control_.enabled()) stop("paused");
+            if (control_.enabled()) {
+                if (msg.value("lost", false)) stop("Mac tracking lost");
+                else if (msg.value("feedback_late", false)) stop("Mac feedback delayed");
+                else stop("paused");
+            }
             return;
         }
         if (latched_ || msg.at("mock") != mock_ || msg.at("epoch") != epoch_) {
@@ -233,7 +241,12 @@ private:
             control_.receive({h});
         }
         if (control_.gripping() != grip) control_.action(ur10::HandAction::grip);
-        if (h.seq != last_.seq) expires_ = sent + deadline - age;
+        if (h.seq != last_.seq) {
+            expires_ = sent + deadline - age;
+            last_frame_at_ = t;
+            frame_age_ = age;
+            echo_delay_ = t - sent;
+        }
         last_ = h;
     }
 
@@ -271,7 +284,7 @@ private:
             if (auto why = robot.checkTarget()) return halt(*why);
             gripper_.move({target, 8}, expires_);
         }
-        if (steady() >= expires_) return stop("hand timeout");
+        if (steady() >= expires_) return timeout();
         if (const auto problem = fault(); !problem.empty()) return halt(problem);
         publish(q, horizon);
         reason_ = control_.warning().empty() ? "following" : control_.warning();
@@ -283,12 +296,14 @@ private:
         heartbeat_->publish(pulse);
     }
 
-    void tick() {
-        const double t = steady();
-        heartbeat();
-        const double dt = std::min(period, t - previous_);
-        if (control_.enabled() && (t - previous_ > 0.08 || t >= expires_)) stop("hand timeout");
-        previous_ = t;
+    void timeout() {
+        const double gap = steady() - last_frame_at_;
+        stop("hand timeout");
+        RCLCPP_WARN(get_logger(), "last frame: capture to Mac send %.1f ms, echo %.1f ms, no new frame %.1f ms",
+                    frame_age_ * 1000, echo_delay_ * 1000, gap * 1000);
+    }
+
+    void receive() {
         try {
             if (!client_) {
                 boost::system::error_code ec;
@@ -298,11 +313,29 @@ private:
                 ++epoch_;
                 last_ = {};
             }
-            if (auto msg = client_->latest()) command(*msg, t);
+            const auto msg = client_->latest();
+            const double t = steady();
+            // A frame received after a lapse must never re-enable tracking.
+            if (control_.enabled() && t >= expires_) timeout();
+            if (msg) command(*msg, t);
+        } catch (const std::exception &error) {
+            if (control_.enabled()) stop(error.what());
+            client_.reset();
+        }
+    }
+
+    void tick() {
+        const double t = steady();
+        heartbeat();
+        const double dt = std::min(period, t - previous_);
+        if (control_.enabled() && t - previous_ > 0.08) stop("control loop delayed");
+        previous_ = t;
+        if (!client_) return;
+        try {
             const auto problem = fault();
             if (control_.enabled()) {
                 if (!problem.empty()) halt(problem);
-                else if (t >= expires_) stop("hand timeout");
+                else if (t >= expires_) timeout();
                 else step(dt);
             }
             Json state{{"tick", t}, {"mock", mock_}, {"epoch", epoch_}, {"active", control_.enabled()},
@@ -336,6 +369,7 @@ private:
     rclcpp::Subscription<Pulse>::SharedPtr permit_;
     double feedback_at_ = 0, changed_at_ = 0, velocity_ = 0, scaling_ = 0, moving_at_ = steady();
     double previous_ = 0, echoed_ = 0, expires_ = 0;
+    double last_frame_at_ = 0, frame_age_ = 0, echo_delay_ = 0;
     uint64_t epoch_ = 0;
     std::string reason_ = "paused";
     rclcpp::Subscription<Text>::SharedPtr description_;
@@ -345,7 +379,7 @@ private:
     rclcpp::Subscription<State>::SharedPtr feedback_;
     rclcpp::Publisher<TrajectoryMsg>::SharedPtr trajectory_;
     rclcpp::Service<Trigger>::SharedPtr stop_, reset_;
-    rclcpp::TimerBase::SharedPtr timer_;
+    rclcpp::TimerBase::SharedPtr input_timer_, timer_;
 };
 }
 

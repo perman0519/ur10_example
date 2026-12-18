@@ -31,7 +31,8 @@ void run(bool mock, uint64_t session) {
         HandChannel link(std::move(socket));
         Json state;
         bool grip = true, armed = false;
-        uint64_t epoch = 0;
+        uint64_t epoch = 0, sent_seq = 0;
+        double sent_tick = -1;
         double received = monotonicSeconds(), paint = 0;
         while (viewer.running()) {
             const double now = monotonicSeconds();
@@ -55,20 +56,26 @@ void run(bool mock, uint64_t session) {
                 if (*key == GLFW_KEY_SPACE) press = true;
                 if (*key == -GLFW_KEY_SPACE) released = true;
             }
-            if (halt || quit || released || !tracking || !viewer.spaceHeld() || now - received > 0.08) {
-                if (armed || halt || quit) link.send({{"op", halt ? "halt" : "stop"}});
+            const bool feedback_late = now - received > 0.08;
+            if (halt || quit || released || !tracking || !viewer.spaceHeld() || feedback_late) {
+                if (armed || halt || quit)
+                    link.send({{"op", halt ? "halt" : "stop"}, {"lost", !tracking}, {"feedback_late", feedback_late}});
                 armed = false;
                 if (quit) break;
             } else if (press && !state.empty() && state.at("ready") == true && state.at("active") == false) {
                 armed = true;
             }
-            if (armed && update) {
+            // Use each echo once. If a new frame arrives between feedback ticks,
+            // send it immediately using the latest unused echo.
+            if (armed && h->seq != sent_seq && state.at("tick").get<double>() > sent_tick) {
+                sent_tick = state.at("tick");
+                sent_seq = h->seq;
                 link.send({{"op", state.at("active") == true ? "follow" : "arm"}, {"epoch", epoch},
-                           {"mock", mock}, {"tick", state.at("tick")}, {"age", std::max(0.0, now - h->timestamp)},
+                           {"mock", mock}, {"tick", sent_tick}, {"age", std::max(0.0, now - h->timestamp)},
                            {"seq", h->seq}, {"track", h->track}, {"grip", grip}, {"x", h->x}, {"y", h->y},
                            {"pinch", h->pinch}});
             }
-            if (!state.empty()) {
+            if (update) {
                 const bool synced = state.contains("q");
                 const bool active = state.at("active");
                 Vector3 goal = Vector3::Zero();
