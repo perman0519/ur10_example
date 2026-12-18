@@ -20,6 +20,17 @@
 
 > **그리퍼(OnRobot RG2 v2):** 연결, 펜던트 URCap, MuJoCo 사용법은 [docs/RG2.md](docs/RG2.md)에 있습니다. 맥 프로그램은 그리퍼가 달린 것으로 계산합니다. **떼었으면 `--no-gripper`를 붙이세요.** `linux/` 프로그램은 그리퍼를 모르므로 그리퍼를 단 채로 쓰지 마세요.
 
+## MacBook 손동작 제어 · 로컬 시뮬레이션
+
+내장 카메라로 MuJoCo의 UR10과 RG2를 움직입니다. 이 모드는 Jetson, ROS 2, Docker, SSH 터널 없이 실행되며 실물 로봇에 명령을 보내지 않습니다.
+
+```bash
+./mac/run_hand_teleop.sh --mock   # 카메라 없이 모의 입력
+./mac/run_hand_teleop.sh          # 내장 카메라 사용
+```
+
+둘 중 하나를 실행하세요. MuJoCo 창에서 **TRACKING**을 확인하고 **Space**로 시작합니다. 손바닥을 움직이면 팔이 따라가고 엄지와 검지를 붙이면 그리퍼가 닫힙니다. 손을 놓치면 멈추며 Space를 눌러야 다시 움직입니다. **Esc**로 종료합니다. 설치와 설정, 키 설명은 [손동작 제어 안내](docs/HAND_TELEOP.md)에 있습니다.
+
 ## 실행 순서
 
 ```bash
