@@ -25,12 +25,11 @@ HandSettings HandSettings::read(const Json &config) {
     s.hz = config.at("control_hz");
     s.right = axis(config, "right");
     s.up = axis(config, "up");
-    s.forward = axis(config, "forward");
     s.lower = axis(config, "workspace_min");
     s.upper = axis(config, "workspace_max");
-    s.depth = config.at("depth_enabled");
-    s.roll = config.at("roll_enabled");
-    s.roll_speed = config.at("roll_speed");
+    if (std::abs(s.right.z()) > 1e-9 || s.up.head<2>().norm() > 1e-9 ||
+        std::abs(s.right.dot(Vector3(0.5, -0.8660254, 0))) > 1e-6)
+        throw std::invalid_argument("hand axes must stay in the viewer plane");
     s.dead_zone = config.at("dead_zone");
     s.acceleration = config.at("max_acceleration");
     s.speed = config.at("max_speed");
@@ -86,12 +85,20 @@ void HandControl::center() {
     warning_.clear();
 }
 
+void HandControl::synchronize(const Joints &joints, double width) {
+    robot_.setTarget(joints);
+    robot_.setTargetWidth(width);
+    robot_.apply();
+    pause();
+}
+
 void HandControl::receive(const HandInput &input) {
     hand_ = input.latest;
     if (input.interrupted || !tracking()) pause();
 }
 
 void HandControl::action(HandAction key) {
+    if (settings_.planar && (key == HandAction::depth || key == HandAction::roll)) return;
     switch (key) {
         case HandAction::reset: reset(); break;
         case HandAction::grip: grip_ = !grip_; break;
@@ -120,12 +127,20 @@ void HandControl::action(HandAction key) {
 
 Vector3 HandControl::limitPosition(const Vector3 &wanted) {
     const Vector3 bounded = wanted.cwiseMax(settings_.lower).cwiseMin(settings_.upper);
-    if (bounded != wanted) warning_ = "Workspace limit";
-    return bounded;
+    if (bounded == wanted) return wanted;
+    warning_ = "Workspace limit";
+    if (!settings_.planar) return bounded;
+    // Clamping X and Y separately would introduce unintended depth near a wall.
+    const Vector3 delta = wanted - origin_;
+    double fraction = 1;
+    for (int i : {0, 1})
+        if (std::abs(delta[i]) > 1e-12)
+            fraction = std::min(fraction, (bounded[i] - origin_[i]) / delta[i]);
+    return {origin_.x() + fraction * delta.x(), origin_.y() + fraction * delta.y(), bounded.z()};
 }
 
 std::array<double, 4> HandControl::orientation(double dt) {
-    if (!settings_.roll) return rotation_;
+    if (settings_.planar || !settings_.roll) return rotation_;
     // Unwrap successive angles before limiting travel, including at the +/-pi seam.
     const double change = std::remainder(hand_->roll - last_roll_, 2 * pi);
     last_roll_ = hand_->roll;
@@ -151,7 +166,7 @@ void HandControl::step(double dt) {
     warning_.clear();
     const auto rotation = orientation(dt);
     if (!enabled_) return;
-    const double depth = s.depth ? hand_->scale / reference_.scale - 1 : 0;
+    const double depth = !s.planar && s.depth ? hand_->scale / reference_.scale - 1 : 0;
     const Vector3 wanted = limitPosition(origin_ + gain_ * (
         s.right * (hand_->x - reference_.x) + s.up * (reference_.y - hand_->y) + s.forward * depth));
     if ((wanted - goal_).norm() >= s.dead_zone) goal_ = wanted;

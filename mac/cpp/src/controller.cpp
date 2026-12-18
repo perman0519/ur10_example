@@ -233,7 +233,7 @@ Controller::IkResult Controller::solve(const Joints &seed, const Vector3 &positi
                                        const std::array<double, 4> &rotation, const IkOptions &options) {
     using Matrix6 = Eigen::Matrix<double, 6, 6>;
     Jacobian linear(3, model_->nv), angular(3, model_->nv);
-    Joints joints = seed, error;
+    Joints joints = seed, error = Joints::Zero();
     for (int iteration = 0; iteration < options.iterations; ++iteration) {
         placeTarget(joints);
         mj_comPos(model_.get(), data_.get());

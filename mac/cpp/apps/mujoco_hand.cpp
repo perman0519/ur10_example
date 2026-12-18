@@ -23,14 +23,13 @@ std::vector<Panel> panels(HandControl &control, const HandInput &input, int port
         {"Target m", xyz(control.goal())},
         {"RG2", std::format("{:.1f} mm  {}", 1000 * robot.targetWidth(), control.gripping() ? "ON" : "HOLD")},
         {"IK error", std::format("{:.3f} mm", 1000 * control.error())},
-        {"Mode", std::format("{}  {}  x{:.2f}", control.depth() ? "XYZ" : "XY",
-                             control.rolling() ? "ROLL" : "FIXED", control.gain())}
+        {"Mode", std::format("2D  FIXED  x{:.2f}", control.gain())}
     }};
     if (!control.warning().empty())
         for (const auto &line : wrap(control.warning(), 35)) status.rows.emplace_back("Warning", line);
     return {status, {Corner::bottom_left, {
         {"Space", "enable / pause    C center    R home"},
-        {"G T D", "grip / roll / depth    +/- gain    Esc quit"}
+        {"G", "grip    +/- gain    Esc quit"}
     }}};
 }
 
@@ -60,8 +59,6 @@ void run(const HandSettings &settings) {
                         case 'C': control.action(HandAction::center); break;
                         case 'R': control.action(HandAction::reset); break;
                         case 'G': control.action(HandAction::grip); break;
-                        case 'T': control.action(HandAction::roll); break;
-                        case 'D': control.action(HandAction::depth); break;
                         case GLFW_KEY_EQUAL:
                         case GLFW_KEY_KP_ADD: control.action(HandAction::faster); break;
                         case GLFW_KEY_MINUS:

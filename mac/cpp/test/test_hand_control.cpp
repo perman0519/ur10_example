@@ -76,8 +76,34 @@ TEST(Hand, RelativeDirectionsAndFixedOrientation) {
     EXPECT_EQ(c.robot().tool(), origin);
 }
 
+TEST(Hand, PlanarLockSurvivesModeKeysAndWorkspaceClipping) {
+    HandSettings settings;
+    settings.lower.x() = -0.59;
+    HandControl c(settings);
+    auto h = palm();
+    engage(c, h);
+    const auto start = c.robot().tool();
+    const auto rotation = c.robot().toolRotation();
+    c.action(HandAction::depth);
+    c.action(HandAction::roll);
+    h.scale *= 1.4;
+    h.roll = 0.6;
+    hold(c, h);
+    EXPECT_EQ(c.robot().tool(), start);
+    EXPECT_EQ(c.robot().toolRotation(), rotation);
+    h.x += 0.25;
+    h.y -= 0.1;
+    hold(c, h);
+    const Vector3 depth{0.5, -0.8660254, 0};
+    EXPECT_NEAR((c.robot().tool() - start).dot(depth), 0, 0.0001);
+    EXPECT_NEAR(c.robot().tool().x(), settings.lower.x(), 0.0001);
+    EXPECT_GT(c.robot().tool().z(), start.z());
+}
+
 TEST(Hand, RelativeDepthAndRecenter) {
     HandSettings s;
+    s.planar = false;
+    s.depth = true;
     HandControl c(s);
     auto h = palm();
     const auto start = c.robot().tool();
@@ -120,7 +146,7 @@ TEST(Hand, GripProportionRateAndHold) {
 }
 
 TEST(Hand, RollWrapRateAndFlipRejection) {
-    HandControl c({});
+    HandControl c({.planar = false});
     auto h = palm();
     h.roll = pi - 0.1;
     c.action(HandAction::roll);
