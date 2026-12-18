@@ -21,6 +21,7 @@ double monotonicSeconds() {
 }
 
 std::optional<HandSample> parseHand(std::string_view packet) {
+    if (packet.find('\0') != std::string_view::npos) return {};
     try {
         const auto json = Json::parse(packet);
         if (json.at("version") != 1 || !json.at("version").is_number_integer() ||
