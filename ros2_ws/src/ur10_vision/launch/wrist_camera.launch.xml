@@ -1,0 +1,19 @@
+<launch>
+  <arg name="wrist_serial" default="_832112073135"/>
+  <arg name="wrist_color_profile" default="640x480x15"/>
+  <arg name="wrist_depth" default="false"/>
+  <arg name="wrist_depth_profile" default="480x270x15"/>
+  <include file="$(find-pkg-share realsense2_camera)/launch/rs_launch.py">
+    <arg name="camera_namespace" value="wrist"/>
+    <arg name="camera_name" value="d435"/>
+    <arg name="serial_no" value="$(var wrist_serial)"/>
+    <arg name="device_type" value="''"/>
+    <arg name="initial_reset" value="true"/>
+    <arg name="rgb_camera.color_profile" value="$(var wrist_color_profile)"/>
+    <arg name="enable_depth" value="$(var wrist_depth)"/>
+    <arg name="depth_module.depth_profile" value="$(var wrist_depth_profile)"/>
+    <arg name="align_depth.enable" value="$(var wrist_depth)"/>
+    <arg name="enable_gyro" value="false"/>
+    <arg name="enable_accel" value="false"/>
+  </include>
+</launch>

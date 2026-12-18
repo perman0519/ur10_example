@@ -49,7 +49,11 @@ ros2 run ur10_vision auto_calibration_node
 ros2 launch ur10_vision dual_camera.launch.xml
 ```
 
-기본 C920은 /dev/video6, 1280×720, YUYV 15 FPS 요청(현 기기 실제 10 FPS)이다. 전체 실행에 `pixel_format:=mjpeg2rgb`를 붙이면 15 FPS를 요청할 수 있다. `video_device:=/dev/v4l/by-id/...`와 `camera_info_url:=file:///절대경로/camera_c920.yaml`도 지원한다. 기본 파일은 Jetson의 `~/ur10_example/models/camera_c920.yaml`이다. D435i RGB·깊이는 848×480 15 FPS, align_depth 활성화. 실제 드라이버의 Point Cloud 파라미터는 `pointcloud__neon_.enable`이며 여기서는 건드리지 않는다.
+기본 C920은 USB 이름(`/dev/v4l/by-id`의 C920)으로 찾으며 1280×720, YUYV 15 FPS 요청(현 기기 실제 10 FPS)이다. 전체 실행에 `pixel_format:=mjpeg2rgb`를 붙이면 15 FPS를 요청할 수 있다. `video_device:=/dev/v4l/by-id/...`와 `camera_info_url:=file:///절대경로/camera_c920.yaml`도 지원한다. 기본 파일은 Jetson의 `~/ur10_example/models/camera_c920.yaml`이다. D435i RGB·깊이는 848×480 15 FPS, align_depth 활성화. 실제 드라이버의 Point Cloud 파라미터는 `pointcloud__neon_.enable`이며 여기서는 건드리지 않는다.
+
+D435i는 `device_type`으로 고정해서 고르고 시작할 때 초기화한다. 그래도 가끔 깊이가 15 FPS가 아니라 약 30 FPS로 켜져 정렬 깊이가 1 Hz 안팎으로 떨어지고 `/objects/status`가 `RGB-D expired`가 된다(2026-12-18, 재시작 6번 중 1번, 원인 미확인). 이때는 `./run_vision.sh`를 다시 실행한다.
+
+손목의 D435(시리얼 832112073135)는 15초 뒤 별도 노드 `/wrist/d435`로 켜진다. Foxglove에서 `/wrist/d435/color/image_raw/compressed`를 선택한다. USB 2 연결에서는 깊이를 켜면 통신 오류(-71)로 끊겨서 컬러 640×480 15 FPS만 쓴다. USB 3으로 연결했으면 `wrist_depth:=true`로 깊이를 켤 수 있다. 손목 카메라를 빼려면 `wrist:=false`를 붙인다. 로봇 좌표 보정은 없고 물체 인식과 충돌 검사에도 쓰이지 않는다.
 
 설정 파일은 패키지의 config 디렉터리에 있다. 수정 후 다시 빌드하거나 launch에 `config:=/절대경로/calibration.yaml table:=/절대경로/table_markers.yaml`을 넘긴다. 노드 직접 실행 시 `--ros-args -p config:=... -p table:=... -p output_dir:=...`을 사용한다.
 
