@@ -16,6 +16,8 @@ struct ControlOptions {
     double turn = -90, lift = 0.15;  // deg, m
     int cycles = 2;
     double cart_speed = 0.1, speed = 0.7;  // m/s, fraction of the joint speed limit
+    bool gripper = true;
+    double object = 0.05, force = 20;  // m, N
     double hover = 0.05, approach = 0.15;  // m
     std::string target = "mouse";
     bool go_back = false;

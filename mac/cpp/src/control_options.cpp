@@ -14,12 +14,17 @@ constexpr const char *help = R"(Control the real UR10 from MuJoCo.
   mujoco_control                      sliders or dragging the orange ball, Enter = send
   mujoco_control --demo [--amp 15] [--duration 30]
   mujoco_control --vision [--target mouse] [--hover 0.05] [--approach 0.15] [--go-back]
-  mujoco_control --pick [--at -0.70,-0.16,0.30] [--turn -90] [--lift 0.15] [--cycles 2]
+  mujoco_control --pick [--at -0.70,-0.16,0.30] [--turn -90] [--lift 0.15] [--cycles 2] [--object 0.05]
 
+  --force N        gripping force, 3..40 (default 20)
+  --no-gripper     the RG2 is not mounted: no gripper model, positions are those of the flange
   --foxglove URL   foxglove_bridge on the Jetson (default ws://127.0.0.1:8765, SSH tunnel)
-  --zmin M         lowest allowed height of wrist and flange (default 0.05)
+  --zmin M         lowest allowed height of the wrist (default 0.05)
   --speed F        fraction of the joint speed limit, 0.2..0.95 (default 0.7, vision 0.9)
   --zspeed V       peak speed of vertical moves, 0.01..0.5 m/s (default 0.1, vision 0.3)
+
+--at is the point between the fingertips (middle of the object), --object its width between the fingers.
+Slider "grip mm": opening of the gripper, Enter sends it when the arm is already at its target.
 
 Keys: Enter = send the motion, Space = STOP, ` = target back to the real pose
 With --vision type a number, a class name or "any" in this terminal to choose the target.
@@ -71,6 +76,9 @@ std::optional<ControlOptions> parseOptions(int count, const char *const *argumen
         else if (name == "--pick") choose(Mode::pick);
         else if (name == "--vision") choose(Mode::vision);
         else if (name == "--go-back") options.go_back = true;
+        else if (name == "--no-gripper") options.gripper = false;
+        else if (name == "--force") options.force = value();
+        else if (name == "--object") options.object = value();
         else if (name == "--foxglove") options.url = text();
         else if (name == "--zmin") options.lowest = value();
         else if (name == "--amp") options.amplitude = value();
@@ -104,6 +112,8 @@ std::optional<ControlOptions> parseOptions(int count, const char *const *argumen
 
     require(options.speed >= 0.2 && options.speed <= 0.95 && options.cart_speed >= 0.01 && options.cart_speed <= 0.5,
             "--speed 0.2..0.95, --zspeed 0.01..0.5 m/s");
+    require(options.force >= 3 && options.force <= 40, "--force 3..40 N");
+    require(options.object >= 0.005 && options.object <= 0.08, "--object 0.005..0.08 m");
     require(!vision || (options.hover >= 0.03 && options.approach >= 0.05 && options.approach <= 0.4),
             "--hover >= 0.03 m, --approach 0.05..0.4 m");
     require(options.mode != Mode::demo || (options.amplitude > 0 && options.amplitude <= 25 &&

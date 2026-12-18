@@ -1,0 +1,85 @@
+<!--
+  OnRobot RG2 v2 with its Quick Changer and the standard fingertips on the inner side of the fingers.
+  Meshes: github.com/tonydle/OnRobot_ROS2_Description (MIT), see assets/rg2/LICENSE.
+  Origin = robot flange. The fingers open along y. All six joints always have the same angle.
+  Mounting angle on the flange: euler of "base" (radians, z).
+-->
+<mujoco model="rg2">
+  <compiler angle="radian" eulerseq="XYZ" autolimits="true" meshdir="assets/rg2"/>
+
+  <default>
+    <joint axis="-1 0 0" range="-0.56 0.8" damping="0.5" armature="0.01"/>
+    <default class="visual">
+      <geom type="mesh" contype="0" conaffinity="0" group="2"/>
+    </default>
+    <default class="collision">
+      <geom type="mesh" contype="0" conaffinity="0" group="3" rgba="0.9 0.3 0.3 0.4"/>
+    </default>
+  </default>
+
+  <asset>
+    <material name="metal" rgba="0.72 0.73 0.74 1" specular="0.5" shininess="0.5"/>
+    <material name="rubber" rgba="0.1 0.1 0.1 1"/>
+    <mesh name="base_v" file="visual/base_link.stl"/>
+    <mesh name="outer_v" file="visual/outer_knuckle.stl"/>
+    <mesh name="inner_v" file="visual/inner_knuckle.stl"/>
+    <mesh name="finger_v" file="visual/inner_finger.stl"/>
+    <mesh name="base_c" file="collision/base_link.stl"/>
+    <mesh name="outer_c" file="collision/outer_knuckle.stl"/>
+    <mesh name="inner_c" file="collision/inner_knuckle.stl"/>
+    <mesh name="finger_c" file="collision/inner_finger.stl"/>
+  </asset>
+
+  <worldbody>
+    <body name="base" pos="0 0 -0.0024" euler="0 0 0">
+      <inertial pos="0 0 0.075" mass="0.68" diaginertia="0.0016 0.0015 0.0004"/>
+      <geom class="visual" mesh="base_v" material="metal"/>
+      <geom class="collision" mesh="base_c"/>
+      <site name="tcp" pos="0 0 0.2336" size="0.004" rgba="1 0 0 1"/>
+      <body name="left_outer" pos="0 -0.017178 0.125797">
+        <inertial pos="0 -0.02 0.02" mass="0.05" diaginertia="2e-5 2e-5 2e-5"/>
+        <joint name="left_outer"/>
+        <geom class="visual" mesh="outer_v" material="metal"/>
+        <geom class="collision" mesh="outer_c"/>
+        <body name="left_finger" pos="0 -0.039592 0.038177">
+          <inertial pos="0 0.007 0.02" mass="0.03" diaginertia="1e-5 1e-5 1e-5"/>
+          <joint name="left_finger" axis="1 0 0"/>
+          <geom class="visual" mesh="finger_v" material="rubber"/>
+          <geom class="collision" mesh="finger_c"/>
+        </body>
+      </body>
+      <body name="left_inner" pos="0 -0.007678 0.142297">
+        <inertial pos="0 -0.02 0.02" mass="0.02" diaginertia="1e-5 1e-5 1e-5"/>
+        <joint name="left_inner"/>
+        <geom class="visual" mesh="inner_v" material="metal"/>
+        <geom class="collision" mesh="inner_c"/>
+      </body>
+      <body name="right_outer" pos="0 0.017178 0.125797" euler="0 0 3.141593">
+        <inertial pos="0 -0.02 0.02" mass="0.05" diaginertia="2e-5 2e-5 2e-5"/>
+        <joint name="right_outer"/>
+        <geom class="visual" mesh="outer_v" material="metal"/>
+        <geom class="collision" mesh="outer_c"/>
+        <body name="right_finger" pos="0 -0.039592 0.038177">
+          <inertial pos="0 0.007 0.02" mass="0.03" diaginertia="1e-5 1e-5 1e-5"/>
+          <joint name="right_finger" axis="1 0 0"/>
+          <geom class="visual" mesh="finger_v" material="rubber"/>
+          <geom class="collision" mesh="finger_c"/>
+        </body>
+      </body>
+      <body name="right_inner" pos="0 0.007678 0.142297" euler="0 0 3.141593">
+        <inertial pos="0 -0.02 0.02" mass="0.02" diaginertia="1e-5 1e-5 1e-5"/>
+        <joint name="right_inner"/>
+        <geom class="visual" mesh="inner_v" material="metal"/>
+        <geom class="collision" mesh="inner_c"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <equality>
+    <joint joint1="left_finger" joint2="left_outer"/>
+    <joint joint1="left_inner" joint2="left_outer"/>
+    <joint joint1="right_outer" joint2="left_outer"/>
+    <joint joint1="right_finger" joint2="left_outer"/>
+    <joint joint1="right_inner" joint2="left_outer"/>
+  </equality>
+</mujoco>

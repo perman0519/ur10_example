@@ -25,9 +25,19 @@ struct Trajectory {
     std::vector<Joints> velocities() const;
 };
 
+struct Grip {
+    double width, force;  // m between the fingertips, N
+};
+
+struct TimedGrip : Grip {
+    size_t index;  // trajectory point at which the robot rests and the gripper moves
+};
+
 double degrees(double radians);
 double largestDifference(const Joints &first, const Joints &second);
 Joints parsePoint(const Json &value);
 Trajectory parseTrajectory(const Json &points, const Json &dt, double max_velocity);
+Grip parseGrip(const Json &value);
+std::vector<TimedGrip> parseGrips(const Json &value, const Trajectory &trajectory);
 void checkStart(const Trajectory &trajectory, const Joints &current);
 }

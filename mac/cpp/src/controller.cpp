@@ -12,6 +12,7 @@ constexpr const char *hand[] = {"wrist_1_link", "wrist_2_link", "wrist_3_link"};
 constexpr double hand_low = 0.30, hand_radius = 0.10;  // m
 constexpr int real_group = 5;                          // geom group of the real robot's collision meshes
 constexpr float ghost_color[] = {0.2f, 0.9f, 0.35f, 0.35f}, ghost_bad_color[] = {1.0f, 0.15f, 0.1f, 0.45f};
+constexpr double finger_clearance = 0.003, lowest_fingertip = 0.005;  // m to the table top, m above z = 0
 constexpr int move_samples = 40;
 constexpr double check_step = 2 * pi / 180;  // largest joint step between two checked poses
 constexpr double demo_frequencies[] = {0.5, 0.4, 0.6, 0.7, 0.8, 0.9};
@@ -20,10 +21,17 @@ constexpr double demo_ramp = 3.0;  // s
 using Jacobian = Eigen::Matrix<double, 3, Eigen::Dynamic, Eigen::RowMajor>;
 }
 
-ModelPointer loadModel(const std::string &scene) {
+ModelPointer loadModel(const std::string &scene, const std::vector<std::string> &grippers) {
     char error[1000] = "";
-    ModelPointer model(mj_loadXML((std::string(MODELS_DIR "/") + scene).c_str(), nullptr, error, sizeof(error)));
-    if (!model) throw std::runtime_error(std::string("cannot load ") + scene + ": " + error);
+    const std::unique_ptr<mjSpec, decltype(&mj_deleteSpec)> spec(
+        mj_parseXML((std::string(MODELS_DIR "/") + scene).c_str(), nullptr, error, sizeof(error)), &mj_deleteSpec);
+    if (!spec) throw std::runtime_error(std::string("cannot load ") + scene + ": " + error);
+    for (const auto &robot : grippers) {
+        attachGripper(*spec, robot);
+        if (robot == "target_") addGripperSlider(*spec, robot);
+    }
+    ModelPointer model(mj_compile(spec.get(), nullptr));
+    if (!model) throw std::runtime_error(std::string("cannot load ") + scene + ": " + mjs_getError(spec.get()));
     return model;
 }
 
@@ -76,8 +84,10 @@ std::vector<Pose> interpolate(const Path &path, double step) {
     return result;
 }
 
-Controller::Controller(double lowest)
-    : model_(loadModel("ur10_control_scene.xml")), data_(mj_makeData(model_.get())), lowest_(lowest) {
+Controller::Controller(double lowest, bool gripper)
+    : model_(loadModel("ur10_control_scene.xml",
+                       gripper ? std::vector<std::string>{"real_", "target_"} : std::vector<std::string>{})),
+      data_(mj_makeData(model_.get())), lowest_(lowest) {
     const mjModel &m = *model_;
     for (int joint = 0; joint < 6; ++joint) {
         const int real = findId(m, mjOBJ_JOINT, "real_" + joint_names[joint]);
@@ -88,8 +98,12 @@ Controller::Controller(double lowest)
         lower_[joint] = m.jnt_range[2 * target];
         upper_[joint] = m.jnt_range[2 * target + 1];
     }
-    tool_ = findId(m, mjOBJ_SITE, "target_tool0");
-    real_tool_ = findId(m, mjOBJ_SITE, "real_tool0");
+    if (gripper) {
+        real_gripper_.emplace(m, "real_");
+        target_gripper_.emplace(m, "target_");
+    }
+    tool_ = findId(m, mjOBJ_SITE, gripper ? "target_rg2_tcp" : "target_tool0");
+    real_tool_ = findId(m, mjOBJ_SITE, gripper ? "real_rg2_tcp" : "real_tool0");
     marker_body_ = findId(m, mjOBJ_BODY, "ik_target");
     marker_ = m.body_mocapid[marker_body_];
     for (const char *name : height_checked)
@@ -107,13 +121,14 @@ Controller::Controller(double lowest)
 }
 
 // Only the target robot collides: with itself (bit 1) and with the obstacles (bit 2, contype 2 in workspace.xml).
+// The gripper (bit 4) collides with both, but not with its own parts.
 void Controller::filterCollisions() {
     mjModel &m = *model_;
     for (int geom = 0; geom < m.ngeom; ++geom) {
         const std::string body = bodyName(geom);
         if (m.geom_contype[geom] != 2) {
             const bool collides = m.geom_group[geom] == 3 && body.starts_with("target_");
-            m.geom_contype[geom] = collides ? 1 : 0;
+            m.geom_contype[geom] = !collides ? 0 : body.starts_with("target_rg2_") ? 4 : 1;
             m.geom_conaffinity[geom] = collides ? 3 : 0;
         }
         if (m.geom_group[geom] == 3 && body.starts_with("real_")) m.geom_group[geom] = real_group;
@@ -138,6 +153,11 @@ void Controller::apply() {
         data_->qpos[target_address_[joint]] = target_[joint];
         data_->ctrl[joint] = target_[joint];
     }
+    if (hasGripper()) {
+        real_gripper_->place(*data_, real_width_);
+        target_gripper_->place(*data_, target_width_);
+        data_->ctrl[6] = target_width_ * 1000;
+    }
     sliders_.assign(data_->ctrl, data_->ctrl + model_->nu);
     mj_forward(model_.get(), data_.get());
     const float *color = checkTarget() ? ghost_bad_color : ghost_color;
@@ -152,6 +172,7 @@ void Controller::snapMarker() {
 void Controller::resetTarget() {
     if (!real_) return;
     target_ = *real_;
+    target_width_ = real_width_;
     apply();
     snapMarker();
 }
@@ -164,6 +185,7 @@ bool Controller::slidersMoved() const {
 
 void Controller::applySliders() {
     target_ = Joints(data_->ctrl).cwiseMax(lower_).cwiseMin(upper_);
+    if (hasGripper()) target_width_ = data_->ctrl[6] / 1000;
     apply();
     snapMarker();
 }
@@ -227,13 +249,17 @@ std::vector<std::string> Controller::collisions() const {
         const mjContact &contact = data_->contact[index];
         if (contact.dist >= contact.includemargin) continue;
         auto [first, second] = std::minmax({name(contact.geom[0]), name(contact.geom[1])});
+        if (first.starts_with("rg2_") && first.ends_with("_finger") && second == "table_top" &&
+            contact.dist > finger_clearance) continue;
         result.insert(first + " / " + second);
     }
     return {result.begin(), result.end()};
 }
 
 Controller::Problem Controller::checkTarget() const {
-    double lowest = toolPosition()[2];
+    if (hasGripper() && toolPosition()[2] < lowest_fingertip)
+        return std::format("fingertips too low: {:.0f} mm < {:.0f} mm", toolPosition()[2] * 1000, lowest_fingertip * 1000);
+    double lowest = INFINITY;
     for (int body : height_bodies_) lowest = std::min(lowest, data_->xpos[3 * body + 2]);
     if (lowest < lowest_)
         return std::format("target too low: {:.0f} mm < zmin {:.0f} mm", lowest * 1000, lowest_ * 1000);
@@ -248,6 +274,7 @@ Controller::Problem Controller::checkTarget() const {
 
 Controller::Problem Controller::checkMove(const Joints &from, const Joints &to) {
     const Joints keep = target_;
+    const double width = std::exchange(target_width_, real_width_);
     Problem problem;
     for (int sample = 1; sample <= move_samples && !problem; ++sample) {
         target_ = from + (to - from) * (static_cast<double>(sample) / move_samples);
@@ -256,15 +283,18 @@ Controller::Problem Controller::checkMove(const Joints &from, const Joints &to) 
             problem = std::format("{:.0f}% of the way: {}", 100.0 * sample / move_samples, *reason);
     }
     target_ = keep;
+    target_width_ = width;
     apply();
     return problem;
 }
 
-Controller::Problem Controller::checkPath(const Path &path, double step) {
+Controller::Problem Controller::checkPath(const Path &path, double step, const std::vector<double> &widths) {
     const Joints keep = target_;
+    const double width = std::exchange(target_width_, real_width_);
     Problem problem;
     for (const auto &[joints, point] : interpolate(path, step)) {
         target_ = joints;
+        if (!widths.empty()) target_width_ = widths[point];
         apply();
         if (const auto reason = checkTarget()) {
             problem = std::format("point {} ({:.1f} s): {}", point, point * step, *reason);
@@ -272,6 +302,7 @@ Controller::Problem Controller::checkPath(const Path &path, double step) {
         }
     }
     target_ = keep;
+    target_width_ = width;
     apply();
     return problem;
 }

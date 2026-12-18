@@ -25,6 +25,7 @@ private:
         std::string goal = "-", message = "-";
         bool require_program = true, frozen = false;
         double max_velocity = 0.26;  // rad/s
+        Json gripper;
 
         bool moving() const { return goal == "accepted" || goal == "executing"; }
     };
@@ -48,6 +49,9 @@ private:
     Problem robotProblem();
     Problem sendPlan();
     Problem sendTarget();
+    Problem sendGrip();
+    Problem gripperProblem() const;
+    std::string gripperText() const;
 
     std::vector<Panel> panels() const;
     Panel statusPanel() const;
@@ -90,7 +94,7 @@ private:
     std::optional<Detection> object_;   // what the robot goes to
     double object_seen_ = 0;
 
-    int box_, object_marker_, object_geom_;
+    int box_, box_geom_, object_marker_, object_geom_;
     std::array<int, 2> pads_;
 
     Mailbox<std::string> typed_;

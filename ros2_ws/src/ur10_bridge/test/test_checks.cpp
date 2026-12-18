@@ -58,3 +58,27 @@ TEST(Trajectories, VelocitiesAreCentralDifferences) {
     EXPECT_DOUBLE_EQ(velocities[2][0], 0.25);
     EXPECT_DOUBLE_EQ(velocities[3][0], 0);
 }
+
+TEST(Grips, RejectsBadCommands) {
+    auto why = [](const Json &value) { return reason([&] { parseGrip(value); }); };
+    EXPECT_EQ(why({{"width", 0.05}, {"force", 20}}), "accepted");
+    EXPECT_EQ(why({{"width", 0.05}}), "grip needs width (m) and force (N)");
+    EXPECT_EQ(why({{"width", 0.12}, {"force", 20}}), "grip width must be 0..110 mm");
+    EXPECT_EQ(why({{"width", 0.05}, {"force", 50}}), "grip force must be 3..40 N");
+    EXPECT_EQ(why({{"width", NAN}, {"force", 20}}), "grip width must be 0..110 mm");
+}
+
+TEST(Grips, HappenOnlyAtRest) {
+    const auto trajectory = parseTrajectory(line({0, 0.05, 0.05, 0.1, 0.1}), 0.1, 1.0);
+    auto why = [&](std::vector<int> indices) {
+        Json grips = Json::array();
+        for (int index : indices) grips.push_back({{"index", index}, {"width", 0.05}, {"force", 20}});
+        return reason([&] { parseGrips(Json::parse(grips.dump()), trajectory); });
+    };
+    EXPECT_EQ(reason([&] { parseGrips(Json(), trajectory); }), "accepted");
+    EXPECT_EQ(why({2, 4}), "accepted");
+    EXPECT_EQ(why({3}), "point 3: the robot must rest while the gripper moves");
+    EXPECT_EQ(why({4, 2}), "grip index 2 out of order");
+    EXPECT_EQ(why({0}), "grip index 0 out of order");
+    EXPECT_EQ(why({5}), "grip index 5 out of order");
+}

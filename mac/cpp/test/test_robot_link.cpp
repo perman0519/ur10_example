@@ -116,6 +116,15 @@ protected:
     std::optional<Json> status;
 };
 
+TEST_F(Link, ReadsTheGripperOpening) {
+    std::string packet = publishString(1, Json{{"q", {0, 0, 0, 0, 0, 0}}, {"grip", 0.042}, {"now", 100.0}}.dump());
+    packet.insert(5, 8, '\0');
+    sendBinary(packet);
+    std::optional<double> grip;
+    for (const double end = wallTime() + 4; !grip && wallTime() < end;) grip = link->poll().grip;
+    EXPECT_EQ(grip, 0.042);
+}
+
 TEST_F(Link, RejectedMoveTellsWhy) {
     const int64_t id = move();
     EXPECT_TRUE(link->waiting());

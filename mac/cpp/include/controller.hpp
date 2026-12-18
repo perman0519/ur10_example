@@ -1,6 +1,7 @@
 #pragma once
 #include "common.hpp"
 #include "detection.hpp"
+#include "gripper_model.hpp"
 #include "object_stream.hpp"
 #include <array>
 #include <functional>
@@ -29,7 +30,8 @@ inline const std::array<std::string, 6> joint_names{
     "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"};
 inline constexpr double demo_step = 0.2;  // s between two points of the demo
 
-ModelPointer loadModel(const std::string &scene);
+// A gripper is attached to every robot named in "grippers" (prefix of its names, e.g. "real_").
+ModelPointer loadModel(const std::string &scene, const std::vector<std::string> &grippers = {});
 int findId(const mjModel &model, mjtObj type, const std::string &name);
 std::array<double, 4> quaternion(const double *matrix);
 
@@ -57,16 +59,22 @@ public:
         double error;  // m
     };
 
-    explicit Controller(double lowest = 0.05);
+    explicit Controller(double lowest = 0.05, bool gripper = true);
 
     mjModel &model() { return *model_; }
     mjData &data() { return *data_; }
     const std::optional<Joints> &real() const { return real_; }
     const Joints &target() const { return target_; }
+    bool hasGripper() const { return real_gripper_.has_value(); }
+    double realWidth() const { return real_width_; }  // m between the fingertips
+    double targetWidth() const { return target_width_; }
+    // Fingertips of the closed gripper, or the flange without a gripper.
     const double *toolPosition() const { return data_->site_xpos + 3 * tool_; }
 
     void setReal(const Joints &joints) { real_ = joints; }
     void setTarget(const Joints &joints) { target_ = joints; }
+    void setRealWidth(double width) { real_width_ = width; }
+    void setTargetWidth(double width) { target_width_ = width; }
     void apply();
     void snapMarker();
     void resetTarget();
@@ -83,7 +91,7 @@ public:
 
     Problem checkTarget() const;
     Problem checkMove(const Joints &from, const Joints &to);
-    Problem checkPath(const Path &path, double step = demo_step);
+    Problem checkPath(const Path &path, double step = demo_step, const std::vector<double> &widths = {});
 
     bool blocks(const Position &camera, const Footprint &object) const;
     bool hides(const std::optional<Position> &camera, const Footprint &object) const;
@@ -114,6 +122,8 @@ private:
     int tool_, real_tool_, marker_body_, marker_;
     std::vector<int> height_bodies_, hand_bodies_, ghost_geoms_;
     double lowest_;
+    std::optional<GripperModel> real_gripper_, target_gripper_;
+    double real_width_ = widest_grip, target_width_ = widest_grip;
     std::optional<Joints> real_;
     Joints target_;
     std::vector<mjtNum> sliders_;

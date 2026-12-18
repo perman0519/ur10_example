@@ -1,4 +1,4 @@
-#include "network.hpp"
+#include "ur10_bridge/network.hpp"
 #include <cctype>
 #include <cerrno>
 #include <chrono>

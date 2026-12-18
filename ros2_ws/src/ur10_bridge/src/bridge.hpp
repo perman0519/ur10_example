@@ -1,7 +1,10 @@
 #pragma once
-#include "network.hpp"
 #include "ur10_bridge/checks.hpp"
+#include "ur10_bridge/gripper.hpp"
+#include "ur10_bridge/network.hpp"
 #include <atomic>
+#include <deque>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -21,7 +24,7 @@ struct Config {
     double min_duration;    // s
     double path_tolerance;  // rad behind the plan before the controller aborts
     bool require_program, mock;
-    std::string robot_ip, udp_host, command_host;
+    std::string robot_ip, gripper_ip, udp_host, command_host;
     int udp_port, command_port;
 
     static Config fromEnvironment();
@@ -50,9 +53,17 @@ private:
 
     void execute(const Json &command);
     void move(const Json &target, const Json &id);
-    void play(const Json &points, const Json &dt, const Json &id);
+    void play(const Json &command, const Json &id);
+    void grip(const Json &command, const Json &id);
+    void startGrip(const Grip &grip);
+    void finishGrip();
+    void fail(const std::string &reason);
     void stop();
+    bool moving() const;
+    void checkIdle() const;
     Joints readyPosition() const;
+    void checkGripper() const;
+    Json gripperStatus() const;
     void sendGoal(std::vector<Point> points, const std::string &text, const Json &id);
 
     bool frozen() const;
@@ -63,6 +74,11 @@ private:
     void publish(Json message);
     void sendStatus();
     void report();
+
+    struct Leg {
+        Grip grip;  // done before the points
+        std::vector<Point> points;
+    };
 
     const Config config_;
     const sockaddr_in destination_;
@@ -75,6 +91,9 @@ private:
     Goal::SharedPtr goal_;
     std::string goal_state_ = "idle", message_ = "ready";
     bool cancel_requested_ = false;
+    std::deque<Leg> legs_;  // rest of the trajectory
+    bool gripping_ = false;
+    double grip_started_ = 0;  // s
     Json last_id_, reply_;
     int joint_messages_ = 0;
 
@@ -85,7 +104,8 @@ private:
     rclcpp::CallbackGroup::SharedPtr service_group_;
     rclcpp::Service<Trigger>::SharedPtr start_program_;
     rclcpp_action::Client<Follow>::SharedPtr controller_;
-    rclcpp::TimerBase::SharedPtr status_timer_, report_timer_;
+    rclcpp::TimerBase::SharedPtr status_timer_, report_timer_, grip_timer_;
+    std::unique_ptr<Gripper> gripper_;
     std::atomic<bool> running_ = true;
     std::thread udp_thread_;
 };
