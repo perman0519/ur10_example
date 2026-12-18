@@ -7,7 +7,7 @@ namespace ur10 {
 double monotonicSeconds();
 
 struct HandSample {
-    uint64_t seq = 0, track = 0;
+    uint64_t seq = 0, track = 0, camera_session = 0;
     double timestamp = 0, confidence = 0;
     bool tracking = false;
     double x = 0, y = 0, scale = 0, roll = 0, pinch = 0;

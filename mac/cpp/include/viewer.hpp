@@ -1,6 +1,7 @@
 #pragma once
 #include "common.hpp"
 #include "text_panel.hpp"
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -29,6 +30,7 @@ public:
     void pace(double started);                      // wait until the next frame is due
     void showPanels(const std::vector<Panel> &panels);
     std::optional<int> nextKey() { return keys_.pop(); }
+    bool spaceHeld() const;
     void pressKey(int key) { keys_.push(key); }
     void setCamera(const std::array<double, 3> &look_at, double distance, double azimuth, double elevation);
 
@@ -43,6 +45,7 @@ private:
     mjvCamera camera_{};
     mjvOption options_{};
     Mailbox<int> keys_;
+    std::atomic<int64_t> space_heartbeat_{0};
     std::unique_ptr<mujoco::Simulate> simulate_;
 
     PanelPainter painter_;

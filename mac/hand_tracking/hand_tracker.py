@@ -1,5 +1,6 @@
 """Local MediaPipe Tasks sender. Only the pose leaves the capture loop."""
 import json
+import os
 from pathlib import Path
 import socket
 import time
@@ -20,6 +21,7 @@ class Sender:
         self.address = ("127.0.0.1", port)
         self.seq = time.monotonic_ns()
         self.track = self.seq
+        self.camera_session = 0
 
     def send(self, timestamp, pose=None, confidence=0.0):
         self.seq += 1
@@ -27,6 +29,8 @@ class Sender:
             self.track = self.seq  # Detect reacquisition even if the LOST datagram is dropped.
         packet = dict(version=1, seq=self.seq, timestamp=timestamp, track=self.track,
                       tracking=pose is not None, confidence=confidence, hand=pose)
+        if self.camera_session:
+            packet["camera_session"] = self.camera_session
         self.socket.sendto(json.dumps(packet, allow_nan=False).encode(), self.address)
 
 
@@ -71,6 +75,7 @@ def camera(config, sender):
     import cv2
     import mediapipe as mp
 
+    sender.camera_session = int(os.environ.get("HAND_CAMERA_SESSION", "0"))
     selector = Selector()
     smooth = PoseFilter(config["ema_seconds"])
     threshold = config["min_confidence"]

@@ -16,13 +16,31 @@ constexpr double draw_gap = 0.004;  // s per frame in which the lock is free: en
 constexpr int gap = 12;             // px around the panels
 constexpr int max_shapes = 200;
 
+int64_t millis() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 class KeyAdapter : public mujoco::GlfwAdapter {
 public:
-    KeyAdapter(Mailbox<int> &keys, const std::vector<int> &reserved) : keys_(keys), reserved_(reserved) {}
+    KeyAdapter(Mailbox<int> &keys, const std::vector<int> &reserved, std::atomic<int64_t> &heartbeat)
+        : keys_(keys), reserved_(reserved), heartbeat_(heartbeat) {}
+
+    void PollEvents() override {
+        GlfwAdapter::PollEvents();
+        if (holding_) heartbeat_ = millis();
+    }
 
 protected:
     void OnKey(int key, int scancode, int action) override {
         if (std::ranges::find(reserved_, key) != reserved_.end()) {
+            if (key == GLFW_KEY_SPACE) {
+                if (action == GLFW_REPEAT) return;
+                holding_ = action == GLFW_PRESS;
+                // GLFW synthesizes key releases when a window loses focus.
+                heartbeat_ = holding_ ? millis() : 0;
+                if (!holding_) keys_.push(-key);
+            }
             if (IsKeyDownEvent(action)) keys_.push(key);
             return;
         }
@@ -33,6 +51,8 @@ protected:
 private:
     Mailbox<int> &keys_;
     std::vector<int> reserved_;
+    std::atomic<int64_t> &heartbeat_;
+    bool holding_ = false;
 };
 
 void sleepFor(double seconds) {
@@ -52,7 +72,7 @@ Viewer::Viewer(mjModel &model, mjData &data, const std::vector<int> &reserved_ke
     mjv_defaultOption(&options_);
     mjv_defaultScene(&scene);
     mjv_makeScene(&model_, &scene, max_shapes);
-    simulate_ = std::make_unique<mujoco::Simulate>(std::make_unique<KeyAdapter>(keys_, reserved_keys), &camera_, &options_,
+    simulate_ = std::make_unique<mujoco::Simulate>(std::make_unique<KeyAdapter>(keys_, reserved_keys, space_heartbeat_), &camera_, &options_,
                                                    &perturb, true);
     simulate_->user_scn = &scene;
 }
@@ -78,6 +98,11 @@ void Viewer::run(const std::function<void()> &program) {
     simulate_->RenderLoop();
     thread.join();
     if (failure) std::rethrow_exception(failure);
+}
+
+bool Viewer::spaceHeld() const {
+    const int64_t stamp = space_heartbeat_;
+    return stamp && millis() - stamp < 100;
 }
 
 bool Viewer::running() const {

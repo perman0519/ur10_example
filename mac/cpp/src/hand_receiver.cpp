@@ -32,6 +32,10 @@ std::optional<HandSample> parseHand(std::string_view packet) {
             return value.is_number() ? value.get<double>() : std::numeric_limits<double>::quiet_NaN();
         };
         HandSample h;
+        if (json.contains("camera_session")) {
+            if (!json.at("camera_session").is_number_unsigned()) return {};
+            h.camera_session = json.at("camera_session");
+        }
         h.seq = json.at("seq");
         h.track = json.value("track", uint64_t{0});
         h.timestamp = number(json, "timestamp");

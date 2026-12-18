@@ -74,9 +74,12 @@ target_link_libraries(ur10 PUBLIC mujoco simulate Eigen3::Eigen nlohmann_json::n
 
 add_library(hand_teleop STATIC src/hand_receiver.cpp src/hand_control.cpp)
 target_link_libraries(hand_teleop PUBLIC ur10)
-add_executable(mujoco_hand apps/mujoco_hand.cpp)
-target_link_libraries(mujoco_hand hand_teleop)
-target_compile_definitions(mujoco_hand PRIVATE HAND_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/../hand_tracking/config.json")
+foreach(app mujoco_hand mujoco_hand_remote)
+  add_executable(${app} apps/${app}.cpp)
+  target_link_libraries(${app} hand_teleop)
+  target_compile_definitions(${app} PRIVATE HAND_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/../hand_tracking/config.json")
+endforeach()
+target_include_directories(mujoco_hand_remote SYSTEM PRIVATE ${Boost_INCLUDE_DIRS})
 
 foreach(app mujoco_control mujoco_mirror monitor)
   add_executable(${app} apps/${app}.cpp)
