@@ -82,7 +82,7 @@ public:
     bool slidersMoved() const;
     void applySliders();
     bool markerSelected(const mjvPerturb &perturb) const { return perturb.active && perturb.select == marker_body_; }
-    double followMarker();  // IK towards the dragged marker, returns the remaining distance (m)
+    double followMarker(double position_tolerance = 1e-4, double rotation_tolerance = 1e-3);  // IK towards the dragged marker, returns the remaining distance (m)
 
     IkResult solve(const Joints &seed, const Vector3 &position, const std::array<double, 4> &rotation,
                    const IkOptions &options);

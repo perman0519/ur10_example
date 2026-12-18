@@ -4,6 +4,7 @@ from pathlib import Path
 import socket
 import time
 
+from filters import PoseFilter
 from gesture import Selector
 
 ROOT = Path(__file__).resolve().parent
@@ -44,6 +45,7 @@ def camera(config, sender):
     import mediapipe as mp
 
     selector = Selector()
+    smooth = PoseFilter(config["ema_seconds"])
     threshold = config["min_confidence"]
     with landmarker(mp, threshold) as detector:
         capture = cv2.VideoCapture(config["camera"], cv2.CAP_AVFOUNDATION)
@@ -63,10 +65,10 @@ def camera(config, sender):
                                  data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                 result = detector.detect_for_video(image, int(now * 1000))
                 hand = selector.select(result, frame.shape[1] / frame.shape[0], threshold)
-                if hand:
-                    sender.send(now, hand.pose, hand.confidence)
-                else:
-                    sender.send(now)
+                if now - smooth.last >= config["timeout_ms"] / 1000:
+                    smooth.update(now, None)
+                pose = smooth.update(now, hand.pose if hand else None)
+                sender.send(now, pose, hand.confidence if hand else 0.0)
         finally:
             capture.release()
 

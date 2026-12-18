@@ -256,11 +256,11 @@ Controller::IkResult Controller::solve(const Joints &seed, const Vector3 &positi
     return {joints, error.head<3>().norm()};
 }
 
-double Controller::followMarker() {
+double Controller::followMarker(double position_tolerance, double rotation_tolerance) {
     Vector3 position(data_->mocap_pos + 3 * marker_);
     std::array<double, 4> rotation;
     std::copy_n(data_->mocap_quat + 4 * marker_, 4, rotation.begin());
-    const auto result = solve(target_, position, rotation, {20, 1e-4, 1e-3, 0.05 * 0.05, [this](const Joints &joints, const Joints &step) {
+    const auto result = solve(target_, position, rotation, {20, position_tolerance, rotation_tolerance, 0.05 * 0.05, [this](const Joints &joints, const Joints &step) {
         const double scale = std::min(1.0, 0.1 / std::max(step.norm(), 1e-12));
         return Joints((joints + scale * step).cwiseMax(lower_).cwiseMin(upper_));
     }});

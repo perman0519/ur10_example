@@ -7,7 +7,13 @@ namespace {
 Vector3 axis(const Json &config, const char *name) {
     const auto &a = config.at(name);
     if (!a.is_array() || a.size() != 3) throw std::invalid_argument(name);
-    return Vector3(a.get<std::array<double, 3>>().data());
+    const Vector3 v(a.get<std::array<double, 3>>().data());
+    if (!v.allFinite() || v.norm() > 10) throw std::invalid_argument(name);
+    return v;
+}
+
+Vector3 limited(const Vector3 &v, double limit) {
+    return v * std::min(1.0, limit / std::max(1e-12, v.norm()));
 }
 }
 
@@ -19,11 +25,22 @@ HandSettings HandSettings::read(const Json &config) {
     s.hz = config.at("control_hz");
     s.right = axis(config, "right");
     s.up = axis(config, "up");
+    s.forward = axis(config, "forward");
+    s.lower = axis(config, "workspace_min");
+    s.upper = axis(config, "workspace_max");
+    s.depth = config.at("depth_enabled");
+    s.roll = config.at("roll_enabled");
+    s.roll_speed = config.at("roll_speed");
+    s.dead_zone = config.at("dead_zone");
+    s.acceleration = config.at("max_acceleration");
     s.speed = config.at("max_speed");
     s.closed = config.at("pinch_closed");
     s.open = config.at("pinch_open");
     s.grip_speed = config.at("grip_speed");
-    if (!(s.port > 0 && s.port <= 65535 && s.timeout > 0 && s.timeout <= 2 && s.confidence >= 0 &&
+    if (!(config.at("port").is_number_unsigned() && config.at("port") <= 65535 &&
+          (s.lower.array() < s.upper.array()).all() && s.dead_zone >= 0 && s.dead_zone <= 0.05 &&
+          s.acceleration > 0 && s.acceleration <= 10 && s.roll_speed > 0 && s.roll_speed <= pi &&
+          s.port > 0 && s.port <= 65535 && s.timeout > 0 && s.timeout <= 2 && s.confidence >= 0 &&
           s.confidence <= 1 && s.hz >= 10 && s.hz <= 240 && s.speed > 0 && s.speed <= 1 &&
           s.grip_speed > 0 && s.grip_speed <= 1 && s.closed >= 0 && s.closed < s.open && s.open <= 3))
         throw std::invalid_argument("invalid hand control settings");
@@ -43,6 +60,9 @@ void HandControl::reset() {
     robot_.setTargetWidth(widest_grip);
     robot_.apply();
     if (auto problem = robot_.checkTarget()) throw std::runtime_error("unsafe home: " + *problem);
+    if ((robot_.tool().array() < settings_.lower.array()).any() ||
+        (robot_.tool().array() > settings_.upper.array()).any())
+        throw std::invalid_argument("workspace excludes home TCP");
     pause();
     error_ = 0;
     warning_.clear();
@@ -52,11 +72,15 @@ void HandControl::pause() {
     enabled_ = false;
     goal_ = robot_.tool();
     robot_.snapMarker();
+    mj_kinematics(&robot_.model(), &robot_.data());
 }
 
 void HandControl::center() {
     reference_ = *hand_;
     origin_ = goal_ = robot_.tool();
+    velocity_.setZero();
+    roll_ = desired_roll_ = 0;
+    last_roll_ = reference_.roll;
     rotation_ = quaternion(robot_.toolRotation().data());
     error_ = 0;
     warning_.clear();
@@ -71,6 +95,16 @@ void HandControl::action(HandAction key) {
     switch (key) {
         case HandAction::reset: reset(); break;
         case HandAction::grip: grip_ = !grip_; break;
+        case HandAction::depth:
+        case HandAction::roll:
+        case HandAction::faster:
+        case HandAction::slower:
+            if (key == HandAction::depth) settings_.depth = !settings_.depth;
+            if (key == HandAction::roll) settings_.roll = !settings_.roll;
+            if (key == HandAction::faster) gain_ = std::min(3.0, gain_ * 1.2);
+            if (key == HandAction::slower) gain_ = std::max(0.1, gain_ / 1.2);
+            if (enabled_) center();
+            break;
         case HandAction::toggle:
             if (enabled_) pause();
             else if (tracking()) {
@@ -84,16 +118,53 @@ void HandControl::action(HandAction key) {
     }
 }
 
+Vector3 HandControl::limitPosition(const Vector3 &wanted) {
+    const Vector3 bounded = wanted.cwiseMax(settings_.lower).cwiseMin(settings_.upper);
+    if (bounded != wanted) warning_ = "Workspace limit";
+    return bounded;
+}
+
+std::array<double, 4> HandControl::orientation(double dt) {
+    if (!settings_.roll) return rotation_;
+    // Unwrap successive angles before limiting travel, including at the +/-pi seam.
+    const double change = std::remainder(hand_->roll - last_roll_, 2 * pi);
+    last_roll_ = hand_->roll;
+    if (std::abs(change) > 0.9) {
+        warning_ = "Roll discontinuity";
+        pause();
+        return rotation_;
+    }
+    desired_roll_ += change;
+    const double limit = settings_.roll_speed * dt;
+    const double target = std::clamp(desired_roll_, -pi / 2, pi / 2);
+    roll_ += std::clamp(target - roll_, -limit, limit);
+    const double local[] = {std::cos(roll_ / 2), 0, 0, std::sin(roll_ / 2)};
+    std::array<double, 4> result;
+    mju_mulQuat(result.data(), rotation_.data(), local);
+    return result;
+}
+
 void HandControl::step(double dt) {
     if (!enabled_ || !(dt > 0)) return;
     const auto &s = settings_;
     dt = std::min(dt, 1.5 / s.hz);
-    goal_ = origin_ + s.right * (hand_->x - reference_.x) + s.up * (reference_.y - hand_->y);
+    warning_.clear();
+    const auto rotation = orientation(dt);
+    if (!enabled_) return;
+    const double depth = s.depth ? hand_->scale / reference_.scale - 1 : 0;
+    const Vector3 wanted = limitPosition(origin_ + gain_ * (
+        s.right * (hand_->x - reference_.x) + s.up * (reference_.y - hand_->y) + s.forward * depth));
+    if ((wanted - goal_).norm() >= s.dead_zone) goal_ = wanted;
+
+    // Decelerate before the goal. Limit the norm even on diagonal motion and reversals.
     const Vector3 delta = goal_ - robot_.tool();
+    const double braking = std::sqrt(2 * s.acceleration * delta.norm());
+    const Vector3 requested = limited(10 * delta, std::min(s.speed, braking));
+    velocity_ += limited(requested - velocity_, s.acceleration * dt);
+    const Vector3 position = limitPosition(robot_.tool() + velocity_ * dt);
     const double width = widest_grip * std::clamp((hand_->pinch - s.closed) / (s.open - s.closed), 0.0, 1.0);
     const double old = robot_.targetWidth();
-    move(robot_.tool() + delta * std::min(1.0, s.speed * dt / std::max(1e-12, delta.norm())),
-         rotation_, grip_ ? old + std::clamp(width - old, -s.grip_speed * dt, s.grip_speed * dt) : old);
+    move(position, rotation, grip_ ? old + std::clamp(width - old, -s.grip_speed * dt, s.grip_speed * dt) : old);
 }
 
 void HandControl::move(const Vector3 &position, const std::array<double, 4> &rotation, double width) {
@@ -103,17 +174,22 @@ void HandControl::move(const Vector3 &position, const std::array<double, 4> &rot
     mju_copy3(data.mocap_pos + 3 * marker_, position.data());
     mju_copy4(data.mocap_quat + 4 * marker_, rotation.data());
     robot_.setTargetWidth(width);
-    robot_.followMarker();
+    robot_.followMarker(1e-6, 1e-5);
     error_ = (position - robot_.tool()).norm();
-    warning_ = robot_.checkTarget().value_or("");
-    if (!robot_.target().allFinite() || !(error_ < 0.0002)) warning_ = "IK failed";
-    if (!warning_.empty()) {
+    Vector3 turn;
+    mju_subQuat(turn.data(), rotation.data(), quaternion(robot_.toolRotation().data()).data());
+    auto problem = robot_.checkTarget();
+    if (!robot_.target().allFinite() || !(error_ < 0.0001 && turn.norm() < 0.001) ||
+        (robot_.target() - previous).cwiseAbs().maxCoeff() > radians(2)) problem = "IK failed";
+    if (problem) {
+        warning_ = *problem;
         robot_.setTarget(previous);
         robot_.setTargetWidth(old_width);
         robot_.apply();
         pause();
     } else {
         mju_copy3(data.mocap_pos + 3 * marker_, goal_.data());
+        mj_kinematics(&robot_.model(), &data);
     }
 }
 }
