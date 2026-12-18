@@ -24,7 +24,8 @@ Status parseStatus(const std::string &text) {
         const auto position = numbers<3>(entry["xyz_mm"]), size = numbers<3>(entry["size_mm"]);
         const auto box = numbers<4>(entry["box_px"]);
         status.objects.push_back({entry["id"].as<int64_t>(), cv::Rect(box[0], box[1], box[2], box[3]),
-                                  position[0] / 1000, position[1] / 1000, size[2] / 1000});
+                                  position[0] / 1000, position[1] / 1000, size[2] / 1000,
+                                  entry["name"] ? std::optional(entry["name"].as<std::string>()) : std::nullopt});
     }
     return status;
 }

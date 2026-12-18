@@ -16,7 +16,8 @@ struct Found {
     std::string name;
     double confidence;
     cv::Rect2f box;
-    Outline outline;
+    Outline outline;    // all parts
+    Outline body = {};  // the largest part
 };
 
 struct Name {
@@ -31,6 +32,12 @@ struct Crop {
 
 Crop crop(const cv::Mat &image, const cv::Rect &object);
 double overlap(const cv::Rect2f &first, const cv::Rect2f &second);  // intersection / union
+// Rectangle of the given length / width around an outline whose lower part may be hidden by the gripper. The end away
+// from the bottom of the picture is trusted, the other one follows from the proportions.
+cv::RotatedRect knownRectangle(const Outline &outline, double proportion);
+// Compares the short side of an outline with the size the object has at this distance. Part of it may be hidden.
+bool plausibleSize(const Outline &outline, double width, double focal, double distance);
+bool inside(const cv::Rect2f &box, const cv::Rect2f &area);  // nearly all of the box
 Name bestName(const std::vector<Found> &found, const cv::Rect2f &object);
 
 // Smoothed class confidence of every object. An object has a name when several looks agree.

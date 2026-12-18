@@ -11,6 +11,7 @@ struct Measured {
     int64_t id;
     cv::Rect box;         // px in the D435i picture
     double x, y, height;  // m
+    std::optional<std::string> name = {};  // known from its size
 };
 
 struct Track : Footprint {

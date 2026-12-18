@@ -86,12 +86,13 @@ torch::Tensor drawMasks(const torch::Tensor &prototypes, const torch::Tensor &co
     return resize(masks, image.height, image.width)[0].gt(0).to(torch::kUInt8).mul(255).cpu().contiguous();
 }
 
-Outline outlineOf(const cv::Mat &mask) {
+void trace(const cv::Mat &mask, Found &found) {
     std::vector<std::vector<cv::Point>> contours;
     cv::findContours(mask, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
-    Outline outline;
-    for (const auto &contour : contours) outline.insert(outline.end(), contour.begin(), contour.end());
-    return outline;
+    if (contours.empty()) return;
+    for (const auto &contour : contours) found.outline.insert(found.outline.end(), contour.begin(), contour.end());
+    const auto largest = std::ranges::max_element(contours, {}, [](const auto &contour) { return cv::contourArea(contour); });
+    found.body.assign(largest->begin(), largest->end());
 }
 }
 
@@ -161,7 +162,7 @@ std::vector<std::vector<Found>> Detector::detect(const std::vector<cv::Mat> &ima
             cv::Mat inside = cv::Mat::zeros(image, CV_8U);
             const cv::Rect area(first, last);
             mask(area).copyTo(inside(area));
-            found.outline = outlineOf(inside);
+            trace(inside, found);
             if (!found.outline.empty()) result[index].push_back(std::move(found));
         }
     }

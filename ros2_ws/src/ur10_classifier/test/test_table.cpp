@@ -41,6 +41,42 @@ protected:
     TableSearch search{"C920", 1001, markers, heights};
 };
 
+TEST(Geometry, SizeAtDistance) {
+    auto upright = [](float width, float height) { return Outline{{0, 0}, {width, 0}, {width, height}, {0, height}}; };
+    EXPECT_TRUE(plausibleSize(upright(165, 200), 0.058, 614, 0.217));
+    EXPECT_TRUE(plausibleSize(upright(60, 108), 0.058, 614, 0.6));
+    EXPECT_FALSE(plausibleSize(upright(46, 25), 0.058, 614, 0.217));
+    EXPECT_FALSE(plausibleSize(upright(400, 400), 0.058, 614, 0.217));
+    EXPECT_FALSE(plausibleSize(upright(165, 200), 0.058, 614, -0.1));
+}
+
+TEST(Geometry, FingerArea) {
+    const cv::Rect2f finger(110, 240, 220, 240);
+    EXPECT_TRUE(inside({251, 258, 66, 41}, finger));
+    EXPECT_FALSE(inside({346, 104, 194, 198}, finger));
+    EXPECT_FALSE(inside({200, 100, 120, 200}, finger));
+}
+
+TEST(Geometry, KnownRectangle) {
+    const double proportion = 104.0 / 58;
+    for (double degrees : {0.0, 35.0, 90.0, -60.0}) {
+        const cv::RotatedRect whole({300, 200}, {208, 116}, float(degrees));
+        Outline corners(4);
+        whole.points(corners.data());
+        const auto box = knownRectangle(corners, proportion);
+        EXPECT_LT(cv::norm(box.center - whole.center), 1);
+        EXPECT_NEAR(box.size.area(), whole.size.area(), 200);
+    }
+    for (double visible : {200.0, 150.0, 120.0}) {
+        const float top = 100, left = 250;
+        const auto box = knownRectangle({{left, top}, {left + 116, top}, {left + 116, float(top + visible)},
+                                         {left, float(top + visible)}}, proportion);
+        EXPECT_NEAR(box.center.x, left + 58, 1);
+        EXPECT_NEAR(box.center.y, top + 104, 1);
+        EXPECT_NEAR(box.size.width, 208, 1);
+    }
+}
+
 TEST(Geometry, PoseFromOneOutline) {
     for (const auto &[x, y, yaw] : {std::tuple{-0.45, 0.15, 0.8}, {-0.35, -0.2, -0.4}, {-0.5, 0.0, 1.4}}) {
         const auto pose = footprint(testCamera(), outlineOf(testCamera(), x, y, yaw), 0.027);

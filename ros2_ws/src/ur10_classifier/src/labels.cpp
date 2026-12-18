@@ -1,5 +1,7 @@
 #include "ur10_classifier/labels.hpp"
 #include <algorithm>
+#include <cmath>
+#include <utility>
 #include <opencv2/imgproc.hpp>
 
 namespace classifier {
@@ -11,6 +13,7 @@ constexpr double accept = 0.5;        // smoothed confidence needed for a name
 constexpr double gain = 0.4;          // weight of a new look
 constexpr double known_period = 2.0, new_period = 0.3;  // s between looks at a named / unnamed object
 constexpr double forget_after = 3.0;  // s
+constexpr double nearly_square = 1.2; // longer / shorter side
 }
 
 Crop crop(const cv::Mat &image, const cv::Rect &object) {
@@ -28,6 +31,35 @@ Crop crop(const cv::Mat &image, const cv::Rect &object) {
 double overlap(const cv::Rect2f &first, const cv::Rect2f &second) {
     const double common = (first & second).area();
     return common > 0 ? common / (first.area() + second.area() - common) : 0;
+}
+
+cv::RotatedRect knownRectangle(const Outline &outline, double proportion) {
+    const cv::RotatedRect tight = cv::minAreaRect(outline);
+    const double angle = tight.angle * CV_PI / 180;
+    cv::Point2d along(std::cos(angle), std::sin(angle)), across(-along.y, along.x);
+    double length = tight.size.width, width = tight.size.height;
+    const bool unclear = std::max(length, width) < nearly_square * std::min(length, width);
+    if (unclear ? std::abs(across.y) > std::abs(along.y) : width > length) {
+        std::swap(length, width);
+        along = std::exchange(across, -along);
+    }
+    if (along.y > 0) along = -along;
+    const cv::Point2d end = cv::Point2d(tight.center) + along * (length / 2);
+    width = std::max(width, length / proportion);
+    length = width * proportion;
+    const cv::Point2d center = end - along * (length / 2);
+    return {center, cv::Size2f(length, width), float(std::atan2(along.y, along.x) * 180 / CV_PI)};
+}
+
+bool plausibleSize(const Outline &outline, double width, double focal, double distance) {
+    if (distance <= 0) return false;
+    const cv::Size2f size = cv::minAreaRect(outline).size;
+    const double ratio = std::min(size.width, size.height) * distance / (width * focal);
+    return ratio > 0.55 && ratio < 1.6;
+}
+
+bool inside(const cv::Rect2f &box, const cv::Rect2f &area) {
+    return (box & area).area() > 0.85f * box.area();
 }
 
 Name bestName(const std::vector<Found> &found, const cv::Rect2f &object) {

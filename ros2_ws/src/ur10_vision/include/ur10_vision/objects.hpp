@@ -87,6 +87,7 @@ class ObjectTracker {
 public:
     ObjectTracker(double gate_m, double still_m, double gain, int confirm_frames = 1);
     const std::vector<Track> &update(const std::vector<Object> &objects, double stamp);
+    const std::vector<Track> &latest() const { return tracks; }
     void clear() { tracks.clear(); }
 };
 }

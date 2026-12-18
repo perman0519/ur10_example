@@ -12,6 +12,7 @@
 #include <tf2_ros/buffer.hpp>
 #include <tf2_ros/transform_listener.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
+#include <algorithm>
 #include <chrono>
 
 namespace vision {
@@ -42,7 +43,10 @@ class ObjectNode : public rclcpp::Node {
     rclcpp::Subscription<Info>::SharedPtr depth_infos, webcam_infos;
     rclcpp::Subscription<Text>::SharedPtr calibration, label_input;
     std::map<unsigned, std::string> names;
-    struct Outline { std::string title; bool webcam; std::vector<cv::Point> points; };
+    struct Outline { std::string title; bool webcam; std::vector<cv::Point> points; unsigned match; std::optional<Object> box; };
+    std::map<unsigned, std::string> kinds;
+    std::map<std::string, std::array<double,3>> known_sizes;
+    std::map<unsigned, std::string> identified;  // track -> name, kept as long as the track
     std::vector<Outline> outlines;
     double labelled = 0;
     rclcpp::Publisher<ObjectsMessage>::SharedPtr output;
@@ -71,20 +75,65 @@ class ObjectNode : public rclcpp::Node {
                 return entry["name"].as<std::string>() + cv::format(" %.2f", entry["conf"].as<double>());
             };
             names.clear();
+            kinds.clear();
             outlines.clear();
-            for (const auto &entry : data["objects"])
-                if (!entry["name"].IsNull()) names[entry["id"].as<unsigned>()] = title(entry);
+            for (const auto &entry : data["objects"]) {
+                if (entry["name"].IsNull()) continue;
+                names[entry["id"].as<unsigned>()] = title(entry);
+                kinds[entry["id"].as<unsigned>()] = entry["name"].as<std::string>();
+            }
             for (const auto &entry : data["webcam"]) {
                 std::vector<cv::Point> outline;
                 for (const auto &point : entry["outline"]) outline.emplace_back(point[0].as<int>(), point[1].as<int>());
                 if (outline.size() >= 3)
-                    outlines.push_back({title(entry), entry["camera"].as<std::string>("C920") == "C920", outline});
+                    outlines.push_back({title(entry), entry["camera"].as<std::string>("C920") == "C920", outline,
+                                        entry["match"].IsNull() ? 0u : entry["match"].as<unsigned>(), knownBox(entry)});
             }
             labelled = now().seconds();
         } catch (const YAML::Exception &) {
             names.clear();
+            kinds.clear();
             outlines.clear();
         }
+    }
+
+    static Object resized(Object object, const std::array<double,3> &size) {
+        object.size = {size[0], size[1], size[2]};
+        object.height = size[2];
+        object.center.z() = size[2] / 2;
+        return object;
+    }
+
+    std::optional<Object> knownBox(const YAML::Node &entry) const {
+        const auto size = known_sizes.find(entry["name"].as<std::string>());
+        if (size == known_sizes.end()) return std::nullopt;
+        Object object;
+        object.center = {entry["x"].as<double>(), entry["y"].as<double>(), 0};
+        object.yaw = entry["yaw"].as<double>();
+        return resized(object, size->second);
+    }
+
+    // By the name YOLO gave it, else a tall object is compared with the known tall ones.
+    void identify(const std::vector<Track> &tracks) {
+        std::map<unsigned, std::string> current;
+        for (const auto &track : tracks) {
+            const auto named = kinds.find(track.id);
+            const auto before = identified.find(track.id);
+            if (labelsFresh() && named != kinds.end()) current[track.id] = named->second;
+            else if (before != identified.end()) current[track.id] = before->second;
+            else
+                for (const auto &[name, size] : known_sizes)
+                    if (size[2] > 0.06 && std::abs(track.object.height - size[2]) < 0.04 &&
+                        track.object.size.x() > 0.6 * size[0] && track.object.size.x() < 2 * size[0])
+                        current[track.id] = name;
+        }
+        identified = std::move(current);
+    }
+
+    Object shown(const Track &track) const {
+        const auto name = identified.find(track.id);
+        const auto size = name == identified.end() ? known_sizes.end() : known_sizes.find(name->second);
+        return size == known_sizes.end() ? track.object : resized(track.object, size->second);
     }
 
     bool calibrated(const std::string &name, int64_t stamp) const {
@@ -113,7 +162,7 @@ class ObjectNode : public rclcpp::Node {
     bool labelsFresh() const { return std::abs(now().seconds() - labelled) < 2; }
 
     std::string describe(const Track &track) const {
-        const auto &object = track.object;
+        const auto object = shown(track);
         const auto name = names.find(track.id);
         // named objects go without the number: it counts up with every loss of sight, the Mac keeps its own
         const std::string title = labelsFresh() && name != names.end() ? name->second : cv::format("#%u ?", track.id);
@@ -129,7 +178,7 @@ class ObjectNode : public rclcpp::Node {
         clear.action = Marker::DELETEALL;
         array.markers.push_back(clear);
         for (const auto &track : tracks) {
-            const auto &object = track.object;
+            const auto object = shown(track);
             Marker marker;
             marker.header = clear.header;
             marker.ns = "box";
@@ -188,20 +237,30 @@ class ObjectNode : public rclcpp::Node {
         }
     }
 
+    static std::vector<cv::Point> drawBox(cv::Mat &image, const View &view, const Object &object) {
+        std::vector<cv::Point> corners;
+        for (const auto &pixel : projectPoints(boxCorners(object), view)) corners.emplace_back(pixel);
+        if (corners.size() != 8) return {};
+        for (int index = 0; index < 4; ++index) {
+            cv::line(image, corners[index], corners[(index+1)%4], {0,140,255}, 1, cv::LINE_AA);
+            cv::line(image, corners[index+4], corners[(index+1)%4+4], {0,140,255}, 2, cv::LINE_AA);
+            cv::line(image, corners[index], corners[index+4], {0,140,255}, 1, cv::LINE_AA);
+        }
+        return corners;
+    }
+
     void draw(cv::Mat &image, const View &view, const std::vector<Track> &tracks, bool second) const {
+        if (labelsFresh())
+            for (const auto &found : outlines)
+                if (found.webcam == second && found.box && std::none_of(tracks.begin(), tracks.end(), [&](const Track &track) {
+                        return track.id == found.match; })) drawBox(image, view, *found.box);
         for (const auto &track : tracks) {
             const auto &outline = second ? track.object.second_outline : track.object.outline;
             if (!outline.empty())
                 cv::polylines(image, std::vector<std::vector<cv::Point>>{outline}, true, {0,255,255}, 1, cv::LINE_AA);
-            std::vector<cv::Point> corners;
-            for (const auto &pixel : projectPoints(boxCorners(track.object), view)) corners.emplace_back(pixel);
-            if (corners.size() != 8) continue;
-            for (int index = 0; index < 4; ++index) {
-                cv::line(image, corners[index], corners[(index+1)%4], {0,140,255}, 1, cv::LINE_AA);
-                cv::line(image, corners[index+4], corners[(index+1)%4+4], {0,140,255}, 2, cv::LINE_AA);
-                cv::line(image, corners[index], corners[index+4], {0,140,255}, 1, cv::LINE_AA);
-            }
-            const auto &center = track.object.center;
+            const auto corners = drawBox(image, view, shown(track));
+            if (corners.empty()) continue;
+            const auto center = shown(track).center;
             const auto mark = projectPoints({{center.x(), center.y(), center.z()}}, view);
             if (mark.size() == 1) cv::drawMarker(image, mark[0], {0,0,255}, cv::MARKER_CROSS, 14, 2);
             caption(image, describe(track), cv::boundingRect(corners), {255,255,255});
@@ -264,6 +323,7 @@ class ObjectNode : public rclcpp::Node {
             std::vector<Track> tracks;
             for (const auto &track : tracker->update(objects, time.seconds()))
                 if (track.confirmed && track.seen == time.seconds()) tracks.push_back(track);
+            identify(tracker->latest());
 
             ObjectsMessage result;
             result.header.frame_id = "base";
@@ -275,7 +335,8 @@ class ObjectNode : public rclcpp::Node {
                  << YAML::Key << "c920" << YAML::Value << (secondary ? "ok" : reason)
                  << YAML::Key << "objects" << YAML::Value << YAML::BeginSeq;
             for (const auto &track : tracks) {
-                const auto &object = track.object;
+                const auto object = shown(track);
+                const auto name = identified.find(track.id);
                 const cv::Rect box = cv::boundingRect(object.outline);
                 ObjectMessage entry;
                 entry.id = track.id;
@@ -303,7 +364,9 @@ class ObjectNode : public rclcpp::Node {
                             object.size.y()*1000, object.size.z()*1000)
                      << YAML::Key << "yaw_deg" << YAML::Value << cv::format("%.1f", entry.yaw_deg)
                      << YAML::Key << "box_px" << YAML::Value << cv::format("%d %d %d %d", box.x, box.y, box.width, box.height)
-                     << YAML::Key << "views" << YAML::Value << object.views << YAML::EndMap;
+                     << YAML::Key << "views" << YAML::Value << object.views;
+                if (name != identified.end()) yaml << YAML::Key << "name" << YAML::Value << name->second;
+                yaml << YAML::EndMap;
             }
             const double elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
             yaml << YAML::EndSeq << YAML::Key << "processing_ms" << YAML::Value << cv::format("%.1f", elapsed) << YAML::EndMap;
@@ -352,6 +415,8 @@ public:
             corners[entry.first.as<int>()] = {xyz[0], xyz[1], xyz[2]};
         }
         localizer.emplace(options, corners);
+        known_sizes = YAML::LoadFile(declare_parameter("sizes", share + "/config/object_sizes.yaml"))
+            .as<std::map<std::string, std::array<double,3>>>();
         input = create_subscription<Rgbd>("/camera_sync/rgbd", rclcpp::QoS(1),
             [this](Rgbd::ConstSharedPtr frame) {
                 latest = frame;
