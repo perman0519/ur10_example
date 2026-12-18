@@ -72,6 +72,9 @@ target_compile_definitions(ur10 PRIVATE MODELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/
 target_compile_options(ur10 PUBLIC -Wall -Wextra)
 target_link_libraries(ur10 PUBLIC mujoco simulate Eigen3::Eigen nlohmann_json::nlohmann_json Threads::Threads)
 
+add_library(hand_teleop STATIC src/hand_receiver.cpp)
+target_link_libraries(hand_teleop PUBLIC ur10)
+
 foreach(app mujoco_control mujoco_mirror monitor)
   add_executable(${app} apps/${app}.cpp)
   target_link_libraries(${app} ur10)

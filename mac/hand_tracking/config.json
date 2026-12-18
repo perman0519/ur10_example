@@ -1,0 +1,7 @@
+{
+  "port": 9876,
+  "camera": 0,
+  "fps": 30,
+  "min_confidence": 0.6,
+  "timeout_ms": 200
+}

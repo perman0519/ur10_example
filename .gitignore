@@ -11,3 +11,6 @@ out/
 logs/
 .venv-fusion/
 mac/cpp/build/
+
+mac/hand_tracking/.venv/
+mac/hand_tracking/.cache/
