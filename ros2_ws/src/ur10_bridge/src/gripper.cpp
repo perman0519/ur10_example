@@ -52,8 +52,10 @@ bool Gripper::waiting() const {
     return command_ || running_;
 }
 
-void Gripper::move(const Grip &grip) {
+void Gripper::move(const Grip &grip, std::optional<double> deadline) {
     std::lock_guard lock(mutex_);
+    if (deadline && !(now() < *deadline)) return;
+    deadline_ = deadline;
     stop_ = false;
     command_ = grip;
 }
@@ -95,6 +97,7 @@ void Gripper::update() {
     {
         std::lock_guard lock(mutex_);
         halt = std::exchange(stop_, false);
+        if (deadline_ && now() >= *deadline_) command_.reset();
         if (state_.connected && state_.problem.empty() && !state_.busy && command_) {
             command = std::exchange(command_, std::nullopt);
             running_ = command;
@@ -120,6 +123,7 @@ void Gripper::update() {
 void Gripper::publish(const State &state) {
     std::lock_guard lock(mutex_);
     state_ = state;
+    state_.updated = now();
     if (!state.problem.empty()) command_.reset();
     if (running_ && (!state.problem.empty() || (!state.busy && now() - started_ > start_time))) running_.reset();
 }
@@ -129,6 +133,7 @@ void Gripper::simulate() {
     {
         std::lock_guard lock(mutex_);
         stop_ = false;
+        if (deadline_ && now() >= *deadline_) command_.reset();
         if (command_) {
             running_ = std::exchange(command_, std::nullopt);
             started_ = now();

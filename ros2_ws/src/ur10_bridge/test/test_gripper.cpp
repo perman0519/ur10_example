@@ -126,6 +126,17 @@ TEST(Gripper, WritesForceWidthAndControl) {
     EXPECT_DOUBLE_EQ(gripper.state().width, 0.05);
 }
 
+TEST(Gripper, RejectsExpiredHandCommand) {
+    ComputeBox box;
+    Gripper gripper("127.0.0.1", false, box.port);
+    ASSERT_TRUE(until([&] { return gripper.state().connected; }));
+    const auto stamp = gripper.state().updated;
+    gripper.move({0.095, 8}, stamp);
+    EXPECT_FALSE(gripper.waiting());
+    ASSERT_TRUE(until([&] { return gripper.state().updated > stamp; }));
+    EXPECT_EQ(box.get(2), 0);
+}
+
 TEST(Gripper, Stops) {
     ComputeBox box;
     Gripper gripper("127.0.0.1", false, box.port);
