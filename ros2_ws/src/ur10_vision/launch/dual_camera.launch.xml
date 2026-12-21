@@ -5,9 +5,10 @@
   <arg name="wrist" default="true"/>
   <arg name="config" default="$(find-pkg-share ur10_vision)/config/calibration.yaml"/>
   <arg name="table" default="$(find-pkg-share ur10_vision)/config/table_markers.yaml"/>
+  <arg name="foxglove" default="true"/>
   <arg name="foxglove_topics" default="['(?!(.*/(image_raw|image_rect_raw|[a-z_]*preview|debug_image)(/(theora|zstd))?|/camera_sync/(pair|rgbd)|.*/aligned_depth_to_color/[a-z_]+/compressed|.*/depth/image_rect_raw/.*|(?!.*/aligned_depth_to_color/).*/compressedDepth)$).*']"/>
   <set_parameters_from_file filename="$(find-pkg-share ur10_vision)/config/camera_jpeg.yaml"/>
-  <include file="$(find-pkg-share foxglove_bridge)/launch/foxglove_bridge_launch.xml">
+  <include file="$(find-pkg-share foxglove_bridge)/launch/foxglove_bridge_launch.xml" if="$(var foxglove)">
     <arg name="address" value="127.0.0.1"/>
     <arg name="message_backlog_size" value="32"/>
     <arg name="topic_whitelist" value="$(var foxglove_topics)"/>

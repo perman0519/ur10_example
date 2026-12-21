@@ -80,6 +80,26 @@ mac/cpp/build/mujoco_control --vision
 - **이동 중 Wi-Fi가 끊겨도 로봇은 받은 궤적을 끝까지 실행합니다.** 이때는 Space로 멈출 수 없으니 비상정지 버튼을 손 닿는 곳에 두세요.
 - 로봇 없이 시험할 때는 Jetson에서 `USE_MOCK=true ./run_robot.sh`로 실행합니다. 모의 모드에서는 실제 펜던트에 접속하지 않습니다.
 - Ubuntu PC나 Jetson에서 MuJoCo까지 모두 실행하는 구성(`linux/`, Docker 없음)은 [linux/README.md](linux/README.md)와 [linux/HANDOVER.md](linux/HANDOVER.md)를 보세요.
+
+### Jetson에서 MuJoCo 실행
+
+Jetson에서도 맥과 같은 C++ MuJoCo 화면과 키를 사용합니다. Jetson 빌드는 ROS 2 Jazzy에 직접 연결됩니다. ROS 작업 공간을 먼저 빌드하세요. [Jetson ROS 2 빌드 안내](ros2_ws/README.md)
+
+```bash
+sudo apt install build-essential cmake git libboost-dev libeigen3-dev libglfw3-dev nlohmann-json3-dev python3-venv
+./run_mujoco.sh build
+```
+
+Jetson 데스크톱의 터미널에서 실행하세요.
+
+```bash
+./run_mujoco.sh mirror --demo      # 실물 로봇 없이 창 확인
+./run_robot.sh                     # Jetson에서 ROS 드라이버와 로봇 브리지 시작
+./run_mujoco.sh mirror            # 실물 관절을 읽어 표시
+./run_mujoco.sh control           # 맥과 같은 Enter, Space 조작
+```
+
+물체 탐지를 쓰려면 `FOXGLOVE=false ./run_vision.sh`로 카메라 스택을 시작한 뒤 `./run_mujoco.sh control --vision`을 실행하세요. `./run_mujoco.sh monitor`로 터미널에서 관절과 탐지 결과를 확인할 수 있습니다.
 - 아래 0단계와 2단계의 맥 이더넷·Docker 내용은 **로봇을 맥에 직접 연결하던 예전 구성**입니다. 지금의 `mac/` 프로그램은 그 구성과 통신하지 않습니다.
 
 ## 0단계: 랜 연결과 네트워크 설정 (예전 구성: 맥 직결)

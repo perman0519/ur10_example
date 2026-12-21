@@ -49,6 +49,8 @@ ros2 run ur10_vision auto_calibration_node
 ros2 launch ur10_vision dual_camera.launch.xml
 ```
 
+Jetson 데스크톱에서 카메라와 감지 결과를 한 화면에 보려면 저장소 최상위에서 `./run_rviz.sh`를 실행하세요. RViz2 왼쪽에는 `base` 기준 격자, TF, 보정 마커와 3D 물체가 표시됩니다. 오른쪽에는 C920 컬러, D435i 컬러와 정렬 깊이, 물체 감지 오버레이가 열립니다. RViz2는 기존 카메라 노드가 발행하는 ROS 2 토픽을 구독합니다.
+
 기본 C920은 USB 이름(`/dev/v4l/by-id`의 C920)으로 찾으며 1280×720, YUYV 15 FPS 요청(현 기기 실제 10 FPS)이다. 전체 실행에 `pixel_format:=mjpeg2rgb`를 붙이면 15 FPS를 요청할 수 있다. `video_device:=/dev/v4l/by-id/...`와 `camera_info_url:=file:///절대경로/camera_c920.yaml`도 지원한다. 기본 파일은 Jetson의 `~/ur10_example/models/camera_c920.yaml`이다. D435i RGB·깊이는 848×480 15 FPS, align_depth 활성화. 실제 드라이버의 Point Cloud 파라미터는 `pointcloud__neon_.enable`이며 여기서는 건드리지 않는다.
 
 D435i는 `device_type`으로 고정해서 고르고 시작할 때 초기화한다. 그래도 가끔 깊이가 15 FPS가 아니라 약 30 FPS로 켜져 정렬 깊이가 1 Hz 안팎으로 떨어지고 `/objects/status`가 `RGB-D expired`가 된다(2026-12-18, 재시작 6번 중 1번, 원인 미확인). 이때는 `./run_vision.sh`를 다시 실행한다.

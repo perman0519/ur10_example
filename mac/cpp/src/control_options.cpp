@@ -22,7 +22,7 @@ constexpr const char *help = R"(Control the real UR10 from MuJoCo.
   --opening M      how far the gripper is open while it is not connected (default 0.075)
   --force N        gripping force, 3..40 (default 20, into-box 35)
   --no-gripper     the RG2 is not mounted: no gripper model, positions are those of the flange
-  --foxglove URL   foxglove_bridge on the Jetson (default ws://127.0.0.1:8765, SSH tunnel)
+  --foxglove URL   use Foxglove (Mac default: ws://127.0.0.1:8765, Jetson build default: native ROS 2)
   --zmin M         lowest allowed height of the wrist (default 0.05)
   --speed F        fraction of the joint speed limit, 0.2..0.95 (default 0.7, vision 0.9, into-box 0.3)
   --zspeed V       peak speed of vertical moves, 0.01..0.5 m/s (default 0.1, vision 0.3, into-box 0.08)

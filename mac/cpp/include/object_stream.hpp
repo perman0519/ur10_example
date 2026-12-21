@@ -8,6 +8,8 @@
 #include <thread>
 
 namespace ur10 {
+class RosObjects;
+
 inline constexpr const char *depth_camera_frame = "camera_link";
 inline constexpr const char *webcam_frame = "c920_optical_frame";
 
@@ -62,8 +64,8 @@ private:
     void receive(const std::shared_ptr<WebSocket> &socket, std::stop_token stop);
     void handleText(WebSocket &socket, Subscriptions &active, const std::string &text);
     void handleTransforms(WebSocket &socket, Subscriptions &active, std::string_view cdr);
-    void handleLabels(std::string_view cdr);
-    void handleDetections(Subscriptions &active, std::string_view cdr);
+    void handleLabels(const std::string &text);
+    void handleDetections(DetectionMessage message, std::optional<double> &fastest);
     void setNote(std::string note);
 
     const std::string url_;
@@ -74,6 +76,10 @@ private:
     CameraPositions cameras_;
     double depth_received_ = 0, labels_received_ = 0;  // s
     std::string note_;
+#ifdef UR10_ROS2
+    std::optional<double> ros_fastest_;  // used by the ROS executor thread only
+    std::unique_ptr<RosObjects> ros_;
+#endif
     std::jthread thread_;
 };
 }

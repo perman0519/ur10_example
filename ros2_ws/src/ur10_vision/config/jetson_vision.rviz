@@ -1,0 +1,137 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+    Help Height: 0
+    Property Tree Widget:
+      Expanded: []
+      Splitter Ratio: 0.55
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Table Grid
+      Enabled: true
+      Alpha: 0.45
+      Cell Size: 0.1
+      Color: 115; 126; 143
+      Line Style:
+        Value: Lines
+      Normal Cell Count: 0
+      Offset:
+        X: -0.4
+        Y: 0
+        Z: -0.002
+      Plane: XY
+      Plane Cell Count: 12
+      Reference Frame: <Fixed Frame>
+    - Class: rviz_default_plugins/TF
+      Name: 3D TF
+      Enabled: true
+      Frame Timeout: 15
+      Marker Scale: 0.45
+      Show Arrows: true
+      Show Axes: true
+      Show Names: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Table Calibration
+      Enabled: true
+      Topic:
+        Depth: 2
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /calibration/markers
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Objects 3D
+      Enabled: true
+      Topic:
+        Depth: 2
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /objects/markers
+    - Class: rviz_default_plugins/Image
+      Name: C920 Color
+      Enabled: true
+      Topic:
+        Depth: 2
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /webcam/image_raw
+    - Class: rviz_default_plugins/Image
+      Name: D435i Color
+      Enabled: true
+      Topic:
+        Depth: 2
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /camera/camera/color/image_raw
+    - Class: rviz_default_plugins/Image
+      Name: D435i Aligned Depth
+      Enabled: true
+      Min Value: 250
+      Max Value: 2000
+      Normalize Range: false
+      Topic:
+        Depth: 2
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /camera/camera/aligned_depth_to_color/image_raw
+    - Class: rviz_default_plugins/Image
+      Name: Objects Overlay
+      Enabled: true
+      Topic:
+        Depth: 2
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /objects/preview
+  Enabled: true
+  Global Options:
+    Background Color: 30; 36; 45
+    Fixed Frame: base
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/FocusCamera
+    - Class: rviz_default_plugins/Measure
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 2.2
+      Focal Point:
+        X: -0.38
+        Y: 0
+        Z: 0.17
+      Name: Current View
+      Near Clip Distance: 0.01
+      Pitch: 0.77
+      Target Frame: <Fixed Frame>
+      Yaw: 0.75
+    Saved: []
+Window Geometry:
+  Displays:
+    collapsed: false
+  C920 Color:
+    collapsed: false
+  D435i Color:
+    collapsed: false
+  D435i Aligned Depth:
+    collapsed: false
+  Objects Overlay:
+    collapsed: false
+  Height: 960
+  Width: 1760
+  X: 30
+  Y: 55
+  Hide Left Dock: false
+  Hide Right Dock: false
+  QMainWindow State: "000000ff00000000fd0000000200000000000000e100000399fc0200000001fb000000100044006900730070006c0061007900730100000027000003990000007e00ffffff000000010000030800000399fc0200000002fc00000027000001ca0000007e00fffffffc0100000002fb00000014004300390032003000200043006f006c006f007201000003d8000001810000011d00fffffffb000000160044003400330035006900200043006f006c006f0072010000055f000001810000011d00fffffffc000001f7000001c90000007e00fffffffc0100000002fb000000260044003400330035006900200041006c00690067006e0065006400200044006500700074006801000003d8000001810000011d00fffffffb0000001e004f0062006a00650063007400730020004f007600650072006c00610079010000055f000001810000011d00ffffff000002eb0000039900000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000"
