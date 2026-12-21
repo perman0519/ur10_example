@@ -7,7 +7,11 @@
 #include <string_view>
 
 namespace ur10 {
+#ifdef UR10_ROS2
+inline constexpr const char *default_url = "";  // native ROS 2 unless a Foxglove URL is supplied
+#else
 inline constexpr const char *default_url = "ws://127.0.0.1:8765";
+#endif
 inline constexpr const char *string_schema = "std_msgs/msg/String";
 
 // One WebSocket connection to foxglove_bridge. One thread calls receive(), any thread may send.

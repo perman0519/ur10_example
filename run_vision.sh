@@ -2,6 +2,8 @@
 # Cameras, calibration, object detection, foxglove_bridge and the YOLO classifier on the Jetson.
 #
 #   ./run_vision.sh            # (re)start in the background, logs in logs/vision.log, logs/classifier.log
+#   FOXGLOVE=false ./run_vision.sh  # local ROS 2 clients only
+#   WRIST=false ./run_vision.sh     # the wrist camera is disconnected
 #   ./run_vision.sh classifier # (re)start only the YOLO classifier
 #   ./run_vision.sh stop
 #   ./run_vision.sh status
@@ -53,15 +55,16 @@ start_classifier() {
 
 case "${1:-start}" in
     start)
+        C920=$(ls /dev/v4l/by-id/*C920*-video-index0 2>/dev/null | head -1)  # /dev/videoN changes when it is replugged
+        [ -n "$C920" ] || { echo "C920 not found: check its USB cable"; exit 1; }
         stop_one classifier; stop_one objects; stop_one vision
         if pgrep -f "lib/ur10_vision/object_localization_node" >/dev/null; then
             echo "the cameras already run in another terminal: stop that launch first (Ctrl+C there)."; exit 1
         fi
-        C920=$(ls /dev/v4l/by-id/*C920*-video-index0 2>/dev/null | head -1)  # /dev/videoN changes when it is replugged
-        [ -n "$C920" ] || { echo "C920 not found: check its USB cable"; exit 1; }
         lsusb -t | grep -B1 -A8 "10000M\|5000M" | grep -q "Driver=uvcvideo, 5000M" || \
             echo "warning: the D435i is not on USB 3 (5000M): use a blue port and its own cable, or depth may stay off"
-        start_one vision ros2 launch ur10_vision dual_camera.launch.xml video_device:="$(readlink -f "$C920")"
+        start_one vision ros2 launch ur10_vision dual_camera.launch.xml \
+            video_device:="$(readlink -f "$C920")" foxglove:="${FOXGLOVE:-true}" wrist:="${WRIST:-true}"
         start_classifier
         echo "started. Logs: tail -f logs/vision.log logs/classifier.log"
         ;;

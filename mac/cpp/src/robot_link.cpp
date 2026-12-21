@@ -1,5 +1,8 @@
 #include "robot_link.hpp"
 #include "cdr.hpp"
+#ifdef UR10_ROS2
+#include "ros_transport.hpp"
+#endif
 
 namespace ur10 {
 namespace {
@@ -16,10 +19,28 @@ std::optional<int64_t> identifier(const Json &object, const char *name) {
 }
 
 RobotLink::RobotLink(std::string url)
-    : url_(std::move(url)), next_id_(static_cast<int64_t>(wallTime() * 1000)), note_("connecting to " + url_),
-      thread_([this](std::stop_token stop) { run(stop); }) {}
+    : url_(std::move(url)), next_id_(static_cast<int64_t>(wallTime() * 1000)), note_("connecting to " + url_) {
+#ifdef UR10_ROS2
+    if (url_.empty()) {
+        note_ = "waiting for /mujoco/state (run_robot.sh on the Jetson?)";
+        ros_ = std::make_unique<RosRobot>([this](const std::string &text) {
+            try {
+                handleState(text);
+            } catch (const std::exception &error) {
+                std::lock_guard lock(mutex_);
+                note_ = std::string("robot state: ") + error.what();
+            }
+        });
+        return;
+    }
+#endif
+    thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
+}
 
 RobotLink::~RobotLink() {
+#ifdef UR10_ROS2
+    ros_.reset();
+#endif
     thread_.request_stop();
     std::lock_guard lock(mutex_);
     if (socket_) socket_->cancel();
@@ -32,7 +53,12 @@ RobotLink::Update RobotLink::poll() {
         std::lock_guard lock(mutex_);
         std::swap(update, update_);
         start_late = start_call_ && wallTime() - start_sent_ > start_timeout;
-        if (start_late) start_call_.reset();
+        if (start_late) {
+            start_call_.reset();
+#ifdef UR10_ROS2
+            if (ros_start_request_) ros_->cancelStart(*std::exchange(ros_start_request_, std::nullopt));
+#endif
+        }
     }
     if (start_late) answers_.push("pendant program: no answer from the Jetson");
 
@@ -86,6 +112,18 @@ RobotLink::Problem RobotLink::send(Json command) {
 RobotLink::Problem RobotLink::startProgram() {
     std::lock_guard lock(mutex_);
     if (start_call_) return "the pendant program is already being started";
+#ifdef UR10_ROS2
+    if (ros_) {
+        if (!ros_->startReady()) return std::string(start_service) + " not available (run_robot.sh on the Jetson?)";
+        const auto call = static_cast<uint32_t>(next_id_++);
+        ros_start_request_ = ros_->start([this, call](bool started, const std::string &text) {
+            finishStart(call, started ? text + " -> press Enter again" : "pendant program NOT started: " + text);
+        });
+        start_call_ = call;
+        start_sent_ = wallTime();
+        return std::nullopt;
+    }
+#endif
     if (!socket_) return note_;
     if (!service_) return std::string(start_service) + " not available (run_robot.sh on the Jetson up to date?)";
     start_call_ = static_cast<uint32_t>(next_id_++);
@@ -113,6 +151,12 @@ std::string RobotLink::note() const {
 
 RobotLink::Problem RobotLink::transmit(const Json &message) {
     std::lock_guard lock(mutex_);
+#ifdef UR10_ROS2
+    if (ros_) {
+        if (!ros_->send(message.dump())) return std::string(command_topic) + " not available (run_robot.sh on the Jetson?)";
+        return std::nullopt;
+    }
+#endif
     if (!socket_) return note_;
     socket_->sendBinary(publishString(1, message.dump()));
     return std::nullopt;
@@ -123,6 +167,9 @@ void RobotLink::finishStart(uint32_t call, const std::string &text) {
         std::lock_guard lock(mutex_);
         if (start_call_ != call) return;
         start_call_.reset();
+#ifdef UR10_ROS2
+        ros_start_request_.reset();
+#endif
     }
     answers_.push(text);
 }
@@ -168,7 +215,7 @@ void RobotLink::receive(const std::shared_ptr<WebSocket> &socket, std::stop_toke
             finishStart(response->call, started ? text + " -> press Enter again"
                                                 : "pendant program NOT started: " + text);
         } else if (const auto data = topicData(message.data); data && data->subscription == subscription_) {
-            handleState(data->cdr);
+            handleState(Cdr(data->cdr).string());
         }
     }
 }
@@ -207,8 +254,8 @@ void RobotLink::handleText(WebSocket &socket, const std::string &text) {
     }
 }
 
-void RobotLink::handleState(std::string_view cdr) {
-    const Json message = Json::parse(Cdr(cdr).string());
+void RobotLink::handleState(std::string_view text) {
+    const Json message = Json::parse(text);
     std::lock_guard lock(mutex_);
     seen_ = message.at("now").get<double>();
     note_ = "no new robot messages";

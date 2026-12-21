@@ -6,7 +6,9 @@
 #include <thread>
 
 namespace ur10 {
-// Robot state and commands through the Jetson: foxglove_bridge <-> robot bridge (run_robot.sh).
+class RosRobot;
+
+// State and commands for the robot bridge (run_robot.sh).
 // All public functions are meant for one thread; a second one inside receives.
 class RobotLink {
 public:
@@ -33,7 +35,7 @@ private:
     void run(std::stop_token stop);
     void receive(const std::shared_ptr<WebSocket> &socket, std::stop_token stop);
     void handleText(WebSocket &socket, const std::string &text);
-    void handleState(std::string_view cdr);
+    void handleState(std::string_view text);
     void finishStart(uint32_t call, const std::string &text);
 
     const std::string url_;
@@ -52,6 +54,10 @@ private:
 
     std::optional<uint64_t> channel_;  // used by the receiving thread only
     uint32_t subscription_ = 0;
+#ifdef UR10_ROS2
+    std::unique_ptr<RosRobot> ros_;
+    std::optional<int64_t> ros_start_request_;  // guarded by mutex_
+#endif
     std::jthread thread_;
 };
 }

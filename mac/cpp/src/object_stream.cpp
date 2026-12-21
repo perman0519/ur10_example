@@ -1,5 +1,8 @@
 #include "object_stream.hpp"
 #include "cdr.hpp"
+#ifdef UR10_ROS2
+#include "ros_transport.hpp"
+#endif
 #include <algorithm>
 
 namespace ur10 {
@@ -115,9 +118,39 @@ std::vector<Detection> combine(std::vector<Detection> objects, const Labels &lab
 }
 
 ObjectStream::ObjectStream(std::string url)
-    : url_(std::move(url)), note_("connecting to " + url_), thread_([this](std::stop_token stop) { run(stop); }) {}
+    : url_(std::move(url)), note_("connecting to " + url_) {
+#ifdef UR10_ROS2
+    if (url_.empty()) {
+        note_ = "waiting for /objects/detections (ur10_vision running and calibrated?)";
+        ros_ = std::make_unique<RosObjects>(
+            [this](DetectionMessage message) {
+                try {
+                    handleDetections(std::move(message), ros_fastest_);
+                } catch (const std::exception &error) {
+                    setNote(error.what());
+                }
+            },
+            [this](const std::string &text) {
+                try {
+                    handleLabels(text);
+                } catch (const std::exception &error) {
+                    setNote(std::string(labels_topic) + ": " + error.what());
+                }
+            },
+            [this](const CameraPositions &cameras) {
+                std::lock_guard lock(mutex_);
+                for (const auto &[frame, position] : cameras) cameras_[frame] = position;
+            });
+        return;
+    }
+#endif
+    thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
+}
 
 ObjectStream::~ObjectStream() {
+#ifdef UR10_ROS2
+    ros_.reset();
+#endif
     thread_.request_stop();
     std::lock_guard lock(mutex_);
     if (socket_) socket_->cancel();
@@ -195,8 +228,8 @@ void ObjectStream::receive(const std::shared_ptr<WebSocket> &socket, std::stop_t
         const auto data = topicData(message.data);
         if (!data) continue;
         if (active.transforms == data->subscription) handleTransforms(*socket, active, data->cdr);
-        else if (active.labels == data->subscription) handleLabels(data->cdr);
-        else if (active.objects == data->subscription) handleDetections(active, data->cdr);
+        else if (active.labels == data->subscription) handleLabels(Cdr(data->cdr).string());
+        else if (active.objects == data->subscription) handleDetections(parseDetections(data->cdr), active.fastest);
     }
 }
 
@@ -243,8 +276,8 @@ void ObjectStream::handleTransforms(WebSocket &socket, Subscriptions &active, st
     active.transforms.reset();
 }
 
-void ObjectStream::handleLabels(std::string_view cdr) {
-    auto labels = parseLabels(Cdr(cdr).string());
+void ObjectStream::handleLabels(const std::string &text) {
+    auto labels = parseLabels(text);
     std::lock_guard lock(mutex_);
     labels_ = std::move(labels);
     labels_received_ = wallTime();
@@ -254,13 +287,12 @@ void ObjectStream::handleLabels(std::string_view cdr) {
     }
 }
 
-void ObjectStream::handleDetections(Subscriptions &active, std::string_view cdr) {
-    auto message = parseDetections(cdr);
+void ObjectStream::handleDetections(DetectionMessage message, std::optional<double> &fastest) {
     if (message.frame != "base") throw std::runtime_error("frame \"" + message.frame + "\", expected \"base\"");
     const double lag = wallTime() - message.stamp * 1e-9;  // includes the offset between the two clocks
-    active.fastest = std::min(active.fastest.value_or(lag), lag);
+    fastest = std::min(fastest.value_or(lag), lag);
     std::lock_guard lock(mutex_);
-    if (lag - *active.fastest > max_lag) {
+    if (lag - *fastest > max_lag) {
         note_ = "detections arrive late";
         return;
     }
