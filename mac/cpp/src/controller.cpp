@@ -105,7 +105,7 @@ std::vector<Pose> interpolate(const Path &path, double step) {
     return result;
 }
 
-Controller::Controller(double lowest, bool gripper)
+Controller::Controller(double lowest, bool gripper, bool single_robot)
     : model_(loadModel(control_scene,
                        gripper ? std::vector<std::string>{"real_", "target_"} : std::vector<std::string>{})),
       data_(mj_makeData(model_.get())), lowest_(lowest) {
@@ -130,11 +130,21 @@ Controller::Controller(double lowest, bool gripper)
     for (const char *name : height_checked)
         height_bodies_.push_back(findId(m, mjOBJ_BODY, std::string("target_") + name));
     for (const char *name : hand) hand_bodies_.push_back(findId(m, mjOBJ_BODY, std::string("real_") + name));
-    for (int geom = 0; geom < m.ngeom; ++geom)
-        if (bodyName(geom).starts_with("target_") && m.geom_group[geom] == 2) {
-            model_->geom_matid[geom] = -1;
-            ghost_geoms_.push_back(geom);
+    // In local teleoperation only the collision-checked target is visible, in its original materials.
+    if (single_robot) {
+        for (int geom = 0; geom < m.ngeom; ++geom)
+            if (bodyName(geom).starts_with("real_")) model_->geom_rgba[4 * geom + 3] = 0;
+        for (int site = 0; site < m.nsite; ++site) {
+            const char *name = mj_id2name(&m, mjOBJ_SITE, site);
+            if (name && std::string_view(name).starts_with("real_")) model_->site_rgba[4 * site + 3] = 0;
         }
+    } else {
+        for (int geom = 0; geom < m.ngeom; ++geom)
+            if (bodyName(geom).starts_with("target_") && m.geom_group[geom] == 2) {
+                model_->geom_matid[geom] = -1;
+                ghost_geoms_.push_back(geom);
+            }
+    }
     for (int index = 0; index < most_obstacles; ++index)
         obstacles_.push_back(findId(m, mjOBJ_GEOM, "object_" + std::to_string(index)));
     filterCollisions();
@@ -223,7 +233,7 @@ Controller::IkResult Controller::solve(const Joints &seed, const Vector3 &positi
                                        const std::array<double, 4> &rotation, const IkOptions &options) {
     using Matrix6 = Eigen::Matrix<double, 6, 6>;
     Jacobian linear(3, model_->nv), angular(3, model_->nv);
-    Joints joints = seed, error;
+    Joints joints = seed, error = Joints::Zero();
     for (int iteration = 0; iteration < options.iterations; ++iteration) {
         placeTarget(joints);
         mj_comPos(model_.get(), data_.get());
@@ -246,11 +256,11 @@ Controller::IkResult Controller::solve(const Joints &seed, const Vector3 &positi
     return {joints, error.head<3>().norm()};
 }
 
-double Controller::followMarker() {
+double Controller::followMarker(double position_tolerance, double rotation_tolerance) {
     Vector3 position(data_->mocap_pos + 3 * marker_);
     std::array<double, 4> rotation;
     std::copy_n(data_->mocap_quat + 4 * marker_, 4, rotation.begin());
-    const auto result = solve(target_, position, rotation, {20, 1e-4, 1e-3, 0.05 * 0.05, [this](const Joints &joints, const Joints &step) {
+    const auto result = solve(target_, position, rotation, {20, position_tolerance, rotation_tolerance, 0.05 * 0.05, [this](const Joints &joints, const Joints &step) {
         const double scale = std::min(1.0, 0.1 / std::max(step.norm(), 1e-12));
         return Joints((joints + scale * step).cwiseMax(lower_).cwiseMin(upper_));
     }});

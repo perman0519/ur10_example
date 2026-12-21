@@ -17,6 +17,7 @@ public:
     struct State {
         bool connected = false, busy = false, detected = false;
         double width = 0;     // m between the fingertips
+        double updated = 0;  // steady clock, last completed poll
         std::string problem;  // why the gripper cannot move, empty: ready
     };
 
@@ -25,7 +26,7 @@ public:
 
     State state() const;
     bool waiting() const;  // the last command is not finished yet
-    void move(const Grip &grip);
+    void move(const Grip &grip, std::optional<double> deadline = std::nullopt);
     void stop();
 
 private:
@@ -49,6 +50,7 @@ private:
     mutable std::mutex mutex_;  // guards everything below
     State state_;
     std::optional<Grip> command_, running_;
+    std::optional<double> deadline_;  // steady seconds, for expiring hand commands only
     bool stop_ = false;
     double started_ = 0;  // s
 
