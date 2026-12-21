@@ -5,6 +5,7 @@ import time
 
 import rclpy
 from controller_manager_msgs.srv import ListControllers, SwitchController
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Int64, String
@@ -116,7 +117,11 @@ if __name__ == "__main__":
     if sys.argv[1:] not in (["--real"], ["--mock"], ["--docker-mock"]):
         sys.exit("choose --mock or --real")
     rclpy.init()
+    guard = Guard(sys.argv[1] != "--real")
     try:
-        rclpy.spin(Guard(sys.argv[1] != "--real"))
-    except KeyboardInterrupt:
+        rclpy.spin(guard)
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    finally:
+        guard.destroy_node()
+        rclpy.try_shutdown()
