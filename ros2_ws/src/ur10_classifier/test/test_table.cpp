@@ -1,4 +1,5 @@
 #include "ur10_classifier/status.hpp"
+#include "ur10_classifier/wrist_depth.hpp"
 #include <cmath>
 #include <gtest/gtest.h>
 #include <opencv2/imgproc.hpp>
@@ -184,4 +185,60 @@ TEST(Names, NeedAgreeingLooks) {
     EXPECT_EQ(labels.name(1).name, std::nullopt);
     labels.keep({}, 10);
     EXPECT_EQ(labels.looks(1), 0);
+}
+
+static const cv::Matx33d wrist_matrix(614, 0, 331, 0, 614, 234, 0, 0, 1);
+
+// Depth picture of a tilted table 0.51 m away with a block on it, outlines as the network would give them.
+static std::pair<cv::Mat, Outline> wristView(double length, double width, double height, double noise = 0) {
+    const cv::Vec3d normal = cv::normalize(cv::Vec3d(-0.06, -0.02, -1));
+    const Plane table{normal, 0.51};
+    const cv::Vec3d across = cv::normalize(cv::Vec3d(0, 1, 0).cross(normal)), along = normal.cross(across);
+    cv::Mat depth(480, 640, CV_16UC1), block = cv::Mat::zeros(480, 640, CV_8UC1);
+    cv::RNG random(3);
+    for (int row = 0; row < depth.rows; ++row)
+        for (int column = 0; column < depth.cols; ++column) {
+            const cv::Vec3d ray((column - 331) / 614.0, (row - 234) / 614.0, 1);
+            const double top = -(table.distance - height) / normal.dot(ray), floor = -table.distance / normal.dot(ray);
+            const cv::Vec3d hit = ray * top;
+            const bool on = std::abs(across.dot(hit) - 0.05) < length / 2 && std::abs(along.dot(hit)) < width / 2;
+            depth.at<uint16_t>(row, column) = uint16_t(std::lround(((on ? top : floor) + random.gaussian(noise)) * 1000));
+            if (on) block.at<uint8_t>(row, column) = 255;
+        }
+    std::vector<std::vector<cv::Point>> contours;
+    cv::findContours(block, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+    return {depth, Outline(contours.at(0).begin(), contours.at(0).end())};
+}
+
+TEST(WristDepth, MeasuresMouseAndBox) {
+    for (const Size &size : {Size{0.104, 0.058, 0.032}, Size{0.075, 0.075, 0.105}}) {
+        const auto [depth, outline] = wristView(size[0], size[1], size[2], 0.002);
+        const auto table = tablePlane(depth, wrist_matrix, {outline});
+        ASSERT_TRUE(table);
+        EXPECT_NEAR(table->distance, 0.51, 0.001);
+        const auto seen = measureDepth(depth, wrist_matrix, outline, *table);
+        ASSERT_TRUE(seen);
+        EXPECT_NEAR(seen->height, size[2], 0.005);
+        EXPECT_NEAR(seen->length, size[0], 0.008);
+        EXPECT_NEAR(seen->width, size[1], 0.008);
+        EXPECT_NEAR(table->height(seen->top), seen->height, 1e-6);
+        EXPECT_NEAR(seen->distance, 0.51 - size[2], 0.01);
+    }
+}
+
+TEST(WristDepth, NothingWithoutDepth) {
+    const auto [depth, outline] = wristView(0.104, 0.058, 0.032);
+    EXPECT_FALSE(tablePlane({}, wrist_matrix, {}));
+    EXPECT_FALSE(tablePlane(cv::Mat::zeros(depth.size(), CV_16UC1), wrist_matrix, {}));
+    EXPECT_FALSE(depthOf({}, outline));
+    const auto table = tablePlane(depth, wrist_matrix, {outline});
+    ASSERT_TRUE(table);
+    EXPECT_FALSE(measureDepth(cv::Mat::zeros(depth.size(), CV_16UC1), wrist_matrix, outline, *table));
+}
+
+TEST(WristDepth, FlatPictureHasNoSize) {
+    const auto [depth, outline] = wristView(0.104, 0.058, 0.0);
+    const auto table = tablePlane(depth, wrist_matrix, {});
+    ASSERT_TRUE(table);
+    EXPECT_FALSE(measureDepth(depth, wrist_matrix, outline, *table));
 }

@@ -20,7 +20,7 @@ foreach(dependency IN LISTS dependencies)
   find_package(${dependency} REQUIRED)
 endforeach()
 
-add_library(table STATIC src/camera.cpp src/labels.cpp src/table_search.cpp src/status.cpp)
+add_library(table STATIC src/camera.cpp src/labels.cpp src/table_search.cpp src/status.cpp src/wrist_depth.cpp)
 target_include_directories(table PUBLIC include)
 target_link_libraries(table PUBLIC opencv_core opencv_imgproc opencv_calib3d yaml-cpp)
 

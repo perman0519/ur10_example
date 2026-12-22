@@ -1,7 +1,7 @@
 <launch>
   <arg name="wrist_serial" default="_832112073135"/>
   <arg name="wrist_color_profile" default="640x480x15"/>
-  <arg name="wrist_depth" default="false"/>
+  <arg name="wrist_depth" default="true"/>
   <arg name="wrist_depth_profile" default="480x270x15"/>
   <include file="$(find-pkg-share realsense2_camera)/launch/rs_launch.py">
     <arg name="camera_namespace" value="wrist"/>

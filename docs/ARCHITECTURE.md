@@ -85,7 +85,7 @@ All commands are run in `~/ur10_example` on the Jetson.
 | Gripper | OnRobot RG2 v2 (rented unit) with Quick Changer and OnRobot Compute Box |
 | Fixed camera 1 | Logitech C920, 1280×720 (about 10 fps with YUYV) |
 | Fixed camera 2 | Intel RealSense D435i, 848×480 at 15 fps, RGB and depth, USB 3. Serial 936322070277 |
-| Wrist camera | Intel RealSense D435 on the gripper, color only, 640×480 at 15 fps. Serial 832112073135. On a USB 3 port on 2026-12-22 |
+| Wrist camera | Intel RealSense D435 on the gripper, color 640×480 and depth 480×270 at 15 fps (depth only on USB 3). Serial 832112073135. On a USB 3 port on 2026-12-22 |
 | Table | Aluminium profile table, 750 × 800 mm top, 790 mm high |
 | Markers | ArUco `DICT_4X4_50`, ids 0-3, 80 mm, on the table top ([print sheet](aruco_markers_A4.pdf)) |
 
@@ -258,7 +258,7 @@ CMake downloads `simulate` (from the MuJoCo repository, same tag as the library)
 | Script | What it does |
 |---|---|
 | `./run_robot.sh [start\|bridge\|stop\|status\|fg]` | UR driver + bridge in the background, logs in `logs/`. `bridge` restarts only the bridge. `USE_MOCK=true` needs no robot |
-| `./run_vision.sh [start\|objects\|classifier\|stop\|status]` | Cameras, vision, `foxglove_bridge`, classifier. `objects` keeps cameras and calibration running. Flags: `FOXGLOVE=false`, `WRIST=false` |
+| `./run_vision.sh [start\|objects\|classifier\|stop\|status]` | Cameras, vision, `foxglove_bridge`, classifier. `objects` keeps cameras and calibration running. Flags: `FOXGLOVE=false`, `WRIST=false`, `WRIST_DEPTH=false` (automatic when the wrist camera is not on USB 3) |
 | `./run_mujoco.sh {build\|control\|mirror\|monitor}` | Build and run the operator programs with the native ROS 2 transport |
 | `./run_rviz.sh` | RViz2 with [jetson_vision.rviz](../ros2_ws/src/ur10_vision/config/jetson_vision.rviz) |
 | `./restart_robot.sh [--play]` | Recovery for `NO DATA` / `FROZEN`: checks the robot, restarts driver and bridge, waits for joint data |
@@ -373,6 +373,7 @@ source /opt/ros/jazzy/setup.bash && source ~/ur10_example/ros2_ws/install/setup.
 | `/camera/camera/color/image_raw`, `.../camera_info` | same |
 | `/camera/camera/aligned_depth_to_color/image_raw`, `.../camera_info` | `16UC1`, 1 unit = 1 mm |
 | `/wrist/d435/color/image_raw`, `.../camera_info` | same |
+| `/wrist/d435/aligned_depth_to_color/image_raw` | same (mm) |
 
 Every image topic also has `/compressed` variants from `image_transport`.
 
@@ -463,7 +464,7 @@ base ─┬ c920_optical_frame                                  (auto_calibratio
 | sync | `sync.yaml` | `max_skew_ms`, `max_age_ms`, `queue_size`, `reliable_inputs`, `preview_hz` |
 | depth | `depth.yaml` | `pixel`, `depth_scale_m`, `radius`, `table_bias.*` |
 | objects | `objects.yaml`, `object_sizes.yaml` | height/size limits, `confirm_frames`, `still_m`, `smoothing`, `use_c920` |
-| classifier | command line | `model`, `device`, `wrist_confidence`, `wrist_camera_drop_m`, `wrist_finger_px`, topic names |
+| classifier | command line | `model`, `device`, `wrist_confidence`, `wrist_camera_drop_m`, `wrist_finger_px`, topic names (`wrist_image`, `wrist_depth`, `wrist_info`) |
 
 All files are in [ros2_ws/src/ur10_vision/config](../ros2_ws/src/ur10_vision/config). They are installed by `colcon build`, so rebuild after editing (or pass another path as an argument).
 
@@ -472,7 +473,7 @@ All files are in [ros2_ws/src/ur10_vision/config](../ros2_ws/src/ur10_vision/con
 | `dual_camera.launch.xml` | `foxglove_bridge`, both fixed cameras, `auto_calibration.launch.xml`, wrist camera after 15 s |
 | `auto_calibration.launch.xml` | calibration + optionally sync, depth, objects (`start_sync`, `start_xyz`, `start_objects`) |
 | `camera_sync.launch.xml`, `depth_xyz.launch.xml`, `object_localization.launch.xml` | one node each |
-| `wrist_camera.launch.xml` | wrist D435 (`wrist_depth:=true` only works on USB 3) |
+| `wrist_camera.launch.xml` | wrist D435 (use `wrist_depth:=false` on USB 2) |
 
 `dual_camera.launch.xml` gives `foxglove_bridge` a topic whitelist that hides raw images, `/camera_sync/pair` and `/camera_sync/rgbd`, because they saturated the Wi-Fi. A new topic that is invisible to a remote viewer may be excluded by this regular expression.
 
@@ -574,6 +575,7 @@ Details: [HAND_TELEOP.md](HAND_TELEOP.md), [HAND_JETSON.md](HAND_JETSON.md).
 | `src/labels.cpp` | Names smoothed over several looks |
 | `src/table_search.cpp` | Objects found per camera and tracked over time |
 | `src/camera.cpp` | Projection, ray-plane intersection, footprint and known-box fitting |
+| `src/wrist_depth.cpp` | Table plane, height and size of an object from the wrist depth picture |
 | `src/status.cpp` | Parses `/objects/status` |
 
 ### 9.4 `mac/cpp` (the operator programs)
@@ -905,9 +907,13 @@ C++ for everything that runs in the loop, Python only for tracking, training and
 - Hand teleoperation on real hardware is untested; follow the checklist in [HAND_JETSON.md](HAND_JETSON.md).
 - Remote branch `feature/dual-camera-fusion` holds an unmerged experimental fusion node.
 
-### Work in progress on 2026-12-22
+### Wrist depth, added on 2026-12-22 (not committed yet)
 
-Using the depth stream of the wrist camera (`ur10_classifier`, `wrist_camera.launch.xml`) was being developed while this guide was written. It was not committed yet and is **not described here**.
+The classifier measures each object in the wrist picture with the depth stream (since 2026-12-22, `wrist_depth.cpp`). It fits the table plane in the same depth picture, so it works without the robot. The result is `depth` in `/wrist/objects/labels`. **Robot motion does not use it yet.**
+
+- Tested with the arm standing still, about 0.51 m above the table: mouse height 31.9 mm (known: 32), box height 83.3 mm (known: 105). The thin rim of the box is measured about 22 mm too low.
+- Not tested: a moving camera, and `depth.base` (robot coordinates), because the robot was out of order.
+- Measurements and limits: [HANDOVER.md, chapter 12](HANDOVER.md).
 
 ### Next goal
 

@@ -4,6 +4,7 @@
 #   ./run_vision.sh            # (re)start in the background, logs in logs/vision.log, logs/classifier.log
 #   FOXGLOVE=false ./run_vision.sh  # local ROS 2 clients only
 #   WRIST=false ./run_vision.sh     # the wrist camera is disconnected
+#   WRIST_DEPTH=false ./run_vision.sh  # wrist camera colour only (automatic when it is not on USB 3)
 #   ./run_vision.sh classifier # (re)start only the YOLO classifier
 #   ./run_vision.sh stop
 #   ./run_vision.sh status
@@ -32,6 +33,17 @@ stop_one() {
 start_one() {
     setsid "${@:2}" >"$LOGS/$1.log" 2>&1 < /dev/null &
     echo $! > "$LOGS/$1.pid"
+}
+
+wrist_depth() {
+    local product speed
+    for product in /sys/bus/usb/devices/*/idProduct; do
+        [ "$(cat "$product" 2>/dev/null)" = 0b07 ] || continue
+        speed=$(cat "${product%idProduct}speed")
+        [ "$speed" -ge 5000 ] && echo true || echo false
+        return
+    done
+    echo true
 }
 
 start_classifier() {
@@ -63,8 +75,10 @@ case "${1:-start}" in
         fi
         lsusb -t | grep -B1 -A8 "10000M\|5000M" | grep -q "Driver=uvcvideo, 5000M" || \
             echo "warning: the D435i is not on USB 3 (5000M): use a blue port and its own cable, or depth may stay off"
+        DEPTH=${WRIST_DEPTH:-$(wrist_depth)}
+        [ "$DEPTH" = true ] || echo "wrist camera: colour only (depth needs USB 3)"
         start_one vision ros2 launch ur10_vision dual_camera.launch.xml \
-            video_device:="$(readlink -f "$C920")" foxglove:="${FOXGLOVE:-true}" wrist:="${WRIST:-true}"
+            video_device:="$(readlink -f "$C920")" foxglove:="${FOXGLOVE:-true}" wrist:="${WRIST:-true}" wrist_depth:="$DEPTH"
         start_classifier
         echo "started. Logs: tail -f logs/vision.log logs/classifier.log"
         ;;
