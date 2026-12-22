@@ -8,11 +8,13 @@ const web = dirname(dirname(fileURLToPath(import.meta.url)));
 const models = join(web, '..', 'models');
 const output = join(web, 'public', 'generated');
 
-const files = [[join(web, 'mjcf', 'cell.xml'), 'cell.xml']];
+const files = ['cell.xml', 'd435.xml'].map((name) => [join(web, 'mjcf', name), name]);
 for (const name of ['ur10_cb3.xml', 'rg2.xml', 'profile_table.xml']) files.push([join(models, name), name]);
 for (const folder of ['assets/ur10/visual', 'assets/ur10/collision', 'assets/rg2/visual', 'assets/rg2/collision', 'assets/table'])
   for (const name of (await readdir(join(models, folder))).sort())
     if (/\.(obj|stl)$/.test(name)) files.push([join(models, folder, name), posix.join(folder, name)]);
+for (const name of (await readdir(join(web, 'mjcf', 'd435'))).sort())
+  if (name.endsWith('.stl')) files.push([join(web, 'mjcf', 'd435', name), posix.join('assets/d435', name)]);
 
 const parts = [];
 const index = [];
@@ -33,6 +35,7 @@ await writeFile(join(output, 'models.bin'), pack);
 const licenses = [
   ['UR10 meshes: Universal_Robots_ROS2_Description (BSD-3-Clause), converted to OBJ/STL', join(models, 'assets/ur10/LICENSE')],
   ['RG2 meshes: github.com/tonydle/OnRobot_ROS2_Description (MIT)', join(models, 'assets/rg2/LICENSE')],
+  ['RealSense D435 mesh: realsense_d435i in github.com/google-deepmind/mujoco_menagerie (Apache-2.0), hidden faces removed and simplified', join(web, 'licenses/realsense.txt')],
   ['MuJoCo WASM: github.com/google-deepmind/mujoco (Apache-2.0)', join(web, 'licenses/mujoco.txt')],
   ['three.js: github.com/mrdoob/three.js (MIT)', join(web, 'node_modules/three/LICENSE')],
   ['Eigen, used in arm_ik.wasm: gitlab.com/libeigen/eigen (MPL-2.0, unmodified)', join(web, 'licenses/eigen.txt')],

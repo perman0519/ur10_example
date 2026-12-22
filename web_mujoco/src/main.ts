@@ -5,7 +5,7 @@ import { Panel } from './app/panel.ts';
 import { Drawer } from './app/drawer.ts';
 import { Session } from './app/session.ts';
 import { registerShortcuts } from './app/shortcuts.ts';
-import { en, ko, preferredWords, rememberLanguage } from './app/text.ts';
+import { en, ko, preferredWords, rememberLanguage, type Language } from './app/text.ts';
 import { Planner, type Goal, type Plan } from './planning/planner.ts';
 import { PlanningRobot } from './planning/planning-robot.ts';
 import { interpolate } from './planning/spline.ts';
@@ -13,6 +13,8 @@ import { loadArmIk } from './robot/arm-ik.ts';
 import { download, unpackAssets } from './sim/assets.ts';
 import { accepts, isItem, isPlace, items, mountMeshes, physicsModel, places, planningModel } from './sim/scene.ts';
 import { Simulation } from './sim/simulation.ts';
+import { Tour } from './tour/tour.ts';
+import { isFirstVisit } from './tour/visits.ts';
 import { Viewer, type ViewName } from './view/viewer.ts';
 
 const loading = document.getElementById('loading')!;
@@ -53,15 +55,18 @@ async function start() {
   const panel = new Panel(session, words, (mode) => viewer.setGizmoMode(mode));
   const controls = document.getElementById('panel')!;
   const grip = document.getElementById('grip') as HTMLButtonElement;
-  new Drawer(controls, grip, document.getElementById('drawer')!, [grip, document.getElementById('tabs')!, document.getElementById('message')!]);
-  document.getElementById('language')!.addEventListener('click', () => {
-    panel.translate(panel.words === ko ? en : ko);
-    rememberLanguage(panel.words.language);
-  });
+  const drawer = new Drawer(controls, grip, document.getElementById('drawer')!, [grip, document.getElementById('tabs')!, document.getElementById('message')!]);
+  const speak = (language: Language) => {
+    panel.translate(language === 'ko' ? ko : en);
+    rememberLanguage(language);
+  };
+  document.getElementById('language')!.addEventListener('click', () => speak(panel.words === ko ? 'en' : 'ko'));
   registerShortcuts();
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-view]'))
     button.addEventListener('click', () => viewer.look(button.dataset.view as ViewName));
   viewer.setGizmoMode('translate');
+  const tour = new Tour({ session, viewer, drawer, words: () => panel.words, speak, changed: () => panel.update() });
+  document.getElementById('help')!.addEventListener('click', () => tour.start());
 
   let wanted: Goal | null = null;
   viewer.onGoal = (goal) => (wanted = goal);
@@ -110,6 +115,7 @@ async function start() {
       frames = 0;
       counted = now;
     }
+    if (tour.active) tour.update(now);
   };
   setInterval(() => session.tick(performance.now()), 4);
   requestAnimationFrame(frame);
@@ -117,6 +123,7 @@ async function start() {
   Object.assign(window, { ur10: { session, simulation, planner, viewer } });
   loading.hidden = true;
   document.getElementById('app')!.dataset.ready = 'true';
+  if (isFirstVisit()) tour.start();
 }
 
 start().catch((error: unknown) => {

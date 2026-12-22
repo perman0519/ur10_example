@@ -33,7 +33,11 @@ export class Drawer {
     return this.panel.dataset.drawer !== 'closed';
   }
 
-  private get usable(): boolean {
+  expand() {
+    if (!this.open) this.settle(true);
+  }
+
+  get usable(): boolean {
     return this.grip.offsetParent !== null;
   }
 

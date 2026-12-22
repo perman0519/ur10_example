@@ -2,13 +2,14 @@ import { fingerJoints, fingertipRise, gripperAngle, widestGrip } from '../robot/
 import { multiply, norm, quaternionFromMatrix, rotate, rotationVector, solveLinear, subtract, transpose, type Mat3, type Vec3 } from '../robot/math.ts';
 import { jointNames, type Joints } from '../robot/ur10.ts';
 import { idToName, nameToId, type MjData, type MjModel, type Mujoco } from '../sim/mujoco.ts';
-import { isRing, items, objects, planLimits, type ItemName, type ObjectName } from '../sim/scene.ts';
+import { isPlate, items, kindOf, objects, planLimits, type Grasp, type ItemName, type ObjectName, type PlateKind } from '../sim/scene.ts';
 import { interpolate, type Path } from './spline.ts';
 
 export interface BoxPose {
   position: Vec3;
   rotation: Mat3;
   halfSize: Vec3;
+  grasps?: readonly Grasp[];
 }
 
 export interface IkOptions {
@@ -62,7 +63,7 @@ export class PlanningRobot {
   private readonly heightBodies: number[];
   private readonly toolSite: number;
   private readonly carriedBox: number;
-  private readonly carriedRing: number;
+  private readonly carriedPlate: Record<PlateKind, number>;
   private readonly carriedGeoms: boolean[];
   private readonly obstacleGeom: Record<ObjectName, number>;
   private readonly obstacleMocap: Record<ItemName, number>;
@@ -87,8 +88,9 @@ export class PlanningRobot {
     this.heightBodies = heightChecked.map((name) => nameToId(mujoco, model, 'BODY', `ur_${name}`));
     this.toolSite = nameToId(mujoco, model, 'SITE', 'ur_rg2_tcp');
     this.carriedBox = nameToId(mujoco, model, 'BODY', 'carried');
-    this.carriedRing = nameToId(mujoco, model, 'BODY', 'carried_ring');
-    this.carriedGeoms = Array.from(model.geom_bodyid, (body) => body === this.carriedBox || body === this.carriedRing);
+    this.carriedPlate = { ring: nameToId(mujoco, model, 'BODY', 'carried_ring'), disc: nameToId(mujoco, model, 'BODY', 'carried_disc') };
+    const carriedBodies = [this.carriedBox, ...Object.values(this.carriedPlate)];
+    this.carriedGeoms = Array.from(model.geom_bodyid as Int32Array, (body) => carriedBodies.includes(body));
     this.obstacleGeom = Object.fromEntries(objects.map((name) => [name, nameToId(mujoco, model, 'GEOM', name)])) as Record<ObjectName, number>;
     this.obstacleMocap = Object.fromEntries(items.map((name) => [name, model.body_mocapid[nameToId(mujoco, model, 'BODY', name)]])) as Record<ItemName, number>;
     this.bodyNames = Array.from({ length: model.nbody }, (_, id) => idToName(mujoco, model, 'BODY', id).replace(/^ur_/, ''));
@@ -162,7 +164,7 @@ export class PlanningRobot {
         this.data.mocap_pos.set([0, 0, -5], 3 * mocap);
         continue;
       }
-      if (!isRing(name)) this.model.geom_size.set(box.halfSize.map((size) => Math.min(size, planLimits.largestObstacle)), 3 * this.obstacleGeom[name]);
+      if (!isPlate(name)) this.model.geom_size.set(box.halfSize.map((size) => Math.min(size, planLimits.largestObstacle)), 3 * this.obstacleGeom[name]);
       this.data.mocap_pos.set(box.position, 3 * mocap);
       this.data.mocap_quat.set(quaternionFromMatrix(box.rotation), 4 * mocap);
     }
@@ -183,14 +185,12 @@ export class PlanningRobot {
 
   setCarried(carried: Carried | null) {
     const { model } = this;
-    const ring = carried !== null && isRing(carried.name);
-    this.setSolid(this.carriedBox, carried !== null && !ring);
-    this.setSolid(this.carriedRing, ring);
-    if (!carried) return;
+    const body = !carried ? null : isPlate(carried.name) ? this.carriedPlate[kindOf(carried.name)] : this.carriedBox;
+    for (const each of [this.carriedBox, ...Object.values(this.carriedPlate)]) this.setSolid(each, each === body);
+    if (!carried || body === null) return;
     const { position, rotation, halfSize } = carried.pose;
     this.carriedAllowance = carried.allowance;
-    if (!ring) model.geom_size.set(halfSize, 3 * model.body_geomadr[this.carriedBox]);
-    const body = ring ? this.carriedRing : this.carriedBox;
+    if (body === this.carriedBox) model.geom_size.set(halfSize, 3 * model.body_geomadr[body]);
     const site = this.toolSite;
     model.body_pos.set([0, 1, 2].map((axis) => model.site_pos[3 * site + axis] + position[axis]), 3 * body);
     model.body_quat.set(quaternionFromMatrix(rotation), 4 * body);

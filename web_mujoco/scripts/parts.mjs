@@ -1,16 +1,24 @@
 import { readFileSync } from 'node:fs';
 
-const { ring, crate, notch, rim, foam, crates, rack } = JSON.parse(readFileSync(new URL('../mjcf/parts.json', import.meta.url), 'utf8'));
+const { ring, disc, edge, crate, notch, rim, slot: gap, foam, crates, rack } = JSON.parse(readFileSync(new URL('../mjcf/parts.json', import.meta.url), 'utf8'));
 
 const inside = crate.length / 2 - crate.wall;
 const pitch = (crate.width - 2 * crate.wall) / crate.slots;
 const slotCentre = (slot) => -crate.width / 2 + crate.wall + pitch * (slot + 0.5);
-const dividerCentre = (index) => -crate.width / 2 + crate.wall + pitch * index;
 const span = (from, to, steps) => Array.from({ length: steps + 1 }, (_, index) => from + ((to - from) * index) / steps);
 const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
-const notchFloor = crate.dividerTop - notch.depth;
-const dividerHeight = (x) => crate.dividerTop - notch.depth * smooth((notch.halfWidth - Math.abs(x)) / notch.slope);
-const spacers = (sleevesAndOpen) => Array.from({ length: crate.slots }, (_, slot) => slot).filter((slot) => !sleevesAndOpen.includes(slot));
+const dividerHeight = (x) => crate.dividerTop - Math.sqrt(Math.max(0, notch.radius ** 2 - x ** 2));
+const mix = (from, to, part) => from + (to - from) * part;
+const slotWidth = (x, z) => {
+  const middle = smooth(1 - Math.abs(x) / inside);
+  const height = (z - crate.wall) / (crate.dividerTop - crate.wall);
+  return mix(mix(gap.floor.ends, gap.floor.middle, middle), mix(gap.mouth.ends, gap.mouth.middle, middle), height);
+};
+const dividerSide = (index) => (index % 2 ? -1 : 1);
+const dividerAt = (index, x, z) => {
+  const side = dividerSide(index);
+  return slotCentre(side < 0 ? index : index - 1) + (side * (slotWidth(x, z) + crate.divider)) / 2;
+};
 
 class Mesh {
   positions = [];
@@ -25,7 +33,9 @@ class Mesh {
 
   quad(corners, normals) {
     const [a, b, c, d] = corners.map((corner, index) => this.corner(corner, Array.isArray(normals[0]) ? normals[index] : normals));
-    this.faces.push([a, b, c], [a, c, d]);
+    const apart = (first, second) => corners[first].some((value, axis) => value !== corners[second][axis]);
+    if (apart(0, 1)) this.faces.push([a, b, c]);
+    if (apart(2, 3)) this.faces.push([a, c, d]);
   }
 
   box([x, y, z], [sx, sy, sz]) {
@@ -56,10 +66,35 @@ class Mesh {
     return this;
   }
 
+  bent({ xs, bottom, top, centre, thickness }) {
+    const slope = 1e-4;
+    const point = (x, z, side) => [x, centre(x, z) + (side * thickness) / 2, z];
+    const normal = (x, z, side) => {
+      const alongX = (centre(x + slope, z) - centre(x - slope, z)) / (2 * slope);
+      const alongZ = (centre(x, z + slope) - centre(x, z - slope)) / (2 * slope);
+      const length = Math.hypot(alongX, 1, alongZ);
+      return [(-side * alongX) / length, side / length, (-side * alongZ) / length];
+    };
+    xs.slice(1).forEach((right, index) => {
+      const left = xs[index];
+      const [topLeft, topRight] = [top(left), top(right)];
+      for (const side of [-1, 1]) {
+        const corners = [[left, bottom], [right, bottom], [right, topRight], [left, topLeft]];
+        if (side > 0) corners.reverse();
+        this.quad(corners.map(([x, z]) => point(x, z, side)), corners.map(([x, z]) => normal(x, z, side)));
+      }
+      const length = Math.hypot(right - left, topRight - topLeft);
+      this.quad([point(left, topLeft, -1), point(right, topRight, -1), point(right, topRight, 1), point(left, topLeft, 1)],
+        [-(topRight - topLeft) / length, 0, (right - left) / length]);
+    });
+    return this;
+  }
+
   revolve(profile, segments) {
     const around = Array.from({ length: segments }, (_, index) => [(2 * Math.PI * index) / segments, (2 * Math.PI * (index + 1)) / segments]);
     profile.forEach(([r1, z1], index) => {
       const [r2, z2] = profile[(index + 1) % profile.length];
+      if (r1 === 0 && r2 === 0) return;
       const length = Math.hypot(r2 - r1, z2 - z1);
       const [nr, nz] = [(z2 - z1) / length, (r1 - r2) / length];
       for (const [a, b] of around) {
@@ -93,12 +128,10 @@ function shell() {
 
 function dividers() {
   const mesh = new Mesh();
-  const [outer, inner] = [notch.halfWidth, notch.halfWidth - notch.slope];
-  const xs = [-inside, ...span(-outer, -inner, 10), ...span(inner, outer, 10), inside];
-  for (let index = 1; index < crate.slots; ++index) {
-    const y = dividerCentre(index);
-    mesh.sheet({ xs, bottom: crate.wall, top: dividerHeight, side: [y - crate.divider / 2, y + crate.divider / 2] });
-  }
+  const arc = span(-Math.PI / 2, Math.PI / 2, 48).map((angle) => notch.radius * Math.sin(angle));
+  const xs = [...span(-inside, -notch.radius, 8), ...arc.slice(1, -1), ...span(notch.radius, inside, 8)];
+  for (let index = 1; index < crate.slots; ++index)
+    mesh.bent({ xs, bottom: crate.wall, top: dividerHeight, centre: (x, z) => dividerAt(index, x, z), thickness: crate.divider });
   return mesh;
 }
 
@@ -122,16 +155,12 @@ function frame() {
   return mesh;
 }
 
-const guideBoxes = (slots) => slots.flatMap((slot) => [1, -1].flatMap((end) => [1, -1].map((side) => {
-  const thickness = (pitch - crate.divider - foam.groove) / 2;
-  return [
-    [end * (inside - foam.length / 2), slotCentre(slot) + (side * (foam.groove + thickness)) / 2, crate.wall + foam.height / 2],
-    [foam.length, thickness, foam.height],
-  ];
-})));
-const spacerBoxes = (slots) => slots.map((slot) => [
-  [0, slotCentre(slot), crate.wall + foam.spacer / 2], [2 * inside, pitch - crate.divider, foam.spacer],
-]);
+const spacerBoxes = () => span(0, crate.slots - 1, (crate.slots - 1) / 2).map((slot) => {
+  const outside = (index) => dividerAt(index, inside, crate.dividerTop) - (dividerSide(index) * -crate.divider) / 2;
+  const low = slot === 0 ? -crate.width / 2 + crate.wall : outside(slot);
+  const high = slot === crate.slots - 1 ? crate.width / 2 - crate.wall : outside(slot + 1);
+  return [[0, (low + high) / 2, crate.wall + foam.spacer / 2], [2 * inside, high - low - 0.001, foam.spacer]];
+});
 const sleeveBox = (slot) => [[0, slotCentre(slot), 0.185], [2 * inside - 0.006, foam.sleeve, 0.36]];
 
 function sleeves(slots) {
@@ -145,20 +174,22 @@ function sleeves(slots) {
   return mesh;
 }
 
-function plate() {
-  const { outer, inner, thickness, chamfer: c, segments } = ring;
+function plate({ outer, inner, thickness }) {
+  const { chamfer: c, segments } = edge;
   const [ro, ri, h] = [outer / 2, inner / 2, thickness / 2];
-  return new Mesh().revolve([[ri + c, -h], [ro - c, -h], [ro, -h + c], [ro, h - c], [ro - c, h], [ri + c, h], [ri, h - c], [ri, -h + c]], segments);
+  const rim = [[ro - c, -h], [ro, -h + c], [ro, h - c], [ro - c, h]];
+  const hole = [[ri + c, h], [ri, h - c], [ri, -h + c], [ri + c, -h]];
+  return new Mesh().revolve(inner ? [...rim, ...hole] : [...rim, [0, h], [0, -h]], segments);
 }
 
-const meshes = { crate_shell: shell(), crate_dividers: dividers(), crate_frame: frame(), ring: plate() };
-for (const [name, { sleeves: slots }] of Object.entries(crates)) meshes[`${name}_sleeves`] = sleeves(slots);
+const meshes = { crate_shell: shell(), crate_dividers: dividers(), crate_frame: frame(), ring: plate(ring), disc: plate(disc) };
+for (const [name, { sleeves: slots }] of Object.entries(crates)) if (slots.length) meshes[`${name}_sleeves`] = sleeves(slots);
 
 const row = (values, digits = 5) => values.map((value) => value.toFixed(digits)).join(' ');
 const halves = (size) => row(size.map((value) => value / 2));
 const visual = (mesh, material) => `<geom class="seen" type="mesh" mesh="${mesh}" material="${material}"/>`;
 const seenBox = (material) => ([centre, size]) => `<geom class="seen" type="box" pos="${row(centre)}" size="${halves(size)}" material="${material}"/>`;
-const solidBox = ([centre, size]) => `<geom class="solid" type="box" pos="${row(centre)}" size="${halves(size)}"/>`;
+const solidBox = ([centre, size, turn]) => `<geom class="solid" type="box" pos="${row(centre)}" size="${halves(size)}"${turn ? ` euler="${row(turn, 6)}"` : ''}/>`;
 const bothBox = (material) => (box) => [seenBox(material)(box), solidBox(box)];
 
 function shellBoxes() {
@@ -177,29 +208,37 @@ function shellBoxes() {
 }
 
 const dividerBoxes = () => span(1, crate.slots - 1, crate.slots - 2).flatMap((index) => {
-  const y = dividerCentre(index);
-  return [
-    [[0, y, (crate.wall + notchFloor) / 2], [2 * inside, crate.divider, notchFloor - crate.wall]],
-    ...[1, -1].map((side) => [
-      [(side * (inside + notch.halfWidth)) / 2, y, (notchFloor + crate.dividerTop) / 2], [inside - notch.halfWidth, crate.divider, notch.depth],
-    ]),
-  ];
+  const steps = [0.25, 0.5, 0.87].map((part) => part * notch.radius);
+  const edges = [-inside, ...steps.map((x) => -x).reverse(), ...steps, inside];
+  return edges.slice(1).map((right, piece) => {
+    const left = edges[piece];
+    const top = dividerHeight(Math.max(Math.abs(left), Math.abs(right)));
+    const [x, z] = [(left + right) / 2, (crate.wall + top) / 2];
+    const at = (px, pz) => dividerAt(index, px, pz);
+    const y = (at(left, z) + at(right, z)) / 2;
+    const yaw = Math.atan2(at(right, z) - at(left, z), right - left);
+    const tilt = Math.atan2(at(x, top) - at(x, crate.wall), top - crate.wall);
+    return [[x, y, z], [Math.hypot(right - left, at(right, z) - at(left, z)), crate.divider, top - crate.wall], [-tilt, 0, yaw]];
+  });
 });
 
 function crateBody([name, { position, open, sleeves: filled }]) {
-  const low = spacerBoxes(spacers([...open, ...filled]));
-  const guides = guideBoxes(open);
+  const low = spacerBoxes();
   return `<body name="${name}" pos="${row(position)}" euler="0 0 ${(Math.PI / 2).toFixed(6)}">
       ${[
-        visual('crate_shell', 'crate'), visual('crate_dividers', 'crate'), visual('crate_frame', 'frame'), visual(`${name}_sleeves`, 'foam'),
-        ...low.map(seenBox('spacer')), ...guides.map(seenBox('foam')),
-        ...[...shellBoxes(), ...dividerBoxes(), ...low, ...guides, ...filled.map(sleeveBox)].map(solidBox),
+        visual('crate_shell', 'crate'), visual('crate_dividers', 'crate'), visual('crate_frame', 'frame'),
+        ...(filled.length ? [visual(`${name}_sleeves`, 'foam')] : []),
+        ...low.map(seenBox('spacer')),
+        ...[...shellBoxes(), ...dividerBoxes(), ...low, ...filled.map(sleeveBox)].map(solidBox),
         ...open.map((slot, index) => `<site name="${name}_slot_${index + 1}" pos="${row([0, slotCentre(slot), crate.wall])}" group="4"/>`),
       ].join('\n      ')}
     </body>`;
 }
 
-const ringOffset = (index) => (index - (rack.rings - 1) / 2) * rack.pitch;
+const kinds = { ring, disc };
+const stored = [['ring', rack.rings], ['disc', rack.discs]]
+  .flatMap(([kind, count]) => Array.from({ length: count }, (_, index) => ({ kind, name: `${kind}_${index + 1}` })))
+  .map((plate, index, all) => ({ ...plate, offset: (index - (all.length - 1) / 2) * rack.pitch }));
 
 function rackBody() {
   const { length, width, plate: thickness, profile, floor, pin, rail } = rack;
@@ -219,8 +258,8 @@ function rackBody() {
     [[0, side * rail.offset, rail.height], [length, rail.size, rail.size]],
     ...ends.map((end) => [[end * (length - rail.size) / 2, side * rail.offset, (rail.height - rail.size / 2) / 2], [rail.size, rail.size, rail.height - rail.size / 2]]),
   ]);
-  const pins = Array.from({ length: rack.rings }, (_, index) => ringOffset(index)).flatMap((centre) => ends.flatMap((side) => ends.map((end) =>
-    [centre + side * (rack.groove / 2 + pin.radius), end * pin.offset, pin.height / 2])));
+  const pins = stored.flatMap(({ kind, offset }) => ends.flatMap((side) => ends.map((end) =>
+    [offset + side * (rack.groove / 2 + pin.radius), end * pin.offset[kind], pin.height / 2])));
   const pinSize = `${pin.radius} ${pin.height / 2}`;
   return `<body name="rack" pos="${row(rack.position)}">
       ${[
@@ -234,22 +273,27 @@ function rackBody() {
     </body>`;
 }
 
-function rimSectors() {
-  const angle = (2 * Math.PI) / ring.sectors;
-  const [outer, inner] = [ring.outer / 2, ring.inner / 2];
-  const middle = (outer + inner) / 2;
-  const size = halves([outer - inner, 2 * outer * Math.tan(angle / 2), ring.thickness]);
-  return Array.from({ length: ring.sectors }, (_, index) => {
+function plateBoxes({ outer, inner, thickness }) {
+  const angle = (2 * Math.PI) / edge.sectors;
+  const middle = inner ? (outer + inner) / 4 : 0;
+  const size = halves([inner ? (outer - inner) / 2 : outer, outer * Math.tan(angle / 2), thickness]);
+  return Array.from({ length: inner ? edge.sectors : edge.sectors / 2 }, (_, index) => {
     const turn = angle * index;
-    return `<geom class="plate" type="box" pos="${row([middle * Math.cos(turn), middle * Math.sin(turn), 0])}" quat="${row([Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)], 7)}" size="${size}" mass="${(ring.mass / ring.sectors).toFixed(6)}"/>`;
+    return `<geom class="plate" type="box" pos="${row([middle * Math.cos(turn), middle * Math.sin(turn), 0])}" quat="${row([Math.cos(turn / 2), 0, 0, Math.sin(turn / 2)], 7)}" size="${size}"/>`;
   });
 }
 
-const ringBodies = Array.from({ length: rack.rings }, (_, index) => {
+function inertial({ outer, inner, thickness, mass }) {
+  const spin = (mass * (outer ** 2 + inner ** 2)) / 8;
+  const tumble = spin / 2 + (mass * thickness ** 2) / 12;
+  return `<inertial pos="0 0 0" mass="${mass}" diaginertia="${row([tumble, tumble, spin], 7)}"/>`;
+}
+
+const plateBodies = stored.map(({ kind, name, offset }) => {
   const [x, y, z] = rack.position;
-  return `<body name="ring_${index + 1}" pos="${row([x + ringOffset(index), y, z + ring.outer / 2])}" quat="0.5 0.5 0.5 0.5">
+  return `<body name="${name}" pos="${row([x + offset, y, z + kinds[kind].outer / 2])}" quat="0.5 0.5 0.5 0.5">
       <freejoint/>
-      ${[visual('ring', 'ring'), ...rimSectors()].join('\n      ')}
+      ${[inertial(kinds[kind]), visual(kind, kind), ...plateBoxes(kinds[kind])].join('\n      ')}
     </body>`;
 });
 
@@ -267,11 +311,12 @@ const scene = `<mujoco model="parts">
     <material name="spacer" rgba="0.52 0.56 0.64 1" specular="0.1"/>
     <material name="steel" rgba="0.58 0.61 0.64 1" specular="0.6"/>
     <material name="ring" rgba="0.27 0.28 0.31 1" specular="0.4"/>
+    <material name="disc" rgba="0.47 0.51 0.56 1" specular="0.4"/>
     ${Object.keys(meshes).map((name) => `<mesh name="${name}" file="${name}.obj" inertia="shell"/>`).join('\n    ')}
   </asset>
   <worldbody>
     <frame name="parts">
-    ${[...Object.entries(crates).map(crateBody), rackBody(), ...ringBodies].join('\n    ')}
+    ${[...Object.entries(crates).map(crateBody), rackBody(), ...plateBodies].join('\n    ')}
     </frame>
   </worldbody>
 </mujoco>

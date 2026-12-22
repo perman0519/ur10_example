@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { idToName, type MjModel, type Mujoco } from '../sim/mujoco.ts';
+import { isBear, type BearName } from '../sim/scene.ts';
+import { buildBear } from './bear.ts';
+import type { Pinch } from './pinch.ts';
 
 export interface GeomView {
   geom: number;
@@ -42,12 +45,22 @@ function material(model: MjModel, geom: number): THREE.MeshStandardMaterial {
 const tableBody = /^(table|shelf)_profile_table$/;
 const tableShade = 0.4;
 
-export function buildGeoms(mujoco: Mujoco, model: MjModel): GeomView[] {
+export function buildGeoms(mujoco: Mujoco, model: MjModel, pinches: Record<BearName, Pinch>): GeomView[] {
   const cache = new Map<number, THREE.BufferGeometry>();
   const { mjGEOM_MESH, mjGEOM_BOX, mjGEOM_CYLINDER } = mujoco.mjtGeom;
   const result: GeomView[] = [];
+  const show = (geom: number, body: string, mesh: GeomView['mesh']) => {
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    result.push({ geom, body, mesh });
+  };
   for (let geom = 0; geom < model.ngeom; ++geom) {
     if (model.geom_group[geom] !== 2) continue;
+    const body = idToName(mujoco, model, 'BODY', model.geom_bodyid[geom]);
+    if (isBear(body)) {
+      for (const mesh of buildBear(body, pinches[body])) show(geom, body, mesh);
+      continue;
+    }
     const [a, b, c] = model.geom_size.subarray(3 * geom, 3 * geom + 3);
     let geometry: THREE.BufferGeometry;
     if (model.geom_type[geom] === mjGEOM_MESH.value) {
@@ -60,11 +73,8 @@ export function buildGeoms(mujoco: Mujoco, model: MjModel): GeomView[] {
       geometry = new THREE.CylinderGeometry(a, a, 2 * b, 48).rotateX(Math.PI / 2);
     } else continue;
     const mesh = new THREE.Mesh(geometry, material(model, geom));
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.matrixAutoUpdate = false;
-    const body = idToName(mujoco, model, 'BODY', model.geom_bodyid[geom]);
     if (tableBody.test(body)) mesh.material.color.multiplyScalar(tableShade);
-    result.push({ geom, body, mesh });
+    show(geom, body, mesh);
   }
   return result;
 }

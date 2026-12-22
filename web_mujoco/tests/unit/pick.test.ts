@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { nameToId } from '../../src/sim/mujoco.ts';
-import { objects, trays, type ObjectName, type TrayName } from '../../src/sim/scene.ts';
+import { bearHead, bears, objects, trays, type BearName, type ObjectName, type TrayName } from '../../src/sim/scene.ts';
 import { ko } from '../../src/app/text.ts';
 import { createCell, distance, type Cell } from './setup.ts';
 
@@ -46,10 +46,11 @@ describe('contact based pick and place', () => {
   for (const name of objects)
     for (const tray of trays) it(`carries the ${name} to ${tray} and it stays there`, () => deliver(name, tray));
 
-  it('puts all objects into one tray and takes one out again', async () => {
-    for (const name of objects) await deliver(name, 'tray_green');
+  it('puts four objects into one tray and takes one out again', async () => {
+    const four = objects.filter((name) => name !== 'bear_white');
+    for (const name of four) await deliver(name, 'tray_green');
     await deliver('cylinder', 'tray_blue');
-    expect(objects.map((name) => cell.simulation.trayOf(name))).toEqual(['tray_green', 'tray_blue', 'tray_green']);
+    expect(four.map((name) => cell.simulation.trayOf(name))).toEqual(['tray_green', 'tray_blue', 'tray_green', 'tray_green']);
   });
 
   it('notices that an object slipped out instead of claiming success', async () => {
@@ -75,6 +76,57 @@ describe('contact based pick and place', () => {
     simulation.data.qpos.set([Math.cos(0.2), Math.sin(0.2), 0, 0], address + 3);
     mujoco.mj_forward(model, simulation.data);
     session.selectObject('cube');
+    await session.deliver('tray_blue');
+    expect(session.activity).toBe('idle');
+    expect(session.message.say(ko)).toContain('기울어져');
+  });
+
+  for (const [first, second] of [bears, [...bears].reverse()])
+    it(`takes the ${first} from the side of the ${second} by front and back, then the ${second} by its cheeks`, async () => {
+      const { session, simulation, finish } = cell;
+      const beside = simulation.objectBox(second).position;
+      const carry = async (name: BearName, tray: TrayName) => {
+        session.selectObject(name);
+        await session.deliver(tray);
+        const bumps = new Set<string>();
+        let width = Infinity;
+        let upright = 1;
+        finish(() => {
+          for (const pair of simulation.touch().touching) bumps.add(`${session.phase}: ${pair}`);
+          if (session.phase === 'transfer') width = Math.min(width, simulation.width());
+          upright = Math.min(upright, simulation.objectBox(name).rotation[8]);
+        });
+        const { rotation } = simulation.objectBox(name);
+        expect(simulation.trayOf(name)).toBe(tray);
+        expect([...bumps]).toEqual([]);
+        expect(upright).toBeGreaterThan(0.999);
+        expect(0.8 * rotation[1] + 0.6 * rotation[4], 'the face is turned to the viewer').toBeGreaterThan(0.5);
+        return width;
+      };
+      expect(await carry(first, 'tray_green')).toBeCloseTo(bearHead.frontAndBack.width, 2);
+      expect(distance(simulation.objectBox(second).position, beside)).toBeLessThan(1e-3);
+      expect(await carry(second, 'tray_blue')).toBeCloseTo(bearHead.cheeks.width, 2);
+    });
+
+  it('still brings plates into the crates after the bears have moved', async () => {
+    const { session, simulation, finish } = cell;
+    await deliver('bear_brown', 'tray_green');
+    await deliver('bear_white', 'tray_blue');
+    for (const [name, crate] of [['ring_1', 'crate_2'], ['disc_1', 'crate_1']] as const) {
+      session.selectObject(name);
+      await session.deliver(crate);
+      finish();
+      expect(session.message.tone, session.message.say(ko)).toBe('success');
+    }
+    expect(bears.map((name) => simulation.trayOf(name))).toEqual(['tray_green', 'tray_blue']);
+  });
+
+  it('refuses a bear that lies on its back', async () => {
+    const { mujoco, model, session, simulation } = cell;
+    const address = model.jnt_qposadr[model.body_jntadr[nameToId(mujoco, model, 'BODY', 'bear_white')]];
+    simulation.data.qpos.set([Math.SQRT1_2, Math.SQRT1_2, 0, 0], address + 3);
+    mujoco.mj_forward(model, simulation.data);
+    session.selectObject('bear_white');
     await session.deliver('tray_blue');
     expect(session.activity).toBe('idle');
     expect(session.message.say(ko)).toContain('기울어져');

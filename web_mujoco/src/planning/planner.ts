@@ -1,6 +1,6 @@
 import type { ArmPoses } from '../robot/arm-ik.ts';
 import { fingertipRise, pad, widestGrip } from '../robot/gripper.ts';
-import { add, axes, column, multiply, norm, rotate, rotateBack, scale, subtract, transpose, type Mat3, type Vec3 } from '../robot/math.ts';
+import { add, axes, column, dot, multiply, norm, rotate, rotateBack, scale, subtract, transpose, type Mat3, type Vec3 } from '../robot/math.ts';
 import type { Joints } from '../robot/ur10.ts';
 import { items, type ItemName } from '../sim/scene.ts';
 import type { Motion } from '../sim/simulation.ts';
@@ -24,7 +24,7 @@ export interface Goal {
   rotation: Mat3;
 }
 
-export type Destination = { kind: 'tray'; pose: Goal } | { kind: 'crate'; slots: Goal[]; top: number };
+export type Destination = { kind: 'tray'; pose: Goal } | { kind: 'crate'; slots: Goal[]; top: number; notch: number };
 
 export type Scene = Record<ItemName, BoxPose>;
 
@@ -50,11 +50,13 @@ const mostPaths = 60;
 const cableTurn = (200 * Math.PI) / 180;
 const transits = [0.18, 0.24, 0.32];
 const rimClearances = [0.02, 0.035];
-const ringGrip = 0.028;
-const ringSpread = 0.02;
+const plateGrip = 0.033;
+const plateSpread = 0.02;
 const slotCost = 0.5;
+const turnedAwayCost = 0.8;
 const tipClearance = 0.005;
 const releaseClearance = 0.002;
+const notchClearance = 0.01;
 const squeeze = 0.01;
 const spread = 0.03;
 const sideMargin = 0.005;
@@ -91,6 +93,7 @@ interface Grip {
   goal: Goal;
   width: number;
   open: number;
+  cost: number;
   held: BoxPose;
 }
 
@@ -227,14 +230,15 @@ export class Planner {
 
   private grips(box: BoxPose): Result<Grip[]> {
     const vertical = [0, 1, 2].find((axis) => Math.abs(box.rotation[6 + axis]) > upright);
-    if (vertical === undefined) return fail({ reason: 'tilted' });
-    const height = 2 * box.halfSize[vertical];
-    const bottom = box.position[2] - height / 2;
+    const { grasps } = box;
+    if (vertical === undefined || (grasps && box.rotation[8] < upright)) return fail({ reason: 'tilted' });
+    const bottom = box.position[2] - box.halfSize[vertical];
     const result: Grip[] = [];
-    for (const closing of [0, 1, 2]) {
-      const width = 2 * box.halfSize[closing];
-      if (closing === vertical || width + 2 * sideMargin > widestGrip) continue;
-      const tip = bottom + Math.max(tipClearance, height / 2 - pad.halfSize[2]);
+    const ways = grasps ?? [0, 1, 2].map((axis) => ({ axis, width: 2 * box.halfSize[axis], height: 0, cost: 0 }));
+    for (const { axis: closing, width, height, cost } of ways) {
+      const outside = 2 * box.halfSize[closing];
+      if (closing === vertical || outside + 2 * sideMargin > widestGrip) continue;
+      const tip = Math.max(bottom + tipClearance, box.position[2] + height - pad.halfSize[2]);
       const across = 3 - closing - vertical;
       for (const side of [1, -1]) {
         const x: Vec3 = [side * box.rotation[across], side * box.rotation[3 + across], 0];
@@ -242,7 +246,7 @@ export class Planner {
         const rotation = axes([x[0] / length, x[1] / length, 0], down);
         const position: Vec3 = [box.position[0], box.position[1], tip - fingertipRise(width)];
         result.push({
-          goal: { position, rotation }, width, open: Math.min(widestGrip, width + spread),
+          goal: { position, rotation }, width, open: Math.min(widestGrip, outside + spread), cost,
           held: seenFrom({ position, rotation }, box),
         });
       }
@@ -250,36 +254,38 @@ export class Planner {
     return result.length ? { ok: true, value: result } : fail({ reason: 'wide' });
   }
 
-  private ringGrips(ring: BoxPose): Result<Grip[]> {
-    const normal = column(ring.rotation, 2);
+  private plateGrips(plate: BoxPose): Result<Grip[]> {
+    const normal = column(plate.rotation, 2);
     if (Math.abs(normal[2]) > lean) return fail({ reason: 'tilted' });
-    const [radius, , halfThickness] = ring.halfSize;
+    const [radius, , halfThickness] = plate.halfSize;
     const width = 2 * halfThickness;
     const upward = subtract([0, 0, 1], scale(normal, normal[2]));
-    const held = add(ring.position, scale(upward, (radius - ringGrip) / norm(upward)));
+    const held = add(plate.position, scale(upward, (radius - plateGrip) / norm(upward)));
     const level = Math.hypot(normal[0], normal[1]);
     const across: Vec3 = [-normal[1] / level, normal[0] / level, 0];
     const hanging: BoxPose = {
-      position: [held[0], held[1], held[2] - (radius - ringGrip)], rotation: standing(across), halfSize: ring.halfSize,
+      position: [held[0], held[1], held[2] - (radius - plateGrip)], rotation: standing(across), halfSize: plate.halfSize,
     };
     return {
       ok: true,
       value: [1, -1].map((side) => {
         const rotation = axes(scale(across, side), down);
         const position: Vec3 = [held[0], held[1], held[2] - fingertipRise(width)];
-        return { goal: { position, rotation }, width, open: width + ringSpread, held: seenFrom({ position, rotation }, hanging) };
+        return { goal: { position, rotation }, width, open: width + plateSpread, cost: 0, held: seenFrom({ position, rotation }, hanging) };
       }),
     };
   }
 
-  private ringPlaces(grip: Grip, slots: Goal[]): Place[] {
+  private platePlaces(grip: Grip, slots: Goal[], lowestTips: number): Place[] {
     const [radius] = grip.held.halfSize;
     return slots.flatMap((slot, order) => [1, -1].map((side) => {
       const rotation = axes(scale(column(slot.rotation, 0), side), down);
-      const position = add(slot.position, [0, 0, radius + releaseClearance]);
+      const seated = add(slot.position, [0, 0, radius]);
+      const drop = Math.max(releaseClearance, lowestTips - (seated[2] + radius - plateGrip));
+      const position = add(seated, [0, 0, drop]);
       return {
         goal: { position: subtract(position, rotate(rotation, grip.held.position)), rotation },
-        placed: { position, rotation: multiply(rotation, grip.held.rotation), halfSize: grip.held.halfSize },
+        placed: { position: seated, rotation: multiply(rotation, grip.held.rotation), halfSize: grip.held.halfSize },
         cost: slotCost * order,
       };
     }));
@@ -287,15 +293,15 @@ export class Planner {
 
   private task(target: BoxPose, others: BoxPose[], destination: Destination): Result<Task> {
     if (destination.kind === 'crate') {
-      const grips = this.ringGrips(target);
+      const grips = this.plateGrips(target);
       if (!grips.ok) return grips;
       const [{ width }] = grips.value;
-      const hanging = 2 * target.halfSize[0] - ringGrip - fingertipRise(width);
+      const hanging = 2 * target.halfSize[0] - plateGrip - fingertipRise(width);
       return {
         ok: true,
         value: {
           grips: grips.value, heights: rimClearances.map((clearance) => destination.top + clearance + hanging),
-          places: (grip) => this.ringPlaces(grip, destination.slots),
+          places: (grip) => this.platePlaces(grip, destination.slots, destination.notch + notchClearance),
         },
       };
     }
@@ -340,10 +346,11 @@ export class Planner {
         const middle: Vec3 = [x, 0, tray.floor + releaseClearance + halfZ];
         const rotation = multiply(destination.rotation, local);
         const position = add(destination.position, rotate(destination.rotation, middle));
+        const placed = { position, rotation: multiply(rotation, grip.held.rotation), halfSize: box.halfSize };
+        const facing = dot(column(box.rotation, 1), column(placed.rotation, 1));
         result.push({
-          goal: { position: subtract(position, rotate(rotation, grip.held.position)), rotation },
-          placed: { position, rotation: multiply(rotation, grip.held.rotation), halfSize: box.halfSize },
-          cost: (alongX ? 1.5 : 0) + 0.5 * found,
+          goal: { position: subtract(position, rotate(rotation, grip.held.position)), rotation }, placed,
+          cost: (alongX ? 1.5 : 0) + 0.5 * found + (box.grasps ? turnedAwayCost * (1 - facing) : 0),
         });
       }
     }
@@ -373,7 +380,7 @@ export class Planner {
           const over = this.solutions({ ...place.goal, position: [place.goal.position[0], place.goal.position[1], height] });
           for (const first of above)
             for (const second of this.poses(over, first, grip.width))
-              options.push({ cost: biggestTurn(start, first) + biggestTurn(first, second) + place.cost, grip, place, above: first, over: second });
+              options.push({ cost: biggestTurn(start, first) + biggestTurn(first, second) + grip.cost + place.cost, grip, place, above: first, over: second });
         }
       }
       if (!placesFound) return fail({ reason: 'full' });

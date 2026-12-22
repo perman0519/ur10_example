@@ -10,6 +10,9 @@
     </default>
     <default class="object">
       <geom contype="8" conaffinity="15" condim="4" friction="0.9 0.01 0.001" group="2"/>
+      <default class="core">
+        <geom group="3"/>
+      </default>
     </default>
   </default>
 
@@ -52,6 +55,24 @@
     <body name="block" sleep="never" pos="-0.40 -0.04 0.0135" euler="0 0 0.6">
       <freejoint/>
       <geom name="block" class="object" type="box" size="0.04 0.0175 0.02" mass="0.11" material="block"/>
+    </body>
+    <body name="bear_brown" sleep="never" pos="-0.3033 -0.1783 0.0685" euler="0 0 -0.75">
+      <freejoint/>
+      <geom name="bear_brown" type="box" contype="0" conaffinity="0" group="2" size="0.0318 0.03 0.075" mass="0"/>
+      <geom class="core" type="box" pos="0 0 0.02" size="0.023 0.018 0.0165" mass="0.018"/>
+      <geom class="core" type="cylinder" pos="0 0 0.043" size="0.014 0.008" mass="0.002"/>
+      <geom class="core" type="ellipsoid" pos="0 0 -0.03" size="0.021 0.018 0.026" mass="0.014"/>
+      <geom class="core" type="box" pos="0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
+      <geom class="core" type="box" pos="-0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
+    </body>
+    <body name="bear_white" sleep="never" pos="-0.2567 -0.2217 0.0685" euler="0 0 -0.75">
+      <freejoint/>
+      <geom name="bear_white" type="box" contype="0" conaffinity="0" group="2" size="0.0318 0.03 0.075" mass="0"/>
+      <geom class="core" type="box" pos="0 0 0.02" size="0.023 0.018 0.0165" mass="0.018"/>
+      <geom class="core" type="cylinder" pos="0 0 0.043" size="0.014 0.008" mass="0.002"/>
+      <geom class="core" type="ellipsoid" pos="0 0 -0.03" size="0.021 0.018 0.026" mass="0.014"/>
+      <geom class="core" type="box" pos="0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
+      <geom class="core" type="box" pos="-0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
     </body>
   </worldbody>
 </mujoco>

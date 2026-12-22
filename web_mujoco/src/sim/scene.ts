@@ -4,29 +4,51 @@ import partSizes from '../../mjcf/parts.json' with { type: 'json' };
 import { gripperAngle, pad, widestGrip } from '../robot/gripper.ts';
 import { jointNames, maxTorque } from '../robot/ur10.ts';
 
-export const objects = ['cube', 'cylinder', 'block'] as const;
+export const bears = ['bear_brown', 'bear_white'] as const;
+export const objects = ['cube', 'cylinder', 'block', ...bears] as const;
 export const trays = ['tray_green', 'tray_blue'] as const;
 export const rings = ['ring_1', 'ring_2', 'ring_3', 'ring_4', 'ring_5'] as const;
+export const discs = ['disc_1', 'disc_2'] as const;
 export const crates = ['crate_1', 'crate_2'] as const;
+export type BearName = (typeof bears)[number];
 export type ObjectName = (typeof objects)[number];
 export type TrayName = (typeof trays)[number];
-export type RingName = (typeof rings)[number];
+export interface Grasp {
+  axis: number;
+  width: number;
+  height: number;
+  cost: number;
+}
+export type PlateKind = 'ring' | 'disc';
+export type PlateName = (typeof rings)[number] | (typeof discs)[number];
 export type CrateName = (typeof crates)[number];
-export type ItemName = ObjectName | RingName;
+export type ItemName = ObjectName | PlateName;
 export type PlaceName = TrayName | CrateName;
-export const items: readonly ItemName[] = [...objects, ...rings];
+export const plates: readonly PlateName[] = [...rings, ...discs];
+export const items: readonly ItemName[] = [...objects, ...plates];
 export const places: readonly PlaceName[] = [...trays, ...crates];
 
 const within = <Name extends string>(names: readonly Name[]) => (name: string): name is Name => (names as readonly string[]).includes(name);
-export const isRing = within(rings);
+const isRing = within(rings);
+export const isBear = within(bears);
+export const isPlate = within(plates);
+export const kindOf = (name: PlateName): PlateKind => (isRing(name) ? 'ring' : 'disc');
 export const isCrate = within(crates);
 export const isItem = within(items);
 export const isPlace = within(places);
-export const accepts = (place: PlaceName, item: ItemName) => isCrate(place) === isRing(item);
+export const accepts = (place: PlaceName, item: ItemName) => isCrate(place) === isPlate(item);
 
-export const ringSize = { radius: partSizes.ring.outer / 2, thickness: partSizes.ring.thickness } as const;
+export const bearHead = {
+  cheeks: { axis: 0, width: 0.046, height: 0.02, cost: 0 }, frontAndBack: { axis: 1, width: 0.036, height: 0.02, cost: 3 },
+} as const satisfies Record<string, Grasp>;
+
+export const plateSize = (name: PlateName) => {
+  const { outer, thickness } = partSizes[kindOf(name)];
+  return { radius: outer / 2, thickness };
+};
 export const crateSize = {
   top: partSizes.crate.height + partSizes.rim.above,
+  notch: partSizes.crate.dividerTop - Math.sqrt(partSizes.notch.radius ** 2 - pad.halfSize[0] ** 2),
   slotPitch: (partSizes.crate.width - 2 * partSizes.crate.wall) / partSizes.crate.slots,
 } as const;
 
@@ -104,16 +126,23 @@ function attach(mujoco: Mujoco, scene: MjSpec, site: string, part: MjSpec, body:
     throw new Error(`cannot attach ${body} to ${site}: ${mujoco.mjs_getError(scene)}`);
 }
 
+function replaceCamera(mujoco: Mujoco, gripper: MjSpec, camera: MjSpec) {
+  const box = mujoco.mjs_findElement(gripper, mujoco.mjtObj.mjOBJ_GEOM, 'camera');
+  const base = mujoco.mjs_findBody(gripper, 'base');
+  const frame = mujoco.mjs_findFrame(camera, 'd435');
+  if (!box || !base || !frame || !mujoco.mjs_attach(base.element, frame.element, 'd435_', ''))
+    throw new Error(`cannot attach the camera: ${mujoco.mjs_getError(gripper)}`);
+  mujoco.mjs_delete(gripper, box);
+}
+
 function assemble(mujoco: Mujoco, files: Files, purpose: 'physics' | 'planning'): MjSpec {
   const scene = parse(mujoco, files, 'cell.xml');
   const arm = parse(mujoco, files, 'ur10_cb3.xml');
   const gripper = parse(mujoco, files, 'rg2.xml');
 
   for (const geom of geomsOf(mujoco, arm)) if (geom.group === collisionGroup) setBits(geom, 1, 3, 0);
-  for (const geom of geomsOf(mujoco, gripper)) {
-    if (geom.group === collisionGroup) setBits(geom, 4, 3, 0);
-    if (mujoco.mjs_getName(geom.element) === 'camera') geom.material = 'rubber';
-  }
+  for (const geom of geomsOf(mujoco, gripper)) if (geom.group === collisionGroup) setBits(geom, 4, 3, 0);
+  replaceCamera(mujoco, gripper, parse(mujoco, files, 'd435.xml'));
 
   attachParts(mujoco, scene, parse(mujoco, files, 'parts.xml'));
   attach(mujoco, scene, 'table_mount', table(mujoco, files, purpose, purpose === 'physics'), 'profile_table', 'table_');
@@ -202,7 +231,8 @@ export function planningModel(mujoco: Mujoco, files: Files): MjModel {
   const all = geomsOf(mujoco, scene);
   for (const geom of all)
     if (geom.contype && fixed.includes(bodyOf(geom))) setBits(geom, 2, 2, planLimits.fixtureClearance);
-  const sectors = all.filter((geom) => geom.contype && bodyOf(geom) === rings[0]);
+  const samples = [rings[0], discs[0]].map((name) =>
+    [`carried_${kindOf(name)}`, all.filter((geom) => geom.contype && bodyOf(geom) === name)] as const);
   for (const name of objects) {
     const old = mujoco.mjs_findBody(scene, name)!;
     mujoco.mjs_delete(scene, old.element);
@@ -219,13 +249,15 @@ export function planningModel(mujoco: Mujoco, files: Files): MjModel {
   };
   holder('carried');
   setBits(addBox(mujoco, scene, 'carried', 'carried', [0, 0, 0], Array(3).fill(planLimits.largestObstacle)), 0, 3, 0);
-  holder('carried_ring');
-  sectors.forEach((sector, index) => {
-    const copy = addBox(mujoco, scene, 'carried_ring', `carried_ring_${index}`, [...sector.pos], [...sector.size]);
-    copy.quat.set([...sector.quat]);
-    setBits(copy, 0, 3, 0);
-  });
-  for (const name of rings) {
+  for (const [body, solids] of samples) {
+    holder(body);
+    solids.forEach((solid, index) => {
+      const copy = addBox(mujoco, scene, body, `${body}_${index}`, [...solid.pos], [...solid.size]);
+      copy.quat.set([...solid.quat]);
+      setBits(copy, 0, 3, 0);
+    });
+  }
+  for (const name of plates) {
     const body = mujoco.mjs_findBody(scene, name)!;
     mujoco.mjs_delete(scene, mujoco.mjs_firstChild(body, mujoco.mjtObj.mjOBJ_JOINT, 0)!);
     body.mocap = true;

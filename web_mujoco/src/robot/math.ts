@@ -5,6 +5,7 @@ export type Mat3 = readonly number[];
 export const add = (a: ArrayLike<number>, b: ArrayLike<number>): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const subtract = (a: ArrayLike<number>, b: ArrayLike<number>): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const scale = (a: ArrayLike<number>, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
+export const dot = (a: ArrayLike<number>, b: ArrayLike<number>) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const norm = (a: ArrayLike<number>) => Math.hypot(a[0], a[1], a[2]);
 export const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
 

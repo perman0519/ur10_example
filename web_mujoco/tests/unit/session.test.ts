@@ -56,7 +56,7 @@ describe('joint mode', () => {
 
   it('refuses joint limits and collisions without moving', () => {
     const { session, simulation, run } = cell;
-    session.setJoint(2, radians(200));
+    session.setJoint(5, radians(400));
     expect(session.failure?.reason).toBe('limit');
     session.execute();
     expect(session.busy).toBe(false);
