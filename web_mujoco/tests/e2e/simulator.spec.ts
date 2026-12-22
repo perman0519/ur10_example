@@ -255,6 +255,23 @@ test('a ring goes from the rack into a free slot of a crate', async ({ page }) =
   await expect(count('crate_2')).toHaveText('빈칸 3개');
 });
 
+test('the lying disc is stood up and goes into a crate', async ({ page }) => {
+  const status = page.locator('[data-name=disc_3] small');
+  await expect(status).toHaveText('받침 위');
+  const disc = await place(page, 'disc_3');
+  await page.mouse.click(disc.x, disc.y);
+  await expect(message(page)).toHaveText('눕힌 원형판을(를) 놓을 칸막이 상자를 선택하세요.');
+  await expect(page.locator('[data-name=disc_3]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-name=disc]')).toHaveAttribute('aria-pressed', 'false');
+  await recordDemo(page, 'disc_3');
+  await page.keyboard.press('d');
+  const { phases } = await demoRecord(page);
+  await expect(message(page)).toHaveText('눕힌 원형판 → 칸막이 상자 1 빈칸에 삽입 완료');
+  expect(phases).toContain('raise');
+  await expect(status).toHaveText('칸막이 상자 1');
+  await expect(page.locator('[data-name=crate_1] small')).toHaveText('빈칸 2개');
+});
+
 test('small objects, rings and discs offer only the places that fit', async ({ page }) => {
   await page.keyboard.press('q');
   for (const name of ['tray_green', 'tray_blue']) await expect(page.locator(`[data-name=${name}]`)).toBeEnabled();
@@ -294,7 +311,7 @@ test('the phone layout fits and works @phone', async ({ page }) => {
   await page.tap('#tab-joint');
   for (const id of ['execute', 'pause', 'stop', 'home', 'reset']) await expect(page.locator(`#${id}`)).toBeInViewport({ ratio: 1 });
   await page.tap('#tab-pick');
-  for (const name of ['cube', 'cylinder', 'block', 'bear_brown', 'bear_white', 'ring', 'disc', 'tray_green', 'tray_blue', 'crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeInViewport({ ratio: 1 });
+  for (const name of ['cube', 'cylinder', 'block', 'bear_brown', 'bear_white', 'ring', 'disc', 'disc_3', 'tray_green', 'tray_blue', 'crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeInViewport({ ratio: 1 });
   await page.tap('[data-name=cylinder]');
   await page.tap('[data-name=tray_green]');
   await expect(message(page)).toHaveText('노란 원기둥 → 초록 상자 배치 완료', { timeout: process.env.CI ? 200_000 : 30_000 });

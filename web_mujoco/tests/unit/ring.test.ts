@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { nameToId } from '../../src/sim/mujoco.ts';
-import { crates, discs, objects, plates, rings, trays, type CrateName, type PlateName } from '../../src/sim/scene.ts';
+import { crates, discs, liesOnPedestal, lyingDisc, objects, plates, rings, trays, type CrateName, type PlateName } from '../../src/sim/scene.ts';
 import sizes from '../../mjcf/parts.json' with { type: 'json' };
 import { ko } from '../../src/app/text.ts';
 import { createCell, distance, type Cell } from './setup.ts';
@@ -20,7 +20,8 @@ async function insert(name: PlateName, crate: CrateName) {
   const slots = simulation.freeSlots(crate);
   const free = slots.length;
   const start = simulation.objectBox(name);
-  const fromRack = simulation.onRack(name);
+  const lying = liesOnPedestal(start);
+  const together = lying || simulation.onRack(name);
   let assistedThroughout = true;
   let handoffHeight: number | null = null;
   session.selectObject(name);
@@ -31,16 +32,21 @@ async function insert(name: PlateName, crate: CrateName) {
   let lowest = Infinity;
   let grabbed: number | null = null;
   let grasp: number[] | null = null;
+  let lifted = start;
   const bumps = new Set<string>();
   finish(() => {
     const phase = session.phase!;
     const plate = simulation.objectBox(name);
     const { held, assisted, touching } = simulation.touch();
-    if (fromRack && (phase === 'lift' || phase === 'transfer')) assistedThroughout &&= held === name && assisted === name;
-    if (fromRack && phase === 'lower' && assisted !== name)
+    if (together && (phase === 'lift' || phase === 'transfer')) assistedThroughout &&= held === name && assisted === name;
+    if (together && phase === 'lower' && assisted !== name)
       handoffHeight ??= plate.position[2] - plate.halfSize[0] - slots[0].position[2];
     for (const pair of touching) bumps.add(`${phase}: ${pair}`);
-    if (phase === 'lift') grasp ??= simulation.tool().position;
+    if (lying && phase === 'raise') heldAll &&= held === name;
+    if (phase === 'lift' && !grasp) {
+      grasp = simulation.tool().position;
+      if (lying) lifted = plate;
+    }
     if (!['transfer', 'lower'].includes(phase)) return;
     const landed = plate.position[2] - plate.halfSize[0] < slots[0].position[2] + 1e-4;
     heldAll &&= landed || held === name;
@@ -50,7 +56,7 @@ async function insert(name: PlateName, crate: CrateName) {
   });
   expect(session.message.tone, session.message.say(ko)).toBe('success');
   expect(heldAll).toBe(true);
-  if (fromRack) {
+  if (together) {
     expect(assistedThroughout).toBe(true);
     expect(handoffHeight).toBeGreaterThan(0.10);
     expect(handoffHeight).toBeLessThan(0.15);
@@ -58,8 +64,9 @@ async function insert(name: PlateName, crate: CrateName) {
   }
   expect(slip).toBeLessThan(2e-3);
   expect([...bumps]).toEqual([]);
-  expect(Math.hypot(grasp![0] - start.position[0], grasp![1] - start.position[1])).toBeLessThan(3e-3);
-  expect(grasp![2]).toBeGreaterThan(start.position[2] + 0.75 * start.halfSize[0]);
+  expect(Math.abs(lifted.rotation[8])).toBeLessThan(0.02);
+  expect(Math.hypot(grasp![0] - lifted.position[0], grasp![1] - lifted.position[1])).toBeLessThan(3e-3);
+  expect(grasp![2]).toBeGreaterThan(lifted.position[2] + 0.75 * lifted.halfSize[0]);
   expect(lowest).toBeGreaterThan(simulation.crate(crate).top + 0.01);
   expect(simulation.touch().held).toBeNull();
   const placed = simulation.objectBox(name).position;
@@ -70,12 +77,13 @@ async function insert(name: PlateName, crate: CrateName) {
 }
 
 describe('rings and discs from the rack into the crates', () => {
-  it('starts with five rings and two discs standing, and seven free slots', () => {
+  it('starts with five rings and two discs standing, one disc lying on its support, and seven free slots', () => {
     const { simulation, run } = cell;
     const before = plates.map((name) => simulation.objectBox(name).position);
     run(3);
     plates.forEach((name, index) => {
-      expect(simulation.onRack(name)).toBe(true);
+      expect(simulation.onRack(name)).toBe(name !== lyingDisc);
+      expect(liesOnPedestal(simulation.objectBox(name))).toBe(name === lyingDisc);
       expect(simulation.slotOf(name)).toBeNull();
       expect(distance(simulation.objectBox(name).position, before[index])).toBeLessThan(1e-3);
     });
@@ -146,10 +154,12 @@ describe('rings and discs from the rack into the crates', () => {
 
   it('fills every free slot, then refuses', async () => {
     const { session, simulation } = cell;
-    for (const name of plates) await insert(name, simulation.freeSlots('crate_1').length ? 'crate_1' : 'crate_2');
-    const slots = plates.map((name) => JSON.stringify(simulation.slotOf(name)));
-    expect(new Set(slots).size).toBe(plates.length);
-    for (const name of [rings[0], discs[0]]) {
+    const [spare, ...others] = plates.filter((name) => name !== lyingDisc);
+    const seven = [lyingDisc, ...others] as const;
+    for (const name of seven) await insert(name, simulation.freeSlots('crate_1').length ? 'crate_1' : 'crate_2');
+    const slots = seven.map((name) => JSON.stringify(simulation.slotOf(name)));
+    expect(new Set(slots).size).toBe(seven.length);
+    for (const name of [spare, discs[0]]) {
       session.selectObject(name);
       await session.deliver('crate_2');
       expect(session.message.say(ko)).toContain('빈칸이 없습니다');
@@ -181,6 +191,24 @@ describe('rings and discs from the rack into the crates', () => {
     session.reset();
     expect(session.locked).toBe(false);
     expect(simulation.touch()).toMatchObject({ held: null, assisted: null });
+  });
+
+  it('stops while standing the lying disc up if the fingers lose it', async () => {
+    const { mujoco, model, session, simulation, finish } = cell;
+    const friction = model.geom_friction.slice();
+    const phases = new Set<string>();
+    try {
+      session.selectObject(lyingDisc);
+      await session.deliver('crate_1');
+      for (const pad of ['pad_left', 'pad_right']) model.geom_friction.set([0.1, 1e-5, 1e-5], 3 * nameToId(mujoco, model, 'GEOM', pad));
+      finish(() => phases.add(session.phase!));
+      expect(phases).toContain('raise');
+      expect(phases).not.toContain('lift');
+      expect(session.message.tone).toBe('error');
+      expect(simulation.slotOf(lyingDisc)).toBeNull();
+    } finally {
+      model.geom_friction.set(friction);
+    }
   });
 
   it('stops both arms if the helper opens during transfer', async () => {

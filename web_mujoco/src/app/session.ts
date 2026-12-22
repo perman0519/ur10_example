@@ -1,6 +1,6 @@
 import type { Destination, Planner, Goal, Failure, Phase, PickPlan, Plan, Result, TargetSolution } from '../planning/planner.ts';
 import { home, type Joints } from '../robot/ur10.ts';
-import { accepts, isCrate, kindOf, plates, type ItemName, type PlaceName, type PlateKind, type PlateName } from '../sim/scene.ts';
+import { accepts, isCrate, kindOf, lyingDisc, plates, type ItemName, type PlaceName, type PlateKind, type PlateName } from '../sim/scene.ts';
 import type { Outcome, SavedSimulation, Simulation } from '../sim/simulation.ts';
 import type { Words } from './text.ts';
 
@@ -230,7 +230,7 @@ export class Session {
   }
 
   nextPlate(kind: PlateKind): PlateName {
-    const same = plates.filter((name) => kindOf(name) === kind);
+    const same = plates.filter((name) => kindOf(name) === kind && name !== lyingDisc);
     return same.find((name) => name === this.selected) ?? same.find((name) => this.simulation.onRack(name)) ?? same[0];
   }
 

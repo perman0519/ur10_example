@@ -19,6 +19,7 @@ export interface Motion<Phase extends string = string> {
     widths: number[];
     target: PlateName;
     slot: Slot;
+    raise?: number;
     lift: number;
     handoff: number;
     release: number;
@@ -215,14 +216,15 @@ export class Simulation {
   }
 
   private canAdvance(pair: NonNullable<Motion['pair']>, step: number, next: number) {
-    const { target, slot, lift, handoff, release } = pair;
+    const { target, slot, raise = pair.lift, lift, handoff, release } = pair;
     const at = (point: number) => (point - 1) * step;
-    if (next < at(lift) - 0.05 || this.motionTime >= at(release)) return true;
+    const settling = 0.05;
+    if (next < at(raise) - settling || this.motionTime >= at(release)) return true;
     const { held, assisted } = this.contacts();
-    const together = this.motionTime < at(handoff);
+    const together = next >= at(lift) - settling && this.motionTime < at(handoff);
     const secure = held === target && (!together || assisted === target);
     if (secure) this.lastGrip = this.motionTime;
-    if (this.motionTime < at(lift)) return secure;
+    if ([raise, lift].some((point) => next >= at(point) - settling && this.motionTime < at(point))) return secure;
     if ((together && next >= at(handoff)) || next >= at(release)) {
       const { along, side, rise, normal } = this.plateFrom(slot, target);
       return secure && along < 0.02 && side < 0.005 && rise < (together ? 0.19 : 0.055) &&
@@ -419,7 +421,7 @@ export class Simulation {
     const pair = motion?.pair;
     if (pair && this.motionTime - this.lastGrip < contactGrace && this.motionTime < (pair.release - 1) * motion.step) {
       measured.held ??= pair.target;
-      if (this.motionTime < (pair.handoff - 1) * motion.step) measured.assisted ??= pair.target;
+      if (this.motionTime >= (pair.lift - 1) * motion.step && this.motionTime < (pair.handoff - 1) * motion.step) measured.assisted ??= pair.target;
     }
     if (pair) return measured;
     const { time } = this.data;

@@ -2,14 +2,14 @@ import type { ArmPoses } from '../robot/arm-ik.ts';
 import { fingertipRise, pad, widestGrip } from '../robot/gripper.ts';
 import { add, axes, column, dot, multiply, norm, rotate, rotateBack, scale, subtract, transpose, type Mat3, type Vec3 } from '../robot/math.ts';
 import { assistHome, type Joints } from '../robot/ur10.ts';
-import { isPlate, rackSize, items, type ItemName } from '../sim/scene.ts';
+import { isPlate, liesOnPedestal, rackSize, items, type ItemName } from '../sim/scene.ts';
 import type { Motion } from '../sim/simulation.ts';
 import { plannerIk, type BoxPose, type PlanningRobot, type Problem } from './planning-robot.ts';
 import { cooperativePick } from './dual.ts';
 import { biggestTurn, easeTime, join, sweep, turn } from './smooth.ts';
 import type { Path } from './spline.ts';
 
-export type Phase = 'rise' | 'approach' | 'descend' | 'grasp' | 'lift' | 'transfer' | 'lower' | 'release' | 'retreat' | 'return' | 'move';
+export type Phase = 'rise' | 'approach' | 'descend' | 'grasp' | 'raise' | 'lift' | 'transfer' | 'lower' | 'release' | 'retreat' | 'return' | 'move';
 type Load = 'waiting' | 'between' | 'carriedLow' | 'carried' | 'placed';
 
 export interface Plan extends Motion<Phase> {
@@ -365,13 +365,9 @@ export class Planner {
 
   async planPick(start: Joints, startWidth: number, target: ItemName, destination: Destination, scene: Scene, breathe: () => Promise<void>): Promise<Result<PickPlan>> {
     const others = Object.fromEntries(items.filter((name) => name !== target).map((name) => [name, scene[name]])) as Partial<Scene>;
-    const task = this.task(scene[target], Object.values(others), destination);
-    if (!task.ok) return task;
-    const { grips, heights, places: placesFor } = task.value;
-
     let reason: Failure | null = null;
-    if (destination.kind === 'crate' && isPlate(target) &&
-        Math.abs(scene[target].position[1] - rackSize.y.centre) < rackSize.y.half) {
+    if (destination.kind === 'crate' && isPlate(target) && (liesOnPedestal(scene[target]) ||
+        Math.abs(scene[target].position[1] - rackSize.y.centre) < rackSize.y.half)) {
       if (!destination.slots.length) return fail({ reason: 'full' });
       try {
         for (const slot of destination.slots) {
@@ -388,6 +384,9 @@ export class Planner {
         this.robot.assist?.place(assistHome, widestGrip);
       }
     }
+    const task = this.task(scene[target], Object.values(others), destination);
+    if (!task.ok) return task;
+    const { grips, heights, places: placesFor } = task.value;
     for (const height of heights) {
       const options: { cost: number; grip: Grip; place: Place; above: number[]; over: number[] }[] = [];
       let placesFound = false;
@@ -483,7 +482,7 @@ export class Planner {
 
   private checkPick(plan: PickPlan, held: BoxPose, scene: Scene, others: Partial<Scene>) {
     const loads: Record<Phase, Load> = {
-      move: 'waiting', rise: 'waiting', approach: 'waiting', descend: 'between', grasp: 'between', lift: 'carriedLow',
+      move: 'waiting', rise: 'waiting', approach: 'waiting', descend: 'between', grasp: 'between', raise: 'carriedLow', lift: 'carriedLow',
       transfer: 'carried', lower: 'carriedLow', release: 'between', retreat: 'between', return: 'placed',
     };
     let current: Load | null = null;

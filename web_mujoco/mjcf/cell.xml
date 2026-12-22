@@ -1,6 +1,6 @@
 <mujoco model="ur10_web_cell">
   <compiler angle="radian" autolimits="true"/>
-  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="10" iterations="50">
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="30" iterations="50">
     <flag sleep="enable"/>
   </option>
 

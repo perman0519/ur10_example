@@ -8,7 +8,8 @@ export const bears = ['bear_brown', 'bear_white'] as const;
 export const objects = ['cube', 'cylinder', 'block', ...bears] as const;
 export const trays = ['tray_green', 'tray_blue'] as const;
 export const rings = ['ring_1', 'ring_2', 'ring_3', 'ring_4', 'ring_5'] as const;
-export const discs = ['disc_1', 'disc_2'] as const;
+export const discs = ['disc_1', 'disc_2', 'disc_3'] as const;
+export const lyingDisc = 'disc_3';
 export const crates = ['crate_1', 'crate_2'] as const;
 export type BearName = (typeof bears)[number];
 export type ObjectName = (typeof objects)[number];
@@ -57,13 +58,21 @@ export const rackSize = {
   x: { centre: rackPosition[0], half: rackLength / 2 }, y: { centre: rackPosition[1], half: rackWidth / 2 }, top: rackPosition[2],
 } as const;
 
+const { position: [pedestalX, pedestalY, pedestalFoot], height: pedestalHeight, turn: pedestalTurn, length: pedestalLength } = partSizes.pedestal;
+export const pedestalSize = {
+  centre: [pedestalX, pedestalY], top: pedestalFoot + pedestalHeight, half: pedestalLength / 2, yaw: (pedestalTurn * Math.PI) / 180,
+} as const;
+export const liesOnPedestal = (
+  { position: [x, y, z], rotation, halfSize: [, , half] }: { position: readonly number[]; rotation: ArrayLike<number>; halfSize: readonly number[] },
+) => Math.hypot(x - pedestalSize.centre[0], y - pedestalSize.centre[1]) < 0.02 && Math.abs(z - half - pedestalSize.top) < 0.005 && Math.abs(rotation[8]) > Math.cos(Math.PI / 90);
+
 export const servo = {
   stiffness: [12000, 12000, 8000, 2500, 2000, 1000],
   damping: [900, 900, 500, 120, 90, 45],
 } as const;
 export const gripperServo = { stiffness: 60, damping: 1.5, torque: 3.3 } as const;
 const linkage = { solref: [0.004, 1], solimp: [0.99, 0.999, 0.0001] } as const;
-const padContact = { solref: [0.004, 1], solimp: [0.95, 0.99, 0.0005] } as const;
+const padContact = { solref: [0.004, 1], solimp: [0.8, 0.95, 0.001] } as const;
 
 export const planLimits = {
   tableClearance: 0.03,
@@ -252,7 +261,7 @@ export function planningModel(mujoco: Mujoco, files: Files, reference = false): 
   const scene = assemble(mujoco, files, 'planning', reference);
   scene.compiler.discardvisual = true;
   const bodyOf = (geom: MjsGeom) => mujoco.mjs_getName(mujoco.mjs_getParent(geom.element)!.element);
-  const fixed: readonly string[] = [...places, 'rack'];
+  const fixed: readonly string[] = [...places, 'rack', 'pedestal'];
   const all = geomsOf(mujoco, scene);
   for (const geom of all)
     if (geom.contype && fixed.includes(bodyOf(geom))) setBits(geom, 2, 2, planLimits.fixtureClearance);

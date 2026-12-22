@@ -16,5 +16,9 @@
     "rings": 5, "discs": 2, "pitch": 0.08, "groove": 0.017,
     "pin": { "radius": 0.005, "height": 0.25, "offset": { "ring": 0.15, "disc": 0.12 } },
     "rail": { "offset": 0.194, "height": 0.18, "size": 0.012 }
+  },
+  "pedestal": {
+    "position": [-0.175, 0.165, -0.006], "turn": -80, "height": 0.14,
+    "length": 0.17, "width": 0.2, "plate": 0.012, "column": 0.09, "foot": 0.15, "discs": 1
   }
 }
