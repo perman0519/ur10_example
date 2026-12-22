@@ -9,6 +9,7 @@ export function nameToId(mujoco: Mujoco, model: MjModel, type: 'BODY' | 'JOINT' 
   return id;
 }
 
-export function idToName(mujoco: Mujoco, model: MjModel, type: 'BODY' | 'GEOM', id: number): string {
-  return mujoco.mj_id2name(model, mujoco.mjtObj[`mjOBJ_${type}`].value, id) ?? '';
+export function idToName(mujoco: Mujoco, model: MjModel, type: 'BODY' | 'GEOM' | 'SITE', id: number): string {
+  const starts = { BODY: model.name_bodyadr, GEOM: model.name_geomadr, SITE: model.name_siteadr }[type];
+  return model.names[starts[id]] ? mujoco.mj_id2name(model, mujoco.mjtObj[`mjOBJ_${type}`].value, id) : '';
 }

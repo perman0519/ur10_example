@@ -11,7 +11,7 @@ import { PlanningRobot } from './planning/planning-robot.ts';
 import { interpolate } from './planning/spline.ts';
 import { loadArmIk } from './robot/arm-ik.ts';
 import { download, unpackAssets } from './sim/assets.ts';
-import { mountMeshes, objects, physicsModel, planningModel, trays, type ObjectName, type TrayName } from './sim/scene.ts';
+import { accepts, isItem, isPlace, items, mountMeshes, physicsModel, places, planningModel } from './sim/scene.ts';
 import { Simulation } from './sim/simulation.ts';
 import { Viewer, type ViewName } from './view/viewer.ts';
 
@@ -67,8 +67,8 @@ async function start() {
   viewer.onGoal = (goal) => (wanted = goal);
   viewer.canPick = () => session.mode === 'pick' && !session.busy;
   viewer.onPick = (name) => {
-    if (name && (objects as readonly string[]).includes(name)) session.selectObject(name as ObjectName);
-    else if (name && (trays as readonly string[]).includes(name)) void session.deliver(name as TrayName);
+    if (name && isItem(name)) session.selectObject(name);
+    else if (name && isPlace(name)) void session.deliver(name);
     panel.update();
   };
 
@@ -89,7 +89,8 @@ async function start() {
       showGhost ? planner.robot.bodyPoses(simulation.joints(), simulation.gripperGoal) : null,
       session.failure !== null);
     viewer.showGoal(session.mode === 'ik' && !session.busy ? session.goal : null);
-    viewer.highlight(session.selected, session.mode !== 'pick' || session.busy ? [] : session.selected ? trays : objects);
+    const { selected } = session;
+    viewer.highlight(selected, session.mode !== 'pick' || session.busy ? [] : selected ? places.filter((place) => accepts(place, selected)) : items);
     if (session.plan !== shownPlan) {
       shownPlan = session.plan;
       viewer.showTrail(shownPlan && interpolate(shownPlan.path, shownPlan.step).map(({ joints }) => {

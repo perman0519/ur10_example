@@ -2,7 +2,7 @@ import { fingerJoints, fingertipRise, gripperAngle, widestGrip } from '../robot/
 import { multiply, norm, quaternionFromMatrix, rotate, rotationVector, solveLinear, subtract, transpose, type Mat3, type Vec3 } from '../robot/math.ts';
 import { jointNames, type Joints } from '../robot/ur10.ts';
 import { idToName, nameToId, type MjData, type MjModel, type Mujoco } from '../sim/mujoco.ts';
-import { objects, planLimits, type ObjectName } from '../sim/scene.ts';
+import { isRing, items, objects, planLimits, type ItemName, type ObjectName } from '../sim/scene.ts';
 import { interpolate, type Path } from './spline.ts';
 
 export interface BoxPose {
@@ -25,7 +25,9 @@ export interface IkResult {
   turn: number;
 }
 
-export interface CarriedBox extends BoxPose {
+export interface Carried {
+  name: ItemName;
+  pose: BoxPose;
   allowance: number;
 }
 
@@ -59,9 +61,11 @@ export class PlanningRobot {
   private readonly fingerAddress: number[];
   private readonly heightBodies: number[];
   private readonly toolSite: number;
-  private readonly carriedGeom: number;
-  private readonly carriedBody: number;
+  private readonly carriedBox: number;
+  private readonly carriedRing: number;
+  private readonly carriedGeoms: boolean[];
   private readonly obstacleGeom: Record<ObjectName, number>;
+  private readonly obstacleMocap: Record<ItemName, number>;
   private readonly bodyNames: string[];
   private readonly labels: string[];
   private readonly linear;
@@ -82,9 +86,11 @@ export class PlanningRobot {
     this.fingerAddress = fingerJoints.map((name) => model.jnt_qposadr[nameToId(mujoco, model, 'JOINT', `ur_rg2_${name}`)]);
     this.heightBodies = heightChecked.map((name) => nameToId(mujoco, model, 'BODY', `ur_${name}`));
     this.toolSite = nameToId(mujoco, model, 'SITE', 'ur_rg2_tcp');
-    this.carriedGeom = nameToId(mujoco, model, 'GEOM', 'carried');
-    this.carriedBody = nameToId(mujoco, model, 'BODY', 'carried');
+    this.carriedBox = nameToId(mujoco, model, 'BODY', 'carried');
+    this.carriedRing = nameToId(mujoco, model, 'BODY', 'carried_ring');
+    this.carriedGeoms = Array.from(model.geom_bodyid, (body) => body === this.carriedBox || body === this.carriedRing);
     this.obstacleGeom = Object.fromEntries(objects.map((name) => [name, nameToId(mujoco, model, 'GEOM', name)])) as Record<ObjectName, number>;
+    this.obstacleMocap = Object.fromEntries(items.map((name) => [name, model.body_mocapid[nameToId(mujoco, model, 'BODY', name)]])) as Record<ItemName, number>;
     this.bodyNames = Array.from({ length: model.nbody }, (_, id) => idToName(mujoco, model, 'BODY', id).replace(/^ur_/, ''));
     this.labels = Array.from({ length: model.ngeom }, (_, id) => {
       const body = idToName(mujoco, model, 'BODY', model.geom_bodyid[id]);
@@ -148,32 +154,46 @@ export class PlanningRobot {
     return { joints, error: norm(offset), turn: norm(turn) };
   }
 
-  setObstacles(boxes: Partial<Record<ObjectName, BoxPose>>) {
-    for (const name of objects) {
-      const geom = this.obstacleGeom[name];
-      const mocap = this.model.body_mocapid[this.model.geom_bodyid[geom]];
+  setObstacles(boxes: Partial<Record<ItemName, BoxPose>>) {
+    for (const name of items) {
+      const mocap = this.obstacleMocap[name];
       const box = boxes[name];
       if (!box) {
         this.data.mocap_pos.set([0, 0, -5], 3 * mocap);
         continue;
       }
-      this.model.geom_size.set(box.halfSize.map((size) => Math.min(size, planLimits.largestObstacle)), 3 * geom);
+      if (!isRing(name)) this.model.geom_size.set(box.halfSize.map((size) => Math.min(size, planLimits.largestObstacle)), 3 * this.obstacleGeom[name]);
       this.data.mocap_pos.set(box.position, 3 * mocap);
       this.data.mocap_quat.set(quaternionFromMatrix(box.rotation), 4 * mocap);
     }
   }
 
-  setCarried(box: CarriedBox | null) {
-    const { model, carriedGeom: geom, carriedBody: body } = this;
-    model.geom_contype[geom] = model.body_contype[body] = box ? 8 : 0;
-    model.geom_conaffinity[geom] = model.body_conaffinity[body] = box ? 3 : 0;
-    model.geom_margin[geom] = model.body_margin[body] = box ? carriedMargin : 0;
-    if (!box) return;
-    this.carriedAllowance = box.allowance;
-    model.geom_size.set(box.halfSize, 3 * geom);
+  private setSolid(body: number, solid: boolean) {
+    const { model } = this;
+    const first = model.body_geomadr[body];
+    model.body_contype[body] = solid ? 8 : 0;
+    model.body_conaffinity[body] = solid ? 3 : 0;
+    model.body_margin[body] = solid ? carriedMargin : 0;
+    for (let geom = first; geom < first + model.body_geomnum[body]; ++geom) {
+      model.geom_contype[geom] = solid ? 8 : 0;
+      model.geom_conaffinity[geom] = solid ? 3 : 0;
+      model.geom_margin[geom] = solid ? carriedMargin : 0;
+    }
+  }
+
+  setCarried(carried: Carried | null) {
+    const { model } = this;
+    const ring = carried !== null && isRing(carried.name);
+    this.setSolid(this.carriedBox, carried !== null && !ring);
+    this.setSolid(this.carriedRing, ring);
+    if (!carried) return;
+    const { position, rotation, halfSize } = carried.pose;
+    this.carriedAllowance = carried.allowance;
+    if (!ring) model.geom_size.set(halfSize, 3 * model.body_geomadr[this.carriedBox]);
+    const body = ring ? this.carriedRing : this.carriedBox;
     const site = this.toolSite;
-    model.body_pos.set([0, 1, 2].map((axis) => model.site_pos[3 * site + axis] + box.position[axis]), 3 * body);
-    model.body_quat.set(quaternionFromMatrix(box.rotation), 4 * body);
+    model.body_pos.set([0, 1, 2].map((axis) => model.site_pos[3 * site + axis] + position[axis]), 3 * body);
+    model.body_quat.set(quaternionFromMatrix(rotation), 4 * body);
   }
 
   private collisions(): string[] {
@@ -188,7 +208,7 @@ export class PlanningRobot {
       contact.delete();
       if (dist >= includemargin) continue;
       const [first, second] = [this.labels[geom1], this.labels[geom2]].sort();
-      if (geom1 === this.carriedGeom || geom2 === this.carriedGeom) {
+      if (this.carriedGeoms[geom1] || this.carriedGeoms[geom2]) {
         if (dist >= this.carriedAllowance) continue;
       } else if (/^rg2_.*_finger$/.test(first) && second === 'table_top' && dist > fingerClearance) continue;
       result.add(`${first} / ${second}`);

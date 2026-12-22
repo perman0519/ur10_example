@@ -1,6 +1,6 @@
-import type { Planner, Goal, Failure, Phase, PickPlan, Plan, Result, TargetSolution } from '../planning/planner.ts';
+import type { Destination, Planner, Goal, Failure, Phase, PickPlan, Plan, Result, TargetSolution } from '../planning/planner.ts';
 import { home, type Joints } from '../robot/ur10.ts';
-import type { ObjectName, TrayName } from '../sim/scene.ts';
+import { accepts, isCrate, rings, type ItemName, type PlaceName, type RingName } from '../sim/scene.ts';
 import type { Outcome, Simulation } from '../sim/simulation.ts';
 import type { Words } from './text.ts';
 
@@ -24,12 +24,12 @@ export class Session {
   target: number[];
   goal: Goal;
   failure: Failure | null = null;
-  selected: ObjectName | null = null;
+  selected: ItemName | null = null;
   plan: Plan | null = null;
   realTime = 1;
   readonly simulation: Simulation;
   readonly planner: Planner;
-  private demo: { plan: PickPlan; tray: TrayName; lost: boolean } | null = null;
+  private demo: { plan: PickPlan; place: PlaceName; lost: boolean } | null = null;
   private generation = 0;
   private lastTick: number | null = null;
   private owed = 0;
@@ -96,12 +96,12 @@ export class Session {
         : { tone: 'info', say: (words) => words.stopped };
       return;
     }
-    const { plan: { target }, tray, lost } = demo;
+    const { plan: { target }, place, lost } = demo;
     if (lost) this.message = { tone: 'error', say: (words) => words.lost(target) };
     else if (outcome === 'stopped') this.message = { tone: 'info', say: (words) => words.demoStopped };
-    else if (this.simulation.trayOf(target) === tray && this.simulation.touch().held === null)
-      this.message = { tone: 'success', say: (words) => words.delivered(target, tray) };
-    else this.message = { tone: 'error', say: (words) => words.missed(target, tray) };
+    else if (this.simulation.placeOf(target) === place && this.simulation.touch().held === null)
+      this.message = { tone: 'success', say: (words) => words.delivered(target, place) };
+    else this.message = { tone: 'error', say: (words) => words.missed(target, place) };
   }
 
   private refreshScene() {
@@ -205,18 +205,32 @@ export class Session {
     this.simulation.start(result.value);
   }
 
-  selectObject(name: ObjectName | null) {
+  get nextRing(): RingName {
+    return rings.find((name) => name === this.selected) ?? rings.find((name) => this.simulation.onRack(name)) ?? rings[0];
+  }
+
+  selectObject(name: ItemName | null) {
     if (this.busy || this.mode !== 'pick') return;
     const selected = this.selected === name ? null : name;
     this.selected = selected;
-    this.message = selected ? { tone: 'info', say: (words) => words.chooseTray(selected) } : this.guide();
+    this.message = selected ? { tone: 'info', say: (words) => words.choosePlace(selected) } : this.guide();
   }
 
-  async deliver(tray: TrayName) {
+  private destination(place: PlaceName): Destination {
+    return isCrate(place)
+      ? { kind: 'crate', ...this.simulation.crate(place) }
+      : { kind: 'tray', pose: this.simulation.tray(place) };
+  }
+
+  async deliver(place: PlaceName) {
     const target = this.selected;
     if (this.busy || this.paused || this.mode !== 'pick') return;
     if (!target) {
       this.message = { tone: 'info', say: (words) => words.pickFirst };
+      return;
+    }
+    if (!accepts(place, target)) {
+      this.message = { tone: 'info', say: (words) => words.choosePlace(target) };
       return;
     }
     if (this.simulation.touch().held) {
@@ -234,7 +248,7 @@ export class Session {
     try {
       await breathe();
       result = await this.planner.planPick(
-        this.simulation.commandedJoints, this.simulation.gripperGoal, target, this.simulation.tray(tray),
+        this.simulation.commandedJoints, this.simulation.gripperGoal, target, this.destination(place),
         this.simulation.objectBoxes(), breathe);
     } catch (error) {
       if (error === cancelled) return;
@@ -248,9 +262,9 @@ export class Session {
       return;
     }
     this.plan = result.value;
-    this.demo = { plan: result.value, tray, lost: false };
+    this.demo = { plan: result.value, place, lost: false };
     this.activity = 'demo';
-    this.message = { tone: 'info', say: (words) => words.delivering(target, tray) };
+    this.message = { tone: 'info', say: (words) => words.delivering(target, place) };
     this.simulation.start(result.value);
   }
 

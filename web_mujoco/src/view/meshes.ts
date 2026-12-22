@@ -39,7 +39,7 @@ function material(model: MjModel, geom: number): THREE.MeshStandardMaterial {
   });
 }
 
-const tableBody = 'table_profile_table';
+const tableBody = /^(table|shelf)_profile_table$/;
 const tableShade = 0.4;
 
 export function buildGeoms(mujoco: Mujoco, model: MjModel): GeomView[] {
@@ -63,7 +63,7 @@ export function buildGeoms(mujoco: Mujoco, model: MjModel): GeomView[] {
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     const body = idToName(mujoco, model, 'BODY', model.geom_bodyid[geom]);
-    if (body === tableBody) mesh.material.color.multiplyScalar(tableShade);
+    if (tableBody.test(body)) mesh.material.color.multiplyScalar(tableShade);
     result.push({ geom, body, mesh });
   }
   return result;

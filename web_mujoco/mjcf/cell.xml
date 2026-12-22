@@ -1,6 +1,8 @@
 <mujoco model="ur10_web_cell">
   <compiler angle="radian" autolimits="true"/>
-  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="10" iterations="50"/>
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="10" iterations="50">
+    <flag sleep="enable"/>
+  </option>
 
   <default>
     <default class="tray">
@@ -21,6 +23,7 @@
 
   <worldbody>
     <site name="table_mount" group="4"/>
+    <site name="shelf_mount" pos="0 0.768 0" group="4"/>
     <site name="robot_mount" group="4"/>
 
     <body name="tray_green" pos="-0.47 0.205 -0.0065">
@@ -38,15 +41,15 @@
       <geom name="tray_blue_right" class="tray" material="tray_blue" pos="0 -0.092 0.0195" size="0.11 0.002 0.0155"/>
     </body>
 
-    <body name="cube" pos="-0.52 0.02 0.016" euler="0 0 0.25">
+    <body name="cube" sleep="never" pos="-0.52 0.02 0.016" euler="0 0 0.25">
       <freejoint/>
       <geom name="cube" class="object" type="box" size="0.0225 0.0225 0.0225" mass="0.09" material="cube"/>
     </body>
-    <body name="cylinder" pos="-0.52 -0.11 0.0235">
+    <body name="cylinder" sleep="never" pos="-0.52 -0.11 0.0235">
       <freejoint/>
       <geom name="cylinder" class="object" type="cylinder" size="0.022 0.03" mass="0.09" material="cylinder"/>
     </body>
-    <body name="block" pos="-0.40 -0.04 0.0135" euler="0 0 0.6">
+    <body name="block" sleep="never" pos="-0.40 -0.04 0.0135" euler="0 0 0.6">
       <freejoint/>
       <geom name="block" class="object" type="box" size="0.04 0.0175 0.02" mass="0.11" material="block"/>
     </body>

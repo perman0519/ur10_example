@@ -1,12 +1,39 @@
 import type { Files } from './assets.ts';
 import type { MjModel, MjSpec, MjsElement, MjsGeom, Mujoco } from './mujoco.ts';
+import partSizes from '../../mjcf/parts.json' with { type: 'json' };
 import { gripperAngle, pad, widestGrip } from '../robot/gripper.ts';
 import { jointNames, maxTorque } from '../robot/ur10.ts';
 
 export const objects = ['cube', 'cylinder', 'block'] as const;
 export const trays = ['tray_green', 'tray_blue'] as const;
+export const rings = ['ring_1', 'ring_2', 'ring_3', 'ring_4', 'ring_5'] as const;
+export const crates = ['crate_1', 'crate_2'] as const;
 export type ObjectName = (typeof objects)[number];
 export type TrayName = (typeof trays)[number];
+export type RingName = (typeof rings)[number];
+export type CrateName = (typeof crates)[number];
+export type ItemName = ObjectName | RingName;
+export type PlaceName = TrayName | CrateName;
+export const items: readonly ItemName[] = [...objects, ...rings];
+export const places: readonly PlaceName[] = [...trays, ...crates];
+
+const within = <Name extends string>(names: readonly Name[]) => (name: string): name is Name => (names as readonly string[]).includes(name);
+export const isRing = within(rings);
+export const isCrate = within(crates);
+export const isItem = within(items);
+export const isPlace = within(places);
+export const accepts = (place: PlaceName, item: ItemName) => isCrate(place) === isRing(item);
+
+export const ringSize = { radius: partSizes.ring.outer / 2, thickness: partSizes.ring.thickness } as const;
+export const crateSize = {
+  top: partSizes.crate.height + partSizes.rim.above,
+  slotPitch: (partSizes.crate.width - 2 * partSizes.crate.wall) / partSizes.crate.slots,
+} as const;
+
+const { position: rackPosition, length: rackLength, width: rackWidth } = partSizes.rack;
+export const rackSize = {
+  x: { centre: rackPosition[0], half: rackLength / 2 }, y: { centre: rackPosition[1], half: rackWidth / 2 }, top: rackPosition[2],
+} as const;
 
 export const servo = {
   stiffness: [12000, 12000, 8000, 2500, 2000, 1000],
@@ -19,12 +46,13 @@ const padContact = { solref: [0.004, 1], solimp: [0.95, 0.99, 0.0005] } as const
 export const planLimits = {
   tableClearance: 0.03,
   obstacleClearance: 0.006,
-  trayClearance: 0.003,
+  fixtureClearance: 0.003,
   largestObstacle: 0.1,
 } as const;
 
 const visualGroup = 2;
 const collisionGroup = 3;
+const partPrefix = 'part_';
 
 function elementsOf(mujoco: Mujoco, spec: MjSpec, type: Parameters<Mujoco['mjs_firstElement']>[1]): MjsElement[] {
   const result: MjsElement[] = [];
@@ -48,6 +76,27 @@ function parse(mujoco: Mujoco, files: Files, name: string): MjSpec {
   return mujoco.parseXMLString(new TextDecoder().decode(text));
 }
 
+function table(mujoco: Mujoco, files: Files, purpose: 'physics' | 'planning', floor: boolean): MjSpec {
+  const spec = parse(mujoco, files, 'profile_table.xml');
+  for (const geom of geomsOf(mujoco, spec)) {
+    const name = mujoco.mjs_getName(geom.element);
+    if (geom.group === collisionGroup) setBits(geom, 2, 2, purpose === 'planning' ? planLimits.tableClearance : 0);
+    else if (name === 'floor' && floor) setBits(geom, 2, 2, 0);
+  }
+  return spec;
+}
+
+function attachParts(mujoco: Mujoco, scene: MjSpec, part: MjSpec) {
+  const frame = mujoco.mjs_findFrame(part, 'parts');
+  if (!frame || !mujoco.mjs_attach(mujoco.mjs_findBody(scene, 'world')!.element, frame.element, partPrefix, ''))
+    throw new Error(`cannot attach the parts: ${mujoco.mjs_getError(scene)}`);
+  for (const type of [mujoco.mjtObj.mjOBJ_BODY, mujoco.mjtObj.mjOBJ_SITE])
+    for (const element of elementsOf(mujoco, scene, type)) {
+      const name = mujoco.mjs_getName(element);
+      if (name.startsWith(partPrefix)) mujoco.mjs_setName(element, name.slice(partPrefix.length));
+    }
+}
+
 function attach(mujoco: Mujoco, scene: MjSpec, site: string, part: MjSpec, body: string, prefix: string) {
   const parent = mujoco.mjs_findElement(scene, mujoco.mjtObj.mjOBJ_SITE, site);
   const child = mujoco.mjs_findBody(part, body);
@@ -57,22 +106,18 @@ function attach(mujoco: Mujoco, scene: MjSpec, site: string, part: MjSpec, body:
 
 function assemble(mujoco: Mujoco, files: Files, purpose: 'physics' | 'planning'): MjSpec {
   const scene = parse(mujoco, files, 'cell.xml');
-  const table = parse(mujoco, files, 'profile_table.xml');
   const arm = parse(mujoco, files, 'ur10_cb3.xml');
   const gripper = parse(mujoco, files, 'rg2.xml');
 
-  for (const geom of geomsOf(mujoco, table)) {
-    const name = mujoco.mjs_getName(geom.element);
-    if (geom.group === collisionGroup) setBits(geom, 2, 2, purpose === 'planning' ? planLimits.tableClearance : 0);
-    else if (name === 'floor' && purpose === 'physics') setBits(geom, 2, 2, 0);
-  }
   for (const geom of geomsOf(mujoco, arm)) if (geom.group === collisionGroup) setBits(geom, 1, 3, 0);
   for (const geom of geomsOf(mujoco, gripper)) {
     if (geom.group === collisionGroup) setBits(geom, 4, 3, 0);
     if (mujoco.mjs_getName(geom.element) === 'camera') geom.material = 'rubber';
   }
 
-  attach(mujoco, scene, 'table_mount', table, 'profile_table', 'table_');
+  attachParts(mujoco, scene, parse(mujoco, files, 'parts.xml'));
+  attach(mujoco, scene, 'table_mount', table(mujoco, files, purpose, purpose === 'physics'), 'profile_table', 'table_');
+  attach(mujoco, scene, 'shelf_mount', table(mujoco, files, purpose, false), 'profile_table', 'shelf_');
   attach(mujoco, scene, 'robot_mount', arm, 'base_link_inertia', 'ur_');
   attach(mujoco, scene, 'ur_tool0', gripper, 'base', 'ur_rg2_');
   return scene;
@@ -152,8 +197,12 @@ export function physicsModel(mujoco: Mujoco, files: Files): MjModel {
 export function planningModel(mujoco: Mujoco, files: Files): MjModel {
   const scene = assemble(mujoco, files, 'planning');
   scene.compiler.discardvisual = true;
-  for (const geom of geomsOf(mujoco, scene))
-    if (trays.some((tray) => mujoco.mjs_getName(geom.element).startsWith(tray))) setBits(geom, 2, 2, planLimits.trayClearance);
+  const bodyOf = (geom: MjsGeom) => mujoco.mjs_getName(mujoco.mjs_getParent(geom.element)!.element);
+  const fixed: readonly string[] = [...places, 'rack'];
+  const all = geomsOf(mujoco, scene);
+  for (const geom of all)
+    if (geom.contype && fixed.includes(bodyOf(geom))) setBits(geom, 2, 2, planLimits.fixtureClearance);
+  const sectors = all.filter((geom) => geom.contype && bodyOf(geom) === rings[0]);
   for (const name of objects) {
     const old = mujoco.mjs_findBody(scene, name)!;
     mujoco.mjs_delete(scene, old.element);
@@ -164,9 +213,23 @@ export function planningModel(mujoco: Mujoco, files: Files): MjModel {
     const geom = addBox(mujoco, scene, name, name, [0, 0, 0], Array(3).fill(planLimits.largestObstacle));
     setBits(geom, 2, 2, planLimits.obstacleClearance);
   }
-  const holder = mujoco.mjs_addBody(mujoco.mjs_findBody(scene, 'ur_rg2_base')!, mujoco.mjs_getSpecDefault(scene)!)!;
-  mujoco.mjs_setName(holder.element, 'carried');
-  const carried = addBox(mujoco, scene, 'carried', 'carried', [0, 0, 0], Array(3).fill(planLimits.largestObstacle));
-  setBits(carried, 0, 3, 0);
+  const holder = (name: string) => {
+    const body = mujoco.mjs_addBody(mujoco.mjs_findBody(scene, 'ur_rg2_base')!, mujoco.mjs_getSpecDefault(scene)!)!;
+    mujoco.mjs_setName(body.element, name);
+  };
+  holder('carried');
+  setBits(addBox(mujoco, scene, 'carried', 'carried', [0, 0, 0], Array(3).fill(planLimits.largestObstacle)), 0, 3, 0);
+  holder('carried_ring');
+  sectors.forEach((sector, index) => {
+    const copy = addBox(mujoco, scene, 'carried_ring', `carried_ring_${index}`, [...sector.pos], [...sector.size]);
+    copy.quat.set([...sector.quat]);
+    setBits(copy, 0, 3, 0);
+  });
+  for (const name of rings) {
+    const body = mujoco.mjs_findBody(scene, name)!;
+    mujoco.mjs_delete(scene, mujoco.mjs_firstChild(body, mujoco.mjtObj.mjOBJ_JOINT, 0)!);
+    body.mocap = true;
+    for (const geom of geomsOf(mujoco, scene)) if (geom.contype && bodyOf(geom) === name) setBits(geom, 2, 2, planLimits.obstacleClearance);
+  }
   return compile(mujoco, scene);
 }

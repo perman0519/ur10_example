@@ -4,11 +4,11 @@ UR10 CB3, OnRobot RG2, 프로파일 작업대를 브라우저에서 3D로 보고
 
 **바로 실행: https://perman0519.github.io/ur10_example/** (WebGL2를 지원하는 PC나 휴대폰 브라우저, 첫 접속 때 약 7 MB 다운로드)
 
-![Pick & Place](docs/pick.jpg)
+![링을 칸막이 상자의 빈칸에 넣는 장면](docs/ring.jpg)
 
-| Joint | IK (막힌 목표) | 휴대폰 | 휴대폰, 패널을 내렸을 때 |
-|---|---|---|---|
-| ![Joint](docs/joint.jpg) | ![IK](docs/ik-blocked.jpg) | ![휴대폰](docs/phone.jpg) | ![패널을 내린 휴대폰](docs/phone-closed.jpg) |
+| 작은 물체 | Joint | IK (막힌 목표) | 휴대폰 | 휴대폰, 패널을 내렸을 때 |
+|---|---|---|---|---|
+| ![작은 물체](docs/pick.jpg) | ![Joint](docs/joint.jpg) | ![IK](docs/ik-blocked.jpg) | ![휴대폰](docs/phone.jpg) | ![패널을 내린 휴대폰](docs/phone-closed.jpg) |
 
 ## 실행
 
@@ -20,20 +20,20 @@ npm ci
 npm run dev        # http://127.0.0.1:5173
 npm run build      # dist/ 에 정적 사이트 생성
 npm run preview    # 빌드 결과 확인
-npm test           # 단위 테스트와 native C++ 비교 (Node, 약 6초)
+npm test           # 단위 테스트와 native C++ 비교 (Node, 약 15초)
 npx playwright install chromium   # 처음 한 번
 npm run test:e2e   # 빌드 결과를 /ur10_example/ 하위 경로에 띄워 브라우저로 시험
 SITE_URL=https://perman0519.github.io/ur10_example/ npm run test:e2e   # 배포된 사이트를 시험
 SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 렌더링으로 시험
 ```
 
-`npm run dev`, `build`, `test`는 먼저 `scripts/pack-assets.mjs`를 실행합니다. 이 스크립트는 `../models`의 MJCF와 메시를 주석을 뺀 뒤 `public/generated/models.bin`(gzip, 4.3 MB) 하나로 묶습니다. 브라우저는 이 파일을 풀어 메시를 WASM 가상 파일시스템에 씁니다.
+`npm run dev`, `build`, `test`는 먼저 `scripts/pack-assets.mjs`를 실행합니다. 이 스크립트는 `../models`의 MJCF와 메시를 주석을 뺀 뒤 `public/generated/models.bin`(gzip, 4.4 MB) 하나로 묶습니다. 칸막이 상자, 랙, 링은 `scripts/parts.mjs`가 `mjcf/parts.json`의 치수로 이때 만듭니다. 브라우저는 이 파일을 풀어 메시를 WASM 가상 파일시스템에 씁니다.
 
 ## 모드
 
 | 모드 | 할 수 있는 일 |
 |---|---|
-| Pick & Place | 물체와 상자를 3D 화면이나 패널에서 고르면 접근 → 하강 → 파지 → 상승 → 이동 → 놓기 → 복귀를 실행합니다. |
+| Pick & Place | 물체와 놓을 곳을 3D 화면이나 패널에서 고르면 접근 → 하강 → 파지 → 상승 → 이동 → 놓기 → 복귀를 실행합니다. 링은 칸막이 상자에, 나머지 물체는 작은 상자에 놓습니다. |
 | Joint | 관절 6개와 RG2 폭을 슬라이더나 숫자로 조절합니다. 관절은 ghost로 미리 보고 **실행**을 눌러야 움직입니다. RG2 폭은 바로 적용됩니다. |
 | IK | 3D 핸들을 끌거나 XYZ/RPY를 입력합니다. 도달할 수 없거나 관절 제한을 넘거나 충돌하는 목표는 이유를 표시하고 실행을 막습니다. |
 
@@ -52,7 +52,8 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 | `Esc` | 중지 | `Q` `W` `E` | 빨간 큐브 / 노란 원기둥 / 보라 블록 |
 | `Enter` | 실행 (Joint, IK) | `A` `S` | 초록 상자 / 파란 상자 |
 | `H` | Home | `G` `T` | 이동 핸들 / 회전 핸들 (IK) |
-| `0` | Reset | `L` | 한국어 / English |
+| `0` | Reset | `O` | 링 (랙에 남은 다음 링) |
+| `L` | 한국어 / English | `D` `F` | 칸막이 상자 1 / 2 |
 | `R` | 시점 초기화 | `Z` `X` `C` | 탑뷰 / 정면 / 옆면 |
 
 `Tab`으로 버튼을 옮겨 다니는 동안에는 `Space`와 `Enter`가 선택된 버튼을 누릅니다.
@@ -64,6 +65,19 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 - 브라우저 언어가 한국어면 한국어, 아니면 영어로 시작합니다. 화면 위의 버튼으로 바꾸면 그 브라우저에 기억됩니다.
 - 휴대폰에서는 패널 위쪽 손잡이나 탭 줄을 아래로 밀면 패널이 접히고 3D 화면이 넓어집니다. 안내 문구와 일시정지·중지·Home·Reset은 남습니다. 접은 상태에서도 물체와 상자를 3D 화면에서 골라 옮길 수 있습니다.
 
+### 링을 칸막이 상자에 넣기
+
+로봇 앞에서 볼 때 왼쪽에는 같은 프로파일 작업대를 하나 더 놓고 칸막이 상자 두 개를 올렸습니다. 오른쪽 랙에는 링 다섯 개가 세워져 있습니다.
+
+1. 링 위쪽 정중앙을 두 손가락으로 얇은 방향에서 잡습니다. 손끝은 링 꼭대기에서 28 mm 아래까지 내려갑니다.
+2. 링 아랫면이 상자 테두리보다 2 cm 높아질 때까지 수직으로 들어올립니다.
+3. 다른 링, 상자, 랙, 로봇 팔과 1 cm 이상 떨어진 경로로 옮깁니다.
+4. 빈칸 위에서 수직으로 내려 바닥 2 mm 위에서 놓습니다. 손가락은 칸막이 가운데의 파인 부분으로 들어갑니다.
+
+빈칸은 상자 1에 세 개, 상자 2에 두 개이고, 흰 봉투가 꽂힌 칸과 회색 스펀지가 든 칸은 쓰지 않습니다. 그리퍼 손가락이 옆 칸까지 차지해서 빈칸은 한 칸씩 건너 있습니다. 넣은 링을 다시 꺼내 다른 상자로 옮길 수도 있습니다. 성공 메시지는 링이 칸 바닥에 똑바로 서 있을 때만 나옵니다.
+
+**상자, 링, 랙의 치수는 실제 부품이 아니라 이 팔이 닿는 범위에 맞춰 정한 대표값입니다.** `mjcf/parts.json`에서 바꿀 수 있습니다.
+
 ### 파지는 실제 접촉으로 합니다
 
 물체는 질량과 관성이 있는 자유 강체이고, 손가락 고무 패드와의 마찰만으로 들립니다. 위치를 덮어쓰거나 용접하는 코드는 없습니다. 이송 중 양쪽 패드가 물체에 닿아 있는지 계속 확인하고, 놓치면 멈춘 뒤 `파지 실패`를 표시합니다. 성공 메시지도 물체가 실제로 상자 안에 있을 때만 나옵니다. 따라서 별도의 kinematic 데모 모드는 만들지 않았습니다.
@@ -72,8 +86,9 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 
 | 위치 | 역할 |
 |---|---|
-| `mjcf/cell.xml` | 웹 전용 장면: 상자, 동적 물체, 접촉 설정 |
-| `src/sim/scene.ts` | `ur10_cb3.xml`, `rg2.xml`, `profile_table.xml`을 `mjSpec`으로 결합. 물리용과 계획용 모델 생성 |
+| `mjcf/cell.xml` | 웹 전용 장면: 작은 상자, 작은 물체, 접촉 설정 |
+| `mjcf/parts.json`, `scripts/parts.mjs` | 칸막이 상자, 랙, 링의 치수와 메시·충돌 형상 생성 |
+| `src/sim/scene.ts` | `ur10_cb3.xml`, `rg2.xml`, `profile_table.xml`(두 번), 생성한 부품을 `mjSpec`으로 결합. 물리용과 계획용 모델 생성 |
 | `src/sim/simulation.ts` | 2 ms 고정 timestep `mj_step`, 궤적 추종, 접촉 판정 |
 | `src/planning/` | 충돌 검사, 수치 IK, 보간, 경로 계획 |
 | `src/robot/arm-ik.ts`, `wasm/` | `mac/cpp/src/arm_ik.cpp`를 그대로 컴파일한 WASM |
@@ -88,7 +103,8 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 - 관절마다 위치 서보. 토크 한계는 330/330/150/56/56/56 Nm이고 로봇 자중은 보상합니다.
 - RG2 한 축을 최대 3.3 Nm(손끝에서 약 35 N)로 구동. 나머지 다섯 관절은 기존 equality 제약으로 따라갑니다.
 - 메시에 없는 고무 패드(한쪽 4.6 mm)를 접촉용 상자로 추가
-- 충돌 여유 3 cm는 계획용 모델에만 적용. 물리 모델의 margin은 0입니다.
+- 작업대 충돌 여유 3 cm는 계획용 모델에만 적용. 물리 모델의 margin은 0입니다.
+- 링의 충돌 형상은 상자 16개를 둥글게 이은 것입니다. 가만히 서 있는 링은 MuJoCo의 sleep으로 계산에서 빠집니다.
 
 ### C++ 코드 재사용
 
@@ -96,7 +112,7 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 |---|---|---|
 | `arm_ik.cpp` | **수정 없이 WASM으로 컴파일** (22 KB) | Eigen만 사용 |
 | `controller.cpp`의 IK, 충돌 검사, 보간 | TypeScript 포팅 | 공식 `@mujoco/mujoco`는 `mj_*` C 심볼을 export하지 않고 메모리도 분리돼 있어 별도로 컴파일한 C++을 링크할 수 없음 |
-| `pick_plan.cpp`, `into_box.cpp` | 속도 프로파일, 수직 이동, 후보 자세 선택을 포팅. 상자 안 자리 찾기는 새로 작성 | 위와 같음 |
+| `pick_plan.cpp`, `into_box.cpp` | 속도 프로파일, 수직 이동, 후보 자세 선택을 포팅. 상자 안 자리 찾기와 링 파지·삽입은 새로 작성 | 위와 같음 |
 
 `wasm/arm_ik.wasm`은 저장소에 들어 있어 Emscripten 없이 빌드됩니다. `arm_ik.cpp`를 고치면 `npm run build:wasm`으로 다시 만드세요(Emscripten 4.0.10에서 확인). 다시 만들지 않으면 해시 테스트가 실패합니다.
 
@@ -106,11 +122,11 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 
 ## 검증 결과 (2026-12-22)
 
-환경: M1 Pro, macOS, Chromium 161, MuJoCo 4.0.1. 단위 테스트 30개와 브라우저 테스트 19개가 통과했습니다. 브라우저 테스트는 로컬 빌드, 소프트웨어 렌더링, GitHub Actions(Ubuntu, GPU 없음), 배포된 사이트에서 각각 실행했습니다. Safari, Firefox, 실제 휴대폰에서는 시험하지 않았습니다(휴대폰 화면은 Chromium의 Pixel 7 에뮬레이션).
+환경: M1 Pro, macOS, Chromium 161, MuJoCo 4.0.1. 단위 테스트 40개와 브라우저 테스트 21개가 통과했습니다. 브라우저 테스트는 로컬 빌드, 소프트웨어 렌더링, GitHub Actions(Ubuntu, GPU 없음), 배포된 사이트에서 각각 실행했습니다. Safari, Firefox, 실제 휴대폰에서는 시험하지 않았습니다(휴대폰 화면은 Chromium의 Pixel 7 에뮬레이션).
 
 ### native C++과 비교
 
-기준값은 `reference/native_reference.cpp`가 기존 C++ 코드를 직접 호출해 만듭니다(`npm run reference`, 방 벽은 제외).
+기준값은 `reference/native_reference.cpp`가 기존 C++ 코드를 직접 호출해 만듭니다(`npm run reference`, 방 벽은 제외). 웹에만 있는 상자, 랙, 두 번째 작업대는 이 비교에서 뺍니다.
 
 | 항목 | 표본 | 최대 차이 |
 |---|---|---|
@@ -127,7 +143,10 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 |---|---|
 | Pick & Place (물체 3 × 상자 2) | 6/6 성공, 2초 뒤에도 상자 안에서 1 mm 이내 유지 |
 | 한 상자에 세 개를 넣고 하나를 다시 옮기기 | 성공 |
-| 이송 중 미끄러짐 | 0.8 mm 이하 |
+| 링 5개 × 칸막이 상자 2개 | 10/10 성공, 3초 뒤에도 0.1 mm 이내 유지 |
+| 빈칸 다섯 개를 모두 채우기, 넣은 링을 다른 상자로 옮기기 | 성공 |
+| 링을 옮기고 내리는 동안 상자·랙·다른 링과의 접촉 | 없음 |
+| 이송 중 미끄러짐 | 작은 물체 0.8 mm 이하, 링 0.4 mm 이하 |
 | 놓은 위치 오차 (수평) | 0.5 mm 이하 |
 | 궤적 추종 오차 | 약 0.1° |
 | 패드 마찰을 없앤 대조 시험 | 놓친 것을 감지하고 실패로 표시 |
@@ -152,6 +171,7 @@ fork한 저장소에서는 먼저 Settings → Pages → Source를 **GitHub Acti
 
 ## 알려진 제한
 
+- 링 데모는 순서를 보여주는 시뮬레이션입니다. 실제 부품의 치수, 봉투, 휘어짐, 칸막이의 탄성은 없습니다. 칸막이와 상자는 움직이지 않는 강체입니다.
 - `into_box.cpp`의 **물체를 세워 좁은 상자에 넣기**는 없습니다. 웹 데모는 위에서 잡아 낮은 상자에 내려놓습니다. 이 동작은 기존 `mujoco_control --into-box`로 미리 볼 수 있습니다.
 - 카메라 인식, 손동작 제어, 실물 로봇 미러링은 없습니다. 기존 `mac/`, `linux/` 프로그램을 쓰세요.
 - 파지하는 약 2초 사이에 중지하면 손끝이 물체나 작업대에 너무 가까워 Home이 거부될 수 있습니다. Joint 모드에서 RG2를 연 뒤 Home을 누르거나 Reset을 누르세요.

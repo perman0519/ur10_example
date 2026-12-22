@@ -1,5 +1,5 @@
 import type { Failure, Phase } from '../planning/planner.ts';
-import type { ObjectName, TrayName } from '../sim/scene.ts';
+import { isCrate, isRing, type ItemName, type PlaceName } from '../sim/scene.ts';
 import type { Mode } from './session.ts';
 
 export type Language = 'ko' | 'en';
@@ -12,7 +12,7 @@ const pages = {
     actualTick: '눈금은 현재 관절값입니다.',
     handle: '3D 핸들', moveHandle: '이동 핸들', turnHandle: '회전 핸들',
     frame: '베이스 좌표계, 닫힌 손끝 기준. 회전은 Rz(Yaw)·Ry(Pitch)·Rx(Roll) 순서입니다.', goalReset: '목표를 현재 TCP로',
-    objects: '옮길 물체', trays: '놓을 상자', clickHint: '3D 화면에서 직접 골라도 됩니다. 물체는 손가락과의 마찰만으로 들립니다.',
+    objects: '옮길 물체', trays: '놓을 곳', clickHint: '3D 화면에서 직접 골라도 됩니다. 물체는 손가락과의 마찰만으로 들립니다. 링은 칸막이 상자에, 나머지는 작은 상자에 놓습니다.',
     width: 'RG2 폭', ghost: '목표 자세(ghost) 표시', licenses: '오픈소스 라이선스',
     execute: '실행', pause: '일시정지', resume: '재개', stop: '중지', home: 'Home', reset: 'Reset',
   },
@@ -23,7 +23,7 @@ const pages = {
     actualTick: 'The tick shows the current joint value.',
     handle: '3D handle', moveHandle: 'Move', turnHandle: 'Rotate',
     frame: 'Base frame, measured at the closed fingertips. Rotation is Rz(Yaw)·Ry(Pitch)·Rx(Roll).', goalReset: 'Set target to current TCP',
-    objects: 'Object to move', trays: 'Destination tray', clickHint: 'You can also pick them in the 3D view. Objects are held by finger friction alone.',
+    objects: 'Object to move', trays: 'Destination', clickHint: 'You can also pick them in the 3D view. Objects are held by finger friction alone. Rings go into the crates, everything else into the trays.',
     width: 'RG2 opening', ghost: 'Show target pose (ghost)', licenses: 'Open-source licenses',
     execute: 'Execute', pause: 'Pause', resume: 'Resume', stop: 'Stop', home: 'Home', reset: 'Reset',
   },
@@ -31,9 +31,10 @@ const pages = {
 export type PageText = keyof typeof pages.ko;
 
 const partPatterns = [
-  [/^table_(top|profile_table)$/, 'table'], [/^table_floor$/, 'floor'], [/^table_/, 'frame'],
+  [/^table_(top|profile_table)$/, 'table'], [/^table_floor$/, 'floor'], [/^(table|shelf)_/, 'frame'],
+  [/^crate_\d/, 'crate'], [/^rack$/, 'rack'], [/^ring_\d/, 'ring'],
   [/^tray_green/, 'greenTray'], [/^tray_blue/, 'blueTray'],
-  [/^cube$/, 'cube'], [/^cylinder$/, 'cylinder'], [/^block$/, 'block'], [/^carried$/, 'carried'],
+  [/^cube$/, 'cube'], [/^cylinder$/, 'cylinder'], [/^block$/, 'block'], [/^carried/, 'carried'],
   [/^rg2_/, 'gripper'], [/^base_link/, 'base'], [/^shoulder_link$/, 'shoulder'], [/^upper_arm_link$/, 'upperArm'],
   [/^forearm_link$/, 'forearm'], [/^wrist_\d_link$/, 'wrist'],
 ] as const;
@@ -51,8 +52,11 @@ const millimetres = (metres: number) => `${(metres * 1000).toFixed(0)} mm`;
 export interface Words {
   language: Language;
   page: Record<PageText, string>;
-  objects: Record<ObjectName, string>;
-  trays: Record<TrayName, string>;
+  objects: Record<ItemName, string>;
+  trays: Record<PlaceName, string>;
+  ring: string;
+  ringsLeft: (count: number) => string;
+  freeSlots: (count: number) => string;
   phases: Record<Phase, string>;
   steps: readonly string[];
   idle: string;
@@ -82,12 +86,12 @@ export interface Words {
   paused: (phase: Phase | null) => string;
   pairs: (pairs: readonly string[]) => string;
   collision: (pairs: readonly string[]) => string;
-  holding: (name: ObjectName) => string;
-  chooseTray: (name: ObjectName) => string;
-  delivering: (name: ObjectName, tray: TrayName) => string;
-  delivered: (name: ObjectName, tray: TrayName) => string;
-  lost: (name: ObjectName) => string;
-  missed: (name: ObjectName, tray: TrayName) => string;
+  holding: (name: ItemName) => string;
+  choosePlace: (name: ItemName) => string;
+  delivering: (name: ItemName, place: PlaceName) => string;
+  delivered: (name: ItemName, place: PlaceName) => string;
+  lost: (name: ItemName) => string;
+  missed: (name: ItemName, place: PlaceName) => string;
   failure: (failure: Failure) => string;
   refused: (failure: Failure) => string;
   startFailed: (reason: string) => string;
@@ -96,8 +100,14 @@ export interface Words {
 export const ko: Words = {
   language: 'ko',
   page: pages.ko,
-  objects: { cube: '빨간 큐브', cylinder: '노란 원기둥', block: '보라 블록' },
-  trays: { tray_green: '초록 상자', tray_blue: '파란 상자' },
+  objects: {
+    cube: '빨간 큐브', cylinder: '노란 원기둥', block: '보라 블록',
+    ring_1: '1번 링', ring_2: '2번 링', ring_3: '3번 링', ring_4: '4번 링', ring_5: '5번 링',
+  },
+  trays: { tray_green: '초록 상자', tray_blue: '파란 상자', crate_1: '칸막이 상자 1', crate_2: '칸막이 상자 2' },
+  ring: '링',
+  ringsLeft: (count) => `랙에 ${count}개`,
+  freeSlots: (count) => `빈칸 ${count}개`,
   phases: {
     move: '이동', rise: '접근', approach: '접근', descend: '하강', grasp: '파지', lift: '상승',
     transfer: '이동', lower: '상자로 하강', release: '놓기', retreat: '상자에서 상승', return: '복귀',
@@ -111,7 +121,7 @@ export const ko: Words = {
   guide: {
     joint: '슬라이더로 목표 자세를 정하고 실행을 누르세요.',
     ik: '3D 핸들을 끌거나 좌표를 입력해 목표를 정하세요.',
-    pick: '옮길 물체를 고르고 상자를 선택하세요.',
+    pick: '옮길 물체를 고르고 놓을 상자를 선택하세요.',
   },
   arrived: '목표 자세에 도착했습니다.',
   stopped: '정지했습니다. 현재 자세를 유지합니다.',
@@ -135,15 +145,16 @@ export const ko: Words = {
   pairs: nameParts({
     table: '작업대', floor: '바닥', frame: '작업대 다리·선반', greenTray: '초록 상자', blueTray: '파란 상자',
     cube: '큐브', cylinder: '원기둥', block: '블록', carried: '들고 있는 물체', gripper: '그리퍼',
+    crate: '칸막이 상자', rack: '랙', ring: '링',
     base: '베이스', shoulder: '어깨', upperArm: '상완', forearm: '전완', wrist: '손목',
   }),
   collision: (pairs) => `충돌 ${ko.pairs(pairs)}`,
   holding: (name) => `${ko.objects[name]} 파지`,
-  chooseTray: (name) => `${ko.objects[name]}을(를) 놓을 상자를 선택하세요.`,
-  delivering: (name, tray) => `${ko.objects[name]} → ${ko.trays[tray]}`,
-  delivered: (name, tray) => `${ko.objects[name]} → ${ko.trays[tray]} 배치 완료`,
+  choosePlace: (name) => `${ko.objects[name]}을(를) 놓을 ${isRing(name) ? '칸막이 상자' : '초록·파란 상자'}를 선택하세요.`,
+  delivering: (name, place) => `${ko.objects[name]} → ${ko.trays[place]}`,
+  delivered: (name, place) => `${ko.objects[name]} → ${ko.trays[place]} ${isCrate(place) ? '빈칸에 삽입' : '배치'} 완료`,
   lost: (name) => `파지 실패: ${ko.objects[name]}이(가) 손가락 사이에 없습니다.`,
-  missed: (name, tray) => `배치 실패: ${ko.objects[name]}이(가) ${ko.trays[tray]} 안에 없습니다.`,
+  missed: (name, place) => `배치 실패: ${ko.objects[name]}이(가) ${ko.trays[place]}${isCrate(place) ? '의 칸' : ''} 안에 없습니다.`,
   failure: ({ phase, reason, pairs, distance }) => {
     const where = phase === 'move' ? '가는 길에 ' : phase ? `${ko.phases[phase]} 경로에서 ` : '';
     switch (reason) {
@@ -153,21 +164,29 @@ export const ko: Words = {
       case 'unreachable': return distance ? `도달할 수 없는 목표입니다 (${millimetres(distance)} 부족)` : '물체와 상자에 모두 닿는 팔 자세가 없습니다';
       case 'tilted': return '물체가 기울어져 있어 위에서 잡을 수 없습니다';
       case 'wide': return '물체가 그리퍼보다 넓습니다';
-      case 'full': return '상자에 빈자리가 없습니다';
+      case 'full': return '상자에 빈칸이 없습니다';
     }
   },
   refused: (failure) => `실행하지 않았습니다. ${ko.failure(failure)}`,
   startFailed: (reason) => `시뮬레이터를 시작하지 못했습니다. ${reason}`,
 };
 
+const inText = (name: ItemName) => (isRing(name) ? en.objects[name].toLowerCase() : `the ${en.objects[name].toLowerCase()}`);
+
 export const en: Words = {
   language: 'en',
   page: pages.en,
-  objects: { cube: 'Red cube', cylinder: 'Yellow cylinder', block: 'Purple block' },
-  trays: { tray_green: 'Green tray', tray_blue: 'Blue tray' },
+  objects: {
+    cube: 'Red cube', cylinder: 'Yellow cylinder', block: 'Purple block',
+    ring_1: 'Ring 1', ring_2: 'Ring 2', ring_3: 'Ring 3', ring_4: 'Ring 4', ring_5: 'Ring 5',
+  },
+  trays: { tray_green: 'Green tray', tray_blue: 'Blue tray', crate_1: 'Crate 1', crate_2: 'Crate 2' },
+  ring: 'Ring',
+  ringsLeft: (count) => `${count} on rack`,
+  freeSlots: (count) => `${count} free`,
   phases: {
     move: 'Moving', rise: 'Approach', approach: 'Approach', descend: 'Descend', grasp: 'Grasp', lift: 'Lift',
-    transfer: 'Transfer', lower: 'Lower into tray', release: 'Release', retreat: 'Rise from tray', return: 'Return',
+    transfer: 'Transfer', lower: 'Lower into place', release: 'Release', retreat: 'Rise', return: 'Return',
   },
   steps: ['Reach', 'Down', 'Grip', 'Lift', 'Move', 'Place', 'Back'],
   idle: 'Idle',
@@ -178,7 +197,7 @@ export const en: Words = {
   guide: {
     joint: 'Set a target pose with the sliders, then press Execute.',
     ik: 'Drag the 3D handle or type coordinates to set a target.',
-    pick: 'Choose an object, then choose a tray.',
+    pick: 'Choose an object, then choose where it goes.',
   },
   arrived: 'Reached the target pose.',
   stopped: 'Stopped. Holding the current pose.',
@@ -202,25 +221,26 @@ export const en: Words = {
   pairs: nameParts({
     table: 'table', floor: 'floor', frame: 'table frame', greenTray: 'green tray', blueTray: 'blue tray',
     cube: 'cube', cylinder: 'cylinder', block: 'block', carried: 'held object', gripper: 'gripper',
+    crate: 'crate', rack: 'rack', ring: 'ring',
     base: 'base', shoulder: 'shoulder', upperArm: 'upper arm', forearm: 'forearm', wrist: 'wrist',
   }),
   collision: (pairs) => `Collision: ${en.pairs(pairs)}`,
   holding: (name) => `Holding ${en.objects[name].toLowerCase()}`,
-  chooseTray: (name) => `Choose a tray for the ${en.objects[name].toLowerCase()}.`,
-  delivering: (name, tray) => `${en.objects[name]} → ${en.trays[tray].toLowerCase()}`,
-  delivered: (name, tray) => `${en.objects[name]} placed in the ${en.trays[tray].toLowerCase()}.`,
-  lost: (name) => `Grasp failed: the ${en.objects[name].toLowerCase()} is not between the fingers.`,
-  missed: (name, tray) => `Placing failed: the ${en.objects[name].toLowerCase()} is not in the ${en.trays[tray].toLowerCase()}.`,
+  choosePlace: (name) => `Choose a ${isRing(name) ? 'crate' : 'tray'} for ${inText(name)}.`,
+  delivering: (name, place) => `${en.objects[name]} → ${en.trays[place].toLowerCase()}`,
+  delivered: (name, place) => `${en.objects[name]} ${isCrate(place) ? 'inserted into a free slot of' : 'placed in the'} ${en.trays[place].toLowerCase()}.`,
+  lost: (name) => `Grasp failed: ${inText(name)} is not between the fingers.`,
+  missed: (name, place) => `Placing failed: ${inText(name)} is not in ${isCrate(place) ? 'a slot of' : 'the'} ${en.trays[place].toLowerCase()}.`,
   failure: ({ phase, reason, pairs, distance }) => {
     const where = phase === 'move' ? ' on the way' : phase ? ` during "${en.phases[phase]}"` : '';
     switch (reason) {
       case 'collision': return `Collision${where}: ${en.pairs(pairs ?? [])}`;
       case 'low': return `The robot gets too close to the table${where}`;
       case 'limit': return `A joint limit is exceeded${where}`;
-      case 'unreachable': return distance ? `Target out of reach (${millimetres(distance)} short)` : 'No arm pose reaches both the object and the tray';
+      case 'unreachable': return distance ? `Target out of reach (${millimetres(distance)} short)` : 'No arm pose reaches both the object and its destination';
       case 'tilted': return 'The object is tilted and cannot be grasped from above';
       case 'wide': return 'The object is wider than the gripper';
-      case 'full': return 'The tray has no free spot';
+      case 'full': return 'There is no free slot left';
     }
   },
   refused: (failure) => `Not executed. ${en.failure(failure)}`,
