@@ -1,0 +1,41 @@
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+
+const web = dirname(dirname(fileURLToPath(import.meta.url)));
+const models = join(web, '..', 'models');
+const output = join(web, 'public', 'generated');
+
+const files = [[join(web, 'mjcf', 'cell.xml'), 'cell.xml']];
+for (const name of ['ur10_cb3.xml', 'rg2.xml', 'profile_table.xml']) files.push([join(models, name), name]);
+for (const folder of ['assets/ur10/visual', 'assets/ur10/collision', 'assets/rg2/visual', 'assets/rg2/collision', 'assets/table'])
+  for (const name of (await readdir(join(models, folder))).sort())
+    if (/\.(obj|stl)$/.test(name)) files.push([join(models, folder, name), posix.join(folder, name)]);
+
+const parts = [];
+const index = [];
+for (const [path, name] of files) {
+  let bytes = await readFile(path);
+  if (name.endsWith('.xml')) bytes = Buffer.from(bytes.toString('utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/\n\s*\n/g, '\n'));
+  parts.push(bytes);
+  index.push([name, bytes.length]);
+}
+const header = Buffer.from(JSON.stringify(index));
+const length = Buffer.alloc(4);
+length.writeUInt32LE(header.length);
+const pack = gzipSync(Buffer.concat([length, header, ...parts]), { level: 9 });
+
+await rm(output, { recursive: true, force: true });
+await mkdir(output, { recursive: true });
+await writeFile(join(output, 'models.bin'), pack);
+const licenses = [
+  ['UR10 meshes: Universal_Robots_ROS2_Description (BSD-3-Clause), converted to OBJ/STL', join(models, 'assets/ur10/LICENSE')],
+  ['RG2 meshes: github.com/tonydle/OnRobot_ROS2_Description (MIT)', join(models, 'assets/rg2/LICENSE')],
+  ['MuJoCo WASM: github.com/google-deepmind/mujoco (Apache-2.0)', join(web, 'licenses/mujoco.txt')],
+  ['three.js: github.com/mrdoob/three.js (MIT)', join(web, 'node_modules/three/LICENSE')],
+  ['Eigen, used in arm_ik.wasm: gitlab.com/libeigen/eigen (MPL-2.0, unmodified)', join(web, 'licenses/eigen.txt')],
+];
+const texts = await Promise.all(licenses.map(async ([title, path]) => `${title}\n${'='.repeat(title.length)}\n\n${await readFile(path, 'utf8')}`));
+await writeFile(join(output, 'licenses.txt'), texts.join('\n\n'));
+console.log(`${files.length} files -> public/generated/models.bin (${(pack.length / 1e6).toFixed(1)} MB)`);
