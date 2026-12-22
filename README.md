@@ -22,7 +22,9 @@
 
 ## 웹 시뮬레이터
 
-브라우저만으로 UR10과 RG2를 움직이고 물체를 옮겨 볼 수 있습니다. 실물 로봇에는 연결되지 않습니다. 실행 방법과 제한은 [web_mujoco/README.md](web_mujoco/README.md)에 있습니다.
+**https://perman0519.github.io/ur10_example/**
+
+설치 없이 브라우저만으로 UR10과 RG2를 움직이고 물체를 옮겨 볼 수 있습니다. 실물 로봇에는 연결되지 않습니다. 구조와 제한은 [web_mujoco/README.md](web_mujoco/README.md)에 있습니다. 로컬에서 실행하려면:
 
 ```bash
 cd web_mujoco && npm ci && npm run dev
