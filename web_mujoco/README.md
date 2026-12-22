@@ -244,7 +244,7 @@ https://perman0519.github.io/ur10_example/ 에 배포돼 있습니다. 정적 �
 
 | 언제 | 하는 일 |
 |---|---|
-| Pull Request를 만들거나 새로 push할 때 | 단위 테스트, 빌드, 브라우저 테스트(작업 3개로 나눠 동시에 실행). 배포하지 않음 |
+| Pull Request를 만들거나 새로 push할 때 | 단위 테스트, 빌드, 브라우저 테스트(작업 6개로 나눠 동시에 실행). 배포하지 않음 |
 | `main`에 합칠 때 | 같은 시험을 하고 모두 통과하면 배포 |
 | Actions → web-mujoco-pages → Run workflow | `main`이면 시험 후 배포, 다른 브랜치면 시험만 |
 
