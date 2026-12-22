@@ -2,6 +2,8 @@
 
 UR10 CB3, OnRobot RG2, 프로파일 작업대를 브라우저에서 3D로 보고 조작합니다. 물리는 공식 MuJoCo WebAssembly 바인딩의 `mj_step`으로 계산하고, 화면은 Three.js(WebGL2)로 그립니다. 정적 파일만으로 동작하므로 Python 서버, ROS 2, Docker, SSH가 필요 없습니다. **실물 로봇에 연결하는 기능은 없습니다.**
 
+**바로 실행: https://perman0519.github.io/ur10_example/** (WebGL2를 지원하는 PC나 휴대폰 브라우저, 첫 접속 때 약 7 MB 다운로드)
+
 ![Pick & Place](docs/pick.jpg)
 
 | Joint | IK (막힌 목표) | 휴대폰 |
@@ -21,6 +23,8 @@ npm run preview    # 빌드 결과 확인
 npm test           # 단위 테스트와 native C++ 비교 (Node, 약 6초)
 npx playwright install chromium   # 처음 한 번
 npm run test:e2e   # 빌드 결과를 /ur10_example/ 하위 경로에 띄워 브라우저로 시험
+SITE_URL=https://perman0519.github.io/ur10_example/ npm run test:e2e   # 배포된 사이트를 시험
+SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 렌더링으로 시험
 ```
 
 `npm run dev`, `build`, `test`는 먼저 `scripts/pack-assets.mjs`를 실행합니다. 이 스크립트는 `../models`의 MJCF와 메시를 주석을 뺀 뒤 `public/generated/models.bin`(gzip, 4.3 MB) 하나로 묶습니다. 브라우저는 이 파일을 풀어 메시를 WASM 가상 파일시스템에 씁니다.
@@ -80,7 +84,7 @@ npm run test:e2e   # 빌드 결과를 /ur10_example/ 하위 경로에 띄워 브
 
 ## 검증 결과 (2026-12-22)
 
-환경: M1 Pro, macOS, Chromium 161, MuJoCo 4.0.1. 단위 테스트 30개와 브라우저 테스트 11개가 통과했습니다.
+환경: M1 Pro, macOS, Chromium 161, MuJoCo 4.0.1. 단위 테스트 30개와 브라우저 테스트 11개가 통과했습니다. 브라우저 테스트는 로컬 빌드, 소프트웨어 렌더링, GitHub Actions(Ubuntu, GPU 없음), 배포된 사이트에서 각각 실행했습니다. Safari, Firefox, 실제 휴대폰에서는 시험하지 않았습니다(휴대폰 화면은 Chromium의 Pixel 7 에뮬레이션).
 
 ### native C++과 비교
 
@@ -110,15 +114,17 @@ npm run test:e2e   # 빌드 결과를 /ur10_example/ 하위 경로에 띄워 브
 
 ## GitHub Pages
 
-Vite `base`가 상대 경로(`./`)라 `https://<사용자>.github.io/ur10_example/` 같은 하위 경로에서 그대로 동작합니다. 브라우저 테스트도 이 경로에서 실행합니다.
+https://perman0519.github.io/ur10_example/ 에 배포돼 있습니다. 정적 파일만 올리고, 계산은 모두 접속한 사람의 브라우저에서 합니다. Vite `base`가 상대 경로(`./`)라 fork한 저장소의 하위 경로에서도 그대로 동작합니다.
 
-`.github/workflows/web-mujoco-pages.yml`은 수동으로만 실행됩니다.
+`main`에 합쳐도 자동으로 배포되지 않습니다. 새 버전을 올리려면 `.github/workflows/web-mujoco-pages.yml`을 직접 실행합니다.
 
-1. 이 브랜치를 기본 브랜치에 합칩니다. GitHub는 기본 브랜치에 있는 워크플로만 Actions 탭에 표시합니다.
-2. 저장소 Settings → Pages → Source를 **GitHub Actions**로 바꿉니다.
-3. Actions → web-mujoco-pages → Run workflow에서 `deploy`를 켭니다. 끄면 테스트와 빌드만 합니다.
+```bash
+gh workflow run web-mujoco-pages.yml --ref main -f deploy=true
+```
 
-**배포와 워크플로는 아직 실행해 보지 않았습니다.**
+Actions → web-mujoco-pages → Run workflow에서 `deploy`를 켜도 같습니다. 끄면 테스트와 빌드만 합니다. 단위 테스트나 브라우저 테스트가 하나라도 실패하면 배포하지 않습니다. 전체 약 3분 걸립니다.
+
+fork한 저장소에서는 먼저 Settings → Pages → Source를 **GitHub Actions**로 바꿔야 합니다.
 
 ## 알려진 제한
 
