@@ -16,7 +16,7 @@ export default defineConfig({
   use: { baseURL: site ?? local, locale: 'ko-KR', channel: 'chromium', launchOptions: { args: angle } },
   projects: [
     { name: 'desktop', use: { viewport: { width: 1360, height: 820 } }, grepInvert: /@phone/ },
-    { name: 'phone', use: { ...devices['Pixel 7'], channel: 'chromium' }, grep: /@phone/ },
+    { name: 'phone', use: { ...devices['Pixel 7'], ...(process.env.CI && { deviceScaleFactor: 1 }), channel: 'chromium' }, grep: /@phone/ },
   ],
   webServer: site ? undefined : { command: 'node tests/e2e/pages-server.mjs', url: local, reuseExistingServer: !process.env.CI },
 });

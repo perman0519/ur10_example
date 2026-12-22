@@ -191,7 +191,7 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 
 ## 검증 결과 (2026-12-22)
 
-환경: M1 Pro, macOS, Chromium 161, MuJoCo 4.0.1. 단위 테스트 73개와 브라우저 테스트 54개가 통과했습니다. 브라우저 테스트는 로컬 빌드를 GPU로 실행한 결과이고, GPU 없는 소프트웨어 렌더링 시험은 GitHub Actions가 PR마다 실행합니다. Safari, Firefox, 실제 휴대폰에서는 시험하지 않았습니다(휴대폰 화면은 Chromium의 Pixel 7 에뮬레이션).
+환경: M1 Pro, macOS, Chromium 161, MuJoCo 4.0.1. 단위 테스트 73개와 브라우저 테스트 54개가 통과했습니다. 브라우저 테스트는 로컬 빌드를 GPU로 실행한 결과이고, 그 뒤 화면 크기만 바꿔 반복하던 튜토리얼 시험 6개를 빼서 지금은 48개입니다. GPU 없는 소프트웨어 렌더링 시험은 GitHub Actions가 PR마다 실행합니다. Safari, Firefox, 실제 휴대폰에서는 시험하지 않았습니다(휴대폰 화면은 Chromium의 Pixel 7 에뮬레이션).
 
 ### native C++과 비교
 
@@ -244,11 +244,11 @@ https://perman0519.github.io/ur10_example/ 에 배포돼 있습니다. 정적 �
 
 | 언제 | 하는 일 |
 |---|---|
-| Pull Request를 만들거나 새로 push할 때 | 단위 테스트, 빌드, 브라우저 테스트(작업 6개로 나눠 동시에 실행). 배포하지 않음 |
-| `main`에 합칠 때 | 같은 시험을 하고 모두 통과하면 배포 |
-| Actions → web-mujoco-pages → Run workflow | `main`이면 시험 후 배포, 다른 브랜치면 시험만 |
+| Pull Request를 만들거나 새로 push할 때 | 단위 테스트, 빌드, 브라우저 테스트(작업 4개로 나눠 동시에 실행). 배포하지 않음 |
+| `main`에 합칠 때 | 단위 테스트와 빌드만 하고 배포. 브라우저 테스트는 PR에서 이미 했으므로 다시 하지 않음 |
+| Actions → web-mujoco-pages → Run workflow | `main`이면 단위 테스트와 빌드 후 배포, 다른 브랜치면 시험만 |
 
-`web_mujoco/`(문서 제외), `models/`, `mac/cpp/**/arm_ik.*`, 워크플로 파일이 바뀐 경우에만 실행됩니다. 시험이 하나라도 실패하면 이전에 배포한 사이트가 그대로 유지됩니다. `mac/`, `linux/`, `ros2_ws/`의 기존 프로그램은 시험하지 않습니다.
+`web_mujoco/`(문서 제외), `models/`, `mac/cpp/**/arm_ik.*`, 워크플로 파일이 바뀐 경우에만 실행됩니다. `main`의 단위 테스트나 빌드가 실패하면 이전에 배포한 사이트가 그대로 유지됩니다. PR 없이 `main`에 직접 올린 코드는 브라우저 테스트를 거치지 않고 배포됩니다. `mac/`, `linux/`, `ros2_ws/`의 기존 프로그램은 시험하지 않습니다.
 
 fork한 저장소에서는 먼저 Settings → Pages → Source를 **GitHub Actions**로 바꿔야 합니다.
 

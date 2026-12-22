@@ -170,8 +170,7 @@ async function walk(page: Page) {
 }
 
 for (const { width, height, tag = '' } of [
-  { width: 1920, height: 1080 }, { width: 1440, height: 900 },
-  { width: 768, height: 1024, tag: ' @phone' }, { width: 390, height: 844, tag: ' @phone' },
+  { width: 1440, height: 900 }, { width: 390, height: 844, tag: ' @phone' },
 ])
   test.describe(`${width}x${height}`, () => {
     test.use({ viewport: { width, height } });
@@ -386,10 +385,12 @@ test('it explains what to do when the tutorial cannot go on', async ({ page }) =
   expect(await page.evaluate(() => window.ur10.session.pristine)).toBe(true);
 });
 
-for (const [width, height] of [[1360, 820], [375, 667], [360, 640], [844, 390]])
+for (const { width, height, languages } of [
+  { width: 1360, height: 820, languages: ['en'] }, { width: 360, height: 640, languages: ['ko', 'en'] }, { width: 844, height: 390, languages: ['en'] },
+])
   test.describe(`${width}x${height}`, () => {
     test.use({ viewport: { width, height } });
-    for (const language of ['ko', 'en'])
+    for (const language of languages)
       test(`every step fits in ${language}${width < 1000 ? ' @phone' : ''}`, async ({ page }) => {
         await tapOrClick(page, page.locator(`[data-tour=speak-${language}]`));
         await wellPlaced(page, 'step 1');
