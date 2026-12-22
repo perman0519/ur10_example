@@ -61,7 +61,7 @@ describe('joint mode', () => {
     session.execute();
     expect(session.busy).toBe(false);
     session.reset();
-    session.setJoint(1, radians(20));
+    session.setJoint(1, radians(60));
     expect(session.failure).not.toBeNull();
     session.execute();
     run(0.2);
@@ -71,7 +71,8 @@ describe('joint mode', () => {
 
   it('refuses a free target when the way there collides', () => {
     const { session, simulation, planner, run } = cell;
-    const target = [0.52, -1.4, -0.5, -0.45, -2.88, -2.85];
+    const target = [...home];
+    target[1] = radians(145);
     target.forEach((value, joint) => session.setJoint(joint, value));
     expect(planner.checkTarget(target, 0.1)).toBeNull();
     session.execute();
@@ -87,7 +88,7 @@ describe('joint mode', () => {
     planner.setScene(simulation.objectBoxes(), null);
     const rotation = matrixFromRpy(Math.PI, 0, Math.PI / 2);
     const from = planner.solveTarget({ position: [-0.47, 0.2, 0], rotation }, home, 0.05);
-    const to = planner.solveTarget({ position: [-0.47, -0.28, 0], rotation }, from.joints, 0.05);
+    const to = planner.solveTarget({ position: [-0.44, -0.28, 0], rotation }, from.joints, 0.05);
     expect([from.state, to.state]).toEqual(['free', 'free']);
     const straight = [0, 0.25, 0.5, 0.75, 1].map((x) => from.joints.map((value, joint) => value + (to.joints[joint] - value) * x));
     expect(planner.robot.checkPath(straight, 0.4, straight.map(() => 0.05))?.kind).toBe('collision');
@@ -146,7 +147,7 @@ describe('ik mode', () => {
     session.execute();
     expect(session.busy).toBe(false);
     session.goalToCurrent();
-    expect(session.setGoal({ position: [-0.5, 0, -0.09], rotation })).toBe('blocked');
+    expect(session.setGoal({ position: [-0.25, 0, -0.09], rotation })).toBe('blocked');
     expect(session.canExecute).toBe(false);
     session.execute();
     run(0.2);

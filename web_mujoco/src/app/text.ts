@@ -11,8 +11,8 @@ const pages = {
     phase: '동작', contact: '접촉', speed: '배속', joints: '관절', camera: '시점 초기화', views: '시점', topView: '탑뷰', frontView: '정면', sideView: '옆면', help: '사용법 튜토리얼 열기', switchLanguage: 'Switch to English',
     actualTick: '눈금은 현재 관절값입니다.',
     handle: '3D 핸들', moveHandle: '이동 핸들', turnHandle: '회전 핸들',
-    frame: '베이스 좌표계, 닫힌 손끝 기준. 회전은 Rz(Yaw)·Ry(Pitch)·Rx(Roll) 순서입니다.', goalReset: '목표를 현재 TCP로',
-    objects: '옮길 물체', trays: '놓을 곳', clickHint: '3D 화면에서 직접 골라도 됩니다. 물체는 손가락과의 마찰만으로 들립니다. 링과 원형판은 칸막이 상자에, 나머지는 작은 상자에 놓습니다.',
+    frame: '작업대 좌표계, 닫힌 손끝 기준. 회전은 Rz(Yaw)·Ry(Pitch)·Rx(Roll) 순서입니다.', goalReset: '목표를 현재 TCP로',
+    objects: '옮길 물체', trays: '놓을 곳', clickHint: '3D 화면에서 직접 골라도 됩니다. 랙의 링과 원형판은 양팔로 함께 잡아 칸막이 상자에 넣습니다. 나머지는 한 팔로 작은 상자에 놓습니다.',
     width: 'RG2 폭', ghost: '목표 자세(ghost) 표시', licenses: '오픈소스 라이선스',
     execute: '실행', pause: '일시정지', resume: '재개', stop: '중지', home: 'Home', reset: 'Reset',
   },
@@ -22,8 +22,8 @@ const pages = {
     phase: 'State', contact: 'Contact', speed: 'Speed', joints: 'Joints', camera: 'Reset view', views: 'Viewpoint', topView: 'Top', frontView: 'Front', sideView: 'Side', help: 'Open the tutorial', switchLanguage: '한국어로 바꾸기',
     actualTick: 'The tick shows the current joint value.',
     handle: '3D handle', moveHandle: 'Move', turnHandle: 'Rotate',
-    frame: 'Base frame, measured at the closed fingertips. Rotation is Rz(Yaw)·Ry(Pitch)·Rx(Roll).', goalReset: 'Set target to current TCP',
-    objects: 'Object to move', trays: 'Destination', clickHint: 'You can also pick them in the 3D view. Objects are held by finger friction alone. Rings and discs go into the crates, everything else into the trays.',
+    frame: 'Table frame, measured at the closed fingertips. Rotation is Rz(Yaw)·Ry(Pitch)·Rx(Roll).', goalReset: 'Set target to current TCP',
+    objects: 'Object to move', trays: 'Destination', clickHint: 'You can also select items in the 3D view. Both arms move rings and discs from the rack into crates. One arm moves other objects into trays.',
     width: 'RG2 opening', ghost: 'Show target pose (ghost)', licenses: 'Open-source licenses',
     execute: 'Execute', pause: 'Pause', resume: 'Resume', stop: 'Stop', home: 'Home', reset: 'Reset',
   },
@@ -31,6 +31,7 @@ const pages = {
 export type PageText = keyof typeof pages.ko;
 
 const partPatterns = [
+  [/^(stand|post|beam|foot|flange_.*|camera_.*)$/, 'stand'],
   [/^table_(top|profile_table)$/, 'table'], [/^table_floor$/, 'floor'], [/^(table|shelf)_/, 'frame'],
   [/^crate_\d/, 'crate'], [/^rack$/, 'rack'], [/^ring_\d/, 'ring'], [/^disc_\d/, 'disc'],
   [/^tray_green/, 'greenTray'], [/^tray_blue/, 'blueTray'],
@@ -42,6 +43,7 @@ type Part = (typeof partPatterns)[number][1];
 
 const nameParts = (parts: Record<Part, string>) => (pairs: readonly string[]): string => {
   const partText = (name: string) => {
+    name = name.replace(/^right_/, '');
     const known = partPatterns.find(([pattern]) => pattern.test(name));
     return known ? parts[known[1]] : name;
   };
@@ -86,7 +88,8 @@ export interface Words {
   paused: (phase: Phase | null) => string;
   pairs: (pairs: readonly string[]) => string;
   collision: (pairs: readonly string[]) => string;
-  holding: (name: ItemName) => string;
+  holding: (name: ItemName, both: boolean) => string;
+  pairStopped: (lost: boolean) => string;
   choosePlace: (name: ItemName) => string;
   delivering: (name: ItemName, place: PlaceName) => string;
   delivered: (name: ItemName, place: PlaceName) => string;
@@ -144,13 +147,14 @@ export const ko: Words = {
   goalField: (field) => `목표 ${field}`,
   paused: (phase) => (phase ? `일시정지 (${ko.phases[phase]})` : '일시정지'),
   pairs: nameParts({
-    table: '작업대', floor: '바닥', frame: '작업대 다리·선반', greenTray: '초록 상자', blueTray: '파란 상자',
+    stand: '양팔 지지대', table: '작업대', floor: '바닥', frame: '작업대 다리·선반', greenTray: '초록 상자', blueTray: '파란 상자',
     cube: '큐브', cylinder: '원기둥', block: '블록', bear: '곰 인형', carried: '들고 있는 물체', gripper: '그리퍼',
     crate: '칸막이 상자', rack: '랙', ring: '링', disc: '원형판',
     base: '베이스', shoulder: '어깨', upperArm: '상완', forearm: '전완', wrist: '손목',
   }),
   collision: (pairs) => `충돌 ${ko.pairs(pairs)}`,
-  holding: (name) => `${ko.objects[name]} 파지`,
+  holding: (name, both) => `${ko.objects[name]} ${both ? '양팔 파지' : '파지'}`,
+  pairStopped: (lost) => `${lost ? '파지 실패 또는 칸 정렬 오류로 양팔을 멈췄습니다.' : '양팔 이송을 중지했습니다.'} Reset을 눌러 다시 시작하세요.`,
   choosePlace: (name) => `${ko.objects[name]}을(를) 놓을 ${isPlate(name) ? '칸막이 상자' : '초록·파란 상자'}를 선택하세요.`,
   delivering: (name, place) => `${ko.objects[name]} → ${ko.trays[place]}`,
   delivered: (name, place) => `${ko.objects[name]} → ${ko.trays[place]} ${isCrate(place) ? '빈칸에 삽입' : '배치'} 완료`,
@@ -221,13 +225,14 @@ export const en: Words = {
   goalField: (field) => `Target ${field}`,
   paused: (phase) => (phase ? `Paused (${en.phases[phase]})` : 'Paused'),
   pairs: nameParts({
-    table: 'table', floor: 'floor', frame: 'table frame', greenTray: 'green tray', blueTray: 'blue tray',
+    stand: 'robot stand', table: 'table', floor: 'floor', frame: 'table frame', greenTray: 'green tray', blueTray: 'blue tray',
     cube: 'cube', cylinder: 'cylinder', block: 'block', bear: 'teddy bear', carried: 'held object', gripper: 'gripper',
     crate: 'crate', rack: 'rack', ring: 'ring', disc: 'disc',
     base: 'base', shoulder: 'shoulder', upperArm: 'upper arm', forearm: 'forearm', wrist: 'wrist',
   }),
   collision: (pairs) => `Collision: ${en.pairs(pairs)}`,
-  holding: (name) => `Holding ${en.objects[name].toLowerCase()}`,
+  holding: (name, both) => `${both ? 'Both holding' : 'Holding'} ${en.objects[name].toLowerCase()}`,
+  pairStopped: (lost) => `${lost ? 'Grasp or slot alignment failed.' : 'Both arms stopped.'} Press Reset to restart.`,
   choosePlace: (name) => `Choose a ${isPlate(name) ? 'crate' : 'tray'} for ${inText(name)}.`,
   delivering: (name, place) => `${en.objects[name]} → ${en.trays[place].toLowerCase()}`,
   delivered: (name, place) => `${en.objects[name]} ${isCrate(place) ? 'inserted into a free slot of' : 'placed in the'} ${en.trays[place].toLowerCase()}.`,

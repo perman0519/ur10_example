@@ -72,7 +72,7 @@ async function start() {
 
   let wanted: Goal | null = null;
   viewer.onGoal = (goal) => (wanted = goal);
-  viewer.canPick = () => session.mode === 'pick' && !session.busy;
+  viewer.canPick = () => session.mode === 'pick' && !session.locked;
   viewer.onPick = (name) => {
     if (name && isItem(name)) session.selectObject(name);
     else if (name && isPlace(name)) void session.deliver(name);
@@ -95,9 +95,9 @@ async function start() {
       showGhost ? planner.robot.bodyPoses(session.target, simulation.gripperGoal) : null,
       showGhost ? planner.robot.bodyPoses(simulation.joints(), simulation.gripperGoal) : null,
       session.failure !== null);
-    viewer.showGoal(session.mode === 'ik' && !session.busy ? session.goal : null);
+    viewer.showGoal(session.mode === 'ik' && !session.locked ? session.goal : null);
     const { selected } = session;
-    viewer.highlight(selected, session.mode !== 'pick' || session.busy ? [] : selected ? places.filter((place) => accepts(place, selected)) : items);
+    viewer.highlight(selected, session.mode !== 'pick' || session.locked ? [] : selected ? places.filter((place) => accepts(place, selected)) : items);
     if (session.plan !== shownPlan) {
       shownPlan = session.plan;
       viewer.showTrail(shownPlan && interpolate(shownPlan.path, shownPlan.step).map(({ joints }) => {

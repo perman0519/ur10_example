@@ -2,7 +2,7 @@ import type { BoxPose } from '../planning/planning-robot.ts';
 import { duration, sampleAt, segmentAt, type Path } from '../planning/spline.ts';
 import { fingerJoints, gripperAngle, pad, widestGrip } from '../robot/gripper.ts';
 import { column, rotateBack, subtract, type Vec3 } from '../robot/math.ts';
-import { home, jointNames, type Joints } from '../robot/ur10.ts';
+import { assistHome, assistPrefix, home, jointNames, type Joints } from '../robot/ur10.ts';
 import { idToName, nameToId, type MjData, type MjModel, type Mujoco } from './mujoco.ts';
 import {
   bearHead, crates, crateSize, isBear, isPlate, items, places, plates, plateSize, rackSize, servo, trays,
@@ -13,19 +13,30 @@ export interface Motion<Phase extends string = string> {
   path: Path;
   step: number;
   phases: Phase[];
-  grips: { point: number; width: number }[];
+  grips: { point: number; width: number; assist?: number }[];
+  pair?: {
+    path: Path;
+    widths: number[];
+    target: PlateName;
+    slot: Slot;
+    lift: number;
+    handoff: number;
+    release: number;
+  };
 }
 
-export type Outcome = 'finished' | 'stopped';
+export type Outcome = 'finished' | 'stopped' | 'lost';
 
 const gripperSpeed = 0.08;
 const stopTime = 0.25;
+const contactGrace = 0.01;
+const singleGrace = 0.03;
 const trayInside = { x: 0.11, y: 0.09, rise: 0.02 } as const;
 const plateInside = { along: 0.03, rise: 0.01, lean: Math.sin((5 * Math.PI) / 180) } as const;
 
 export interface Slot {
   position: Vec3;
-  rotation: number[];
+  rotation: readonly number[];
 }
 
 export interface SavedSimulation {
@@ -33,12 +44,17 @@ export interface SavedSimulation {
   command: number[];
   commandWidth: number;
   goalWidth: number;
+  assistCommand: number[];
+  assistWidth: number;
+  assistGoal: number;
   motion: Motion | null;
   motionTime: number;
   rate: number;
   stopping: boolean;
   nextGrip: number;
   untouched: boolean;
+  lastGrip: number;
+  needsReset: boolean;
 }
 
 export class Simulation {
@@ -49,6 +65,12 @@ export class Simulation {
   private readonly jointAddress: number[];
   private readonly jointDof: number[];
   private readonly fingerAddress: number[];
+  private readonly assistJoints: number[];
+  private readonly assistFingers: number[];
+  private readonly assistPads: number[];
+  private assistCommand = [...assistHome];
+  private assistWidth: number = widestGrip;
+  private assistGoal: number = widestGrip;
   private readonly toolSite: number;
   private readonly itemBody: Record<ItemName, number>;
   private readonly placeBody: Record<PlaceName, number>;
@@ -65,6 +87,9 @@ export class Simulation {
   private rate = 1;
   private stopping = false;
   private nextGrip = 0;
+  private lastGrip = -Infinity;
+  private lastHeld: { name: ItemName; time: number } | null = null;
+  needsReset = false;
   untouched = true;
   onMotionEnd: (outcome: Outcome) => void = () => {};
 
@@ -78,6 +103,10 @@ export class Simulation {
     this.jointDof = joints.map((id) => model.jnt_dofadr[id]);
     this.fingerAddress = fingerJoints
       .map((name) => model.jnt_qposadr[nameToId(mujoco, model, 'JOINT', `ur_rg2_${name}`)]);
+    const address = (name: string) => model.jnt_qposadr[nameToId(mujoco, model, 'JOINT', assistPrefix + name)];
+    this.assistJoints = jointNames.map(address);
+    this.assistFingers = fingerJoints.map((name) => address('rg2_' + name));
+    this.assistPads = ['assist_pad_left', 'assist_pad_right'].map((name) => nameToId(mujoco, model, 'GEOM', name));
     this.toolSite = nameToId(mujoco, model, 'SITE', 'ur_rg2_tcp');
     const bodies = <Name extends string>(names: readonly Name[]) =>
       Object.fromEntries(names.map((name) => [name, nameToId(mujoco, model, 'BODY', name)])) as Record<Name, number>;
@@ -103,12 +132,19 @@ export class Simulation {
     this.motion = null;
     this.stopping = false;
     this.untouched = true;
+    this.needsReset = false;
+    this.lastGrip = -Infinity;
+    this.lastHeld = null;
     this.command = [...home];
     this.commandWidth = this.goalWidth = widestGrip;
     const qpos = this.data.qpos;
     this.jointAddress.forEach((address, joint) => (qpos[address] = home[joint]));
     const angle = gripperAngle(widestGrip);
     for (const address of this.fingerAddress) qpos[address] = angle;
+    this.assistCommand = [...assistHome];
+    this.assistWidth = this.assistGoal = widestGrip;
+    this.assistJoints.forEach((address, j) => (qpos[address] = assistHome[j]));
+    for (const address of this.assistFingers) qpos[address] = angle;
     this.writeControls(this.command, home.map(() => 0));
     this.mujoco.mj_forward(this.model, this.data);
   }
@@ -120,34 +156,57 @@ export class Simulation {
     this.mujoco.mj_getState(this.model, this.data, buffer, signature);
     const state = Array.from(buffer.GetView() as Float64Array);
     buffer.delete();
-    return { state, command: [...command], commandWidth, goalWidth, motion, motionTime, rate, stopping, nextGrip, untouched };
+    return {
+      state, command: [...command], commandWidth, goalWidth, motion, motionTime, rate, stopping, nextGrip, untouched,
+      assistCommand: [...this.assistCommand], assistWidth: this.assistWidth, assistGoal: this.assistGoal,
+      lastGrip: this.lastGrip, needsReset: this.needsReset,
+    };
   }
 
   restore({ state, command, ...rest }: SavedSimulation) {
     this.mujoco.mj_resetData(this.model, this.data);
     this.mujoco.mj_setState(this.model, this.data, state, this.mujoco.mjtState.mjSTATE_INTEGRATION.value);
     this.mujoco.mj_forward(this.model, this.data);
-    Object.assign(this, rest, { command: [...command] });
+    Object.assign(this, rest, { command: [...command], lastHeld: null });
   }
 
   step() {
     let velocity = this.command.map(() => 0);
+    let assistVelocity: number[] | undefined;
     if (this.motion) {
       const { motion } = this;
       if (this.stopping) this.rate = Math.max(0, this.rate - this.timestep / stopTime);
-      this.motionTime = Math.min(this.motionTime + this.rate * this.timestep, duration(motion.path, motion.step));
+      const next = Math.min(this.motionTime + this.rate * this.timestep, duration(motion.path, motion.step));
+      if (motion.pair && !this.stopping && !this.canAdvance(motion.pair, motion.step, next)) {
+        this.needsReset = true;
+        this.motion = null;
+        this.onMotionEnd('lost');
+        return;
+      }
+      this.motionTime = next;
       const sample = sampleAt(motion.path, motion.step, this.motionTime);
       this.command = sample.joints;
       velocity = sample.velocity.map((value) => value * this.rate);
+      if (motion.pair) {
+        const support = sampleAt(motion.pair.path, motion.step, this.motionTime);
+        this.assistCommand = support.joints;
+        assistVelocity = support.velocity.map((v) => v * this.rate);
+      }
       while (!this.stopping && this.nextGrip < motion.grips.length &&
-             this.motionTime >= (motion.grips[this.nextGrip].point - 1) * motion.step)
-        this.goalWidth = motion.grips[this.nextGrip++].width;
+             this.motionTime >= (motion.grips[this.nextGrip].point - 1) * motion.step) {
+        const event = motion.grips[this.nextGrip++];
+        this.goalWidth = event.width;
+        if (event.assist !== undefined) this.assistGoal = event.assist;
+      }
     }
     const change = this.goalWidth - this.commandWidth;
     this.commandWidth += Math.sign(change) * Math.min(Math.abs(change), gripperSpeed * this.timestep);
-    this.writeControls(this.command, velocity);
+    const assistChange = this.assistGoal - this.assistWidth;
+    this.assistWidth += Math.sign(assistChange) * Math.min(Math.abs(assistChange), gripperSpeed * this.timestep);
+    this.writeControls(this.command, velocity, assistVelocity);
     this.mujoco.mj_step(this.model, this.data);
     if (this.motion && (this.stopping ? this.rate === 0 : this.motionTime >= duration(this.motion.path, this.motion.step))) {
+      if (this.stopping && this.motion.pair) this.needsReset = true;
       const outcome = this.stopping ? 'stopped' : 'finished';
       this.motion = null;
       this.stopping = false;
@@ -155,16 +214,37 @@ export class Simulation {
     }
   }
 
-  private writeControls(joints: Joints, velocity: readonly number[]) {
+  private canAdvance(pair: NonNullable<Motion['pair']>, step: number, next: number) {
+    const { target, slot, lift, handoff, release } = pair;
+    const at = (point: number) => (point - 1) * step;
+    if (next < at(lift) - 0.05 || this.motionTime >= at(release)) return true;
+    const { held, assisted } = this.contacts();
+    const together = this.motionTime < at(handoff);
+    const secure = held === target && (!together || assisted === target);
+    if (secure) this.lastGrip = this.motionTime;
+    if (this.motionTime < at(lift)) return secure;
+    if ((together && next >= at(handoff)) || next >= at(release)) {
+      const { along, side, rise, normal } = this.plateFrom(slot, target);
+      return secure && along < 0.02 && side < 0.005 && rise < (together ? 0.19 : 0.055) &&
+        rise > -plateInside.rise && normal > Math.cos(Math.PI / 90);
+    }
+    return this.motionTime - this.lastGrip < contactGrace;
+  }
+
+  private writeControls(joints: Joints, velocity: Joints, assistVelocity?: Joints) {
     const ctrl = this.data.ctrl;
     joints.forEach((value, joint) =>
       (ctrl[joint] = value + (servo.damping[joint] / servo.stiffness[joint]) * velocity[joint]));
     ctrl[6] = gripperAngle(this.commandWidth);
+    this.assistCommand.forEach((value, j) =>
+      (ctrl[7 + j] = value + (servo.damping[j] / servo.stiffness[j]) * (assistVelocity?.[j] ?? 0)));
+    ctrl[13] = gripperAngle(this.assistWidth);
   }
 
   start(motion: Motion) {
     if (this.motion) throw new Error('a motion is already running');
     this.untouched = false;
+    this.lastGrip = -Infinity;
     this.motion = motion;
     this.motionTime = 0;
     this.nextGrip = 0;
@@ -333,17 +413,36 @@ export class Simulation {
     return pairs;
   }
 
-  touch(): { held: ItemName | null; touching: string[] } {
+  touch() {
+    const measured = this.contacts();
+    const motion = this.motion;
+    const pair = motion?.pair;
+    if (pair && this.motionTime - this.lastGrip < contactGrace && this.motionTime < (pair.release - 1) * motion.step) {
+      measured.held ??= pair.target;
+      if (this.motionTime < (pair.handoff - 1) * motion.step) measured.assisted ??= pair.target;
+    }
+    if (pair) return measured;
+    const { time } = this.data;
+    if (measured.held) this.lastHeld = { name: measured.held, time };
+    else if (motion && this.lastHeld && time - this.lastHeld.time < singleGrace) measured.held = this.lastHeld.name;
+    return measured;
+  }
+
+  private contacts() {
     const pairs = this.contactPairs();
-    const touched = this.padGeoms.map((pad) =>
-      new Set(pairs.filter((pair) => pair.includes(pad)).map(([a, b]) => this.geomLabels[a === pad ? b : a])));
-    const held = items.find((name) => touched.every((labels) => labels.has(name))) ?? null;
+    const heldBy = (pads: number[]) => {
+      const touched = pads.map((pad) =>
+        new Set(pairs.filter((pair) => pair.includes(pad)).map(([a, b]) => this.geomLabels[a === pad ? b : a])));
+      return items.find((name) => touched.every((labels) => labels.has(name))) ?? null;
+    };
+    const held = heldBy(this.padGeoms);
+    const assisted = heldBy(this.assistPads);
     const touching = new Set<string>();
     for (const [a, b] of pairs) {
       if (!this.robotGeoms[a] && !this.robotGeoms[b]) continue;
-      if (this.padGeoms.some((pad) => pad === a || pad === b) && (this.itemGeoms[a] || this.itemGeoms[b])) continue;
+      if ([...this.padGeoms, ...this.assistPads].some((pad) => pad === a || pad === b) && (this.itemGeoms[a] || this.itemGeoms[b])) continue;
       touching.add([this.geomLabels[a], this.geomLabels[b]].sort().join(' / '));
     }
-    return { held, touching: [...touching] };
+    return { held, assisted, touching: [...touching] };
   }
 }

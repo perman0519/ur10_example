@@ -136,17 +136,17 @@ export class Panel {
     for (const tab of this.tabs) {
       const selected = tab.dataset.mode === mode;
       tab.setAttribute('aria-selected', String(selected));
-      tab.disabled = session.busy && !selected;
+      tab.disabled = session.locked && !selected;
       element(`mode-${tab.dataset.mode}`).hidden = !selected;
-      element<HTMLFieldSetElement>(`mode-${tab.dataset.mode}`).disabled = session.busy;
+      element<HTMLFieldSetElement>(`mode-${tab.dataset.mode}`).disabled = session.locked;
     }
     element('gripper').hidden = !manual;
-    element<HTMLFieldSetElement>('gripper').disabled = session.busy;
+    element<HTMLFieldSetElement>('gripper').disabled = session.locked;
     element('ghost-row').hidden = !manual;
     element('execute').hidden = !manual;
     element<HTMLButtonElement>('execute').disabled = !session.canExecute;
     element<HTMLButtonElement>('stop').disabled = !session.busy;
-    element<HTMLButtonElement>('home').disabled = session.busy || paused;
+    element<HTMLButtonElement>('home').disabled = session.locked || paused;
     const pause = element('pause');
     pause.setAttribute('aria-pressed', String(paused));
     setText(pause.querySelector('span')!, paused ? words.page.resume : words.page.pause);
@@ -187,7 +187,7 @@ export class Panel {
     }
     for (const name of places) {
       const button = this.choices.get(name)!;
-      button.disabled = !selected || !accepts(name, selected) || session.busy || paused;
+      button.disabled = !selected || !accepts(name, selected) || session.locked || paused;
       if (isCrate(name)) setText(button.querySelector('small')!, words.freeSlots(simulation.freeSlots(name).length));
     }
 
@@ -203,10 +203,11 @@ export class Panel {
       (item as HTMLElement).dataset.state = current < 0 ? '' : index < current ? 'done' : index === current ? 'now' : '';
     });
 
-    const { held, touching } = simulation.touch();
+    const { held, assisted, touching } = simulation.touch();
     const contact = element('contact');
     contact.dataset.tone = touching.length ? 'alert' : 'ok';
-    setText(contact, touching.length ? words.collision(touching) : held ? words.holding(held) : words.noContact);
+    const item = held ?? assisted;
+    setText(contact, touching.length ? words.collision(touching) : item ? words.holding(item, held === assisted) : words.noContact);
 
     const { position, rotation } = simulation.tool();
     const rpy = rpyFromMatrix(rotation).map(degrees);

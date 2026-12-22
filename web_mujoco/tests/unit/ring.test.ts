@@ -20,6 +20,9 @@ async function insert(name: PlateName, crate: CrateName) {
   const slots = simulation.freeSlots(crate);
   const free = slots.length;
   const start = simulation.objectBox(name);
+  const fromRack = simulation.onRack(name);
+  let assistedThroughout = true;
+  let handoffHeight: number | null = null;
   session.selectObject(name);
   await session.deliver(crate);
   expect(session.activity, session.message.say(ko)).toBe('demo');
@@ -32,7 +35,10 @@ async function insert(name: PlateName, crate: CrateName) {
   finish(() => {
     const phase = session.phase!;
     const plate = simulation.objectBox(name);
-    const { held, touching } = simulation.touch();
+    const { held, assisted, touching } = simulation.touch();
+    if (fromRack && (phase === 'lift' || phase === 'transfer')) assistedThroughout &&= held === name && assisted === name;
+    if (fromRack && phase === 'lower' && assisted !== name)
+      handoffHeight ??= plate.position[2] - plate.halfSize[0] - slots[0].position[2];
     for (const pair of touching) bumps.add(`${phase}: ${pair}`);
     if (phase === 'lift') grasp ??= simulation.tool().position;
     if (!['transfer', 'lower'].includes(phase)) return;
@@ -44,6 +50,12 @@ async function insert(name: PlateName, crate: CrateName) {
   });
   expect(session.message.tone, session.message.say(ko)).toBe('success');
   expect(heldAll).toBe(true);
+  if (fromRack) {
+    expect(assistedThroughout).toBe(true);
+    expect(handoffHeight).toBeGreaterThan(0.10);
+    expect(handoffHeight).toBeLessThan(0.15);
+    expect(simulation.touch().assisted).toBeNull();
+  }
   expect(slip).toBeLessThan(2e-3);
   expect([...bumps]).toEqual([]);
   expect(Math.hypot(grasp![0] - start.position[0], grasp![1] - start.position[1])).toBeLessThan(3e-3);
@@ -151,6 +163,52 @@ describe('rings and discs from the rack into the crates', () => {
     expect(simulation.freeSlots('crate_1')).toHaveLength(3);
   });
 
+  it('does not lift with only one gripper and requires a reset after an interrupted pick', async () => {
+    const { session, simulation, finish } = cell;
+    session.selectObject('disc_1');
+    await session.deliver('crate_1');
+    const plan = session.plan!;
+    const close = plan.grips.find(({ point }) => plan.phases[point] === 'grasp')!;
+    expect(close.assist).toBe(close.width);
+    close.assist = 0.032;
+    let lifted = false;
+    finish(() => { lifted ||= session.phase === 'lift'; });
+    expect(lifted).toBe(false);
+    expect(simulation.onRack('disc_1')).toBe(true);
+    expect(simulation.touch()).toMatchObject({ held: 'disc_1', assisted: null });
+    expect(session.message.tone).toBe('error');
+    expect(session.locked).toBe(true);
+    session.reset();
+    expect(session.locked).toBe(false);
+    expect(simulation.touch()).toMatchObject({ held: null, assisted: null });
+  });
+
+  it('stops both arms if the helper opens during transfer', async () => {
+    const { session, simulation, finish } = cell;
+    session.selectObject('ring_2');
+    await session.deliver('crate_2');
+    const plan = session.plan!;
+    const point = plan.phases.indexOf('transfer') + 10;
+    plan.grips.splice(2, 0, { point, width: plan.grips[1].width, assist: 0.032 });
+    let reachedSlot = false;
+    finish(() => { reachedSlot ||= session.phase === 'lower'; });
+    expect(reachedSlot).toBe(false);
+    expect(session.message.tone).toBe('error');
+    expect(simulation.slotOf('ring_2')).toBeNull();
+    expect(simulation.needsReset).toBe(true);
+  });
+
+  it('keeps both grippers closed if the slot is no longer aligned at handoff', async () => {
+    const { session, simulation, finish } = cell;
+    session.selectObject('disc_2');
+    await session.deliver('crate_2');
+    session.plan!.pair!.slot.position[0] += 0.015;
+    finish();
+    expect(session.message.tone).toBe('error');
+    expect(simulation.touch()).toMatchObject({ held: 'disc_2', assisted: 'disc_2' });
+    expect(simulation.slotOf('disc_2')).toBeNull();
+  });
+
   it('notices that a ring slipped out instead of claiming success', async () => {
     const { mujoco, model, session, simulation, finish } = cell;
     const friction = model.geom_friction.slice();
@@ -202,7 +260,7 @@ describe('rings and discs from the rack into the crates', () => {
     const goal = (x: number, y: number, z: number) => session.setGoal({ position: [x, y, z], rotation: [0, 1, 0, 1, 0, 0, 0, 0, -1] });
     expect(goal(-0.395, 0.6, 0.2)).toBe('blocked');
     expect(session.message.say(ko)).toContain('칸막이 상자');
-    expect(goal(-0.22, -0.64, 0.1)).toBe('blocked');
+    expect(goal(-0.22, -0.64, 0.28)).toBe('blocked');
     expect(session.message.say(ko)).toMatch(/랙|링/);
     expect(goal(0.15, 0.6, -0.03)).toBe('blocked');
   });
