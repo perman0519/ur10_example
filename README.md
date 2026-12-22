@@ -20,6 +20,14 @@
 
 > **그리퍼(OnRobot RG2 v2):** 연결, 펜던트 URCap, MuJoCo 사용법은 [docs/RG2.md](docs/RG2.md)에 있습니다. 맥 프로그램은 그리퍼가 달린 것으로 계산합니다. **떼었으면 `--no-gripper`를 붙이세요.** `linux/` 프로그램은 그리퍼를 모르므로 그리퍼를 단 채로 쓰지 마세요.
 
+## 웹 시뮬레이터
+
+브라우저만으로 UR10과 RG2를 움직이고 물체를 옮겨 볼 수 있습니다. 실물 로봇에는 연결되지 않습니다. 실행 방법과 제한은 [web_mujoco/README.md](web_mujoco/README.md)에 있습니다.
+
+```bash
+cd web_mujoco && npm ci && npm run dev
+```
+
 ## MacBook 손동작 제어 · 로컬 시뮬레이션
 
 내장 카메라로 MuJoCo의 UR10과 RG2를 움직입니다. 이 모드는 Jetson, ROS 2, Docker, SSH 터널 없이 실행되며 실물 로봇에 명령을 보내지 않습니다.

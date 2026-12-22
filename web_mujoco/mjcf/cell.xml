@@ -1,0 +1,54 @@
+<mujoco model="ur10_web_cell">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="10" iterations="50"/>
+
+  <default>
+    <default class="tray">
+      <geom type="box" contype="2" conaffinity="0" condim="4" friction="0.8 0.01 0.001" group="2"/>
+    </default>
+    <default class="object">
+      <geom contype="8" conaffinity="15" condim="4" friction="0.9 0.01 0.001" group="2"/>
+    </default>
+  </default>
+
+  <asset>
+    <material name="tray_green" rgba="0.18 0.62 0.42 1" specular="0.3" shininess="0.3"/>
+    <material name="tray_blue" rgba="0.20 0.42 0.78 1" specular="0.3" shininess="0.3"/>
+    <material name="cube" rgba="0.89 0.29 0.20 1" specular="0.3" shininess="0.4"/>
+    <material name="cylinder" rgba="0.95 0.70 0.16 1" specular="0.3" shininess="0.4"/>
+    <material name="block" rgba="0.52 0.36 0.80 1" specular="0.3" shininess="0.4"/>
+  </asset>
+
+  <worldbody>
+    <site name="table_mount" group="4"/>
+    <site name="robot_mount" group="4"/>
+
+    <body name="tray_green" pos="-0.47 0.205 -0.0065">
+      <geom name="tray_green_floor" class="tray" material="tray_green" pos="0 0 0.002" size="0.114 0.094 0.002"/>
+      <geom name="tray_green_front" class="tray" material="tray_green" pos="-0.112 0 0.0195" size="0.002 0.094 0.0155"/>
+      <geom name="tray_green_back" class="tray" material="tray_green" pos="0.112 0 0.0195" size="0.002 0.094 0.0155"/>
+      <geom name="tray_green_left" class="tray" material="tray_green" pos="0 0.092 0.0195" size="0.11 0.002 0.0155"/>
+      <geom name="tray_green_right" class="tray" material="tray_green" pos="0 -0.092 0.0195" size="0.11 0.002 0.0155"/>
+    </body>
+    <body name="tray_blue" pos="-0.47 -0.275 -0.0065">
+      <geom name="tray_blue_floor" class="tray" material="tray_blue" pos="0 0 0.002" size="0.114 0.094 0.002"/>
+      <geom name="tray_blue_front" class="tray" material="tray_blue" pos="-0.112 0 0.0195" size="0.002 0.094 0.0155"/>
+      <geom name="tray_blue_back" class="tray" material="tray_blue" pos="0.112 0 0.0195" size="0.002 0.094 0.0155"/>
+      <geom name="tray_blue_left" class="tray" material="tray_blue" pos="0 0.092 0.0195" size="0.11 0.002 0.0155"/>
+      <geom name="tray_blue_right" class="tray" material="tray_blue" pos="0 -0.092 0.0195" size="0.11 0.002 0.0155"/>
+    </body>
+
+    <body name="cube" pos="-0.52 0.02 0.016" euler="0 0 0.25">
+      <freejoint/>
+      <geom name="cube" class="object" type="box" size="0.0225 0.0225 0.0225" mass="0.09" material="cube"/>
+    </body>
+    <body name="cylinder" pos="-0.52 -0.11 0.0235">
+      <freejoint/>
+      <geom name="cylinder" class="object" type="cylinder" size="0.022 0.03" mass="0.09" material="cylinder"/>
+    </body>
+    <body name="block" pos="-0.40 -0.04 0.0135" euler="0 0 0.6">
+      <freejoint/>
+      <geom name="block" class="object" type="box" size="0.04 0.0175 0.02" mass="0.11" material="block"/>
+    </body>
+  </worldbody>
+</mujoco>

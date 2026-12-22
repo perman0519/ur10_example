@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="UR10 CB3와 RG2 그리퍼를 브라우저에서 조작하는 MuJoCo WASM 물리 시뮬레이터" />
+    <meta name="theme-color" content="#dfe5e8" />
+    <title>UR10 웹 시뮬레이터</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2318262f'/%3E%3Cpath d='M9 25V14l9-6 5 7' fill='none' stroke='%237fb0cc' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <main class="app" id="app" data-ready="false">
+      <section class="stage" aria-label="3D 화면">
+        <div class="view" id="view"></div>
+        <header class="title">
+          <h1>UR10 웹 시뮬레이터</h1>
+          <p>MuJoCo WASM 물리 · 실물 로봇과 연결되지 않습니다</p>
+        </header>
+        <dl class="status">
+          <div><dt>동작</dt><dd id="phase" data-phase="">대기</dd></div>
+          <div><dt>접촉</dt><dd id="contact" data-tone="ok">없음</dd></div>
+          <div><dt>FPS</dt><dd id="fps">–</dd></div>
+          <div><dt>배속</dt><dd id="speed">–</dd></div>
+        </dl>
+        <button class="camera" id="camera" type="button">시점 초기화</button>
+        <div class="readout" id="readout">
+          <table>
+            <caption>TCP</caption>
+            <tbody>
+              <tr><th scope="row">X</th><td id="tcp-0"></td><th scope="row">Roll</th><td id="tcp-3"></td></tr>
+              <tr><th scope="row">Y</th><td id="tcp-1"></td><th scope="row">Pitch</th><td id="tcp-4"></td></tr>
+              <tr><th scope="row">Z</th><td id="tcp-2"></td><th scope="row">Yaw</th><td id="tcp-5"></td></tr>
+            </tbody>
+          </table>
+          <table>
+            <caption>관절</caption>
+            <tbody>
+              <tr><th scope="row">J1</th><td id="joint-0"></td><th scope="row">J4</th><td id="joint-3"></td></tr>
+              <tr><th scope="row">J2</th><td id="joint-1"></td><th scope="row">J5</th><td id="joint-4"></td></tr>
+              <tr><th scope="row">J3</th><td id="joint-2"></td><th scope="row">J6</th><td id="joint-5"></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="panel" aria-label="제어 패널">
+        <div class="tabs" role="tablist" aria-label="제어 모드">
+          <button type="button" role="tab" id="tab-joint" data-mode="joint" aria-controls="mode-joint">Joint</button>
+          <button type="button" role="tab" id="tab-ik" data-mode="ik" aria-controls="mode-ik">IK</button>
+          <button type="button" role="tab" id="tab-pick" data-mode="pick" aria-controls="mode-pick">Pick &amp; Place</button>
+        </div>
+
+        <div class="body">
+          <fieldset class="mode" id="mode-joint" role="tabpanel" aria-labelledby="tab-joint">
+            <div id="sliders"></div>
+            <p class="hint"><span class="tick" aria-hidden="true"></span>눈금은 현재 관절값입니다.</p>
+          </fieldset>
+
+          <fieldset class="mode" id="mode-ik" role="tabpanel" aria-labelledby="tab-ik" hidden>
+            <div class="segments" role="group" aria-label="3D 핸들">
+              <button type="button" data-gizmo="translate" aria-pressed="true">이동 핸들</button>
+              <button type="button" data-gizmo="rotate" aria-pressed="false">회전 핸들</button>
+            </div>
+            <div class="pose" id="pose"></div>
+            <p class="hint">베이스 좌표계, 닫힌 손끝 기준. 회전은 Rz(Yaw)·Ry(Pitch)·Rx(Roll) 순서입니다.</p>
+            <button type="button" class="plain" id="goal-reset">목표를 현재 TCP로</button>
+          </fieldset>
+
+          <fieldset class="mode" id="mode-pick" role="tabpanel" aria-labelledby="tab-pick" hidden>
+            <h2>옮길 물체</h2>
+            <div class="choices" id="objects"></div>
+            <h2>놓을 상자</h2>
+            <div class="choices" id="trays"></div>
+            <p class="hint">3D 화면에서 직접 클릭해도 됩니다. 물체는 손가락과의 마찰만으로 들립니다.</p>
+          </fieldset>
+          <ol class="steps" id="steps" hidden></ol>
+
+          <fieldset class="mode" id="gripper">
+            <div class="slider">
+              <label for="width">RG2 폭</label>
+              <output id="width-now"></output>
+              <div class="track"><input id="width" type="range" min="0" max="100" step="1" /></div>
+            </div>
+          </fieldset>
+
+          <label class="check" id="ghost-row"><input type="checkbox" id="ghost" checked /> 목표 자세(ghost) 표시</label>
+          <a class="licenses" href="./generated/licenses.txt" target="_blank" rel="noopener">오픈소스 라이선스</a>
+        </div>
+
+        <footer class="actions">
+          <p class="message" id="message" role="status" aria-live="polite" data-tone="info"></p>
+          <button type="button" class="primary" id="execute">실행</button>
+          <button type="button" id="pause" aria-pressed="false">일시정지</button>
+          <button type="button" id="stop">중지</button>
+          <button type="button" id="home">Home</button>
+          <button type="button" id="reset">Reset</button>
+        </footer>
+      </aside>
+
+      <div class="loading" id="loading">
+        <p id="loading-text">불러오는 중</p>
+        <progress id="loading-bar" max="1" value="0"></progress>
+      </div>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

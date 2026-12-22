@@ -1,0 +1,228 @@
+import { fingerJoints, fingertipRise, gripperAngle, widestGrip } from '../robot/gripper.ts';
+import { multiply, norm, quaternionFromMatrix, rotate, rotationVector, solveLinear, subtract, transpose, type Mat3, type Vec3 } from '../robot/math.ts';
+import { jointNames, type Joints } from '../robot/ur10.ts';
+import { idToName, nameToId, type MjData, type MjModel, type Mujoco } from '../sim/mujoco.ts';
+import { objects, planLimits, type ObjectName } from '../sim/scene.ts';
+import { interpolate, type Path } from './spline.ts';
+
+export interface BoxPose {
+  position: Vec3;
+  rotation: Mat3;
+  halfSize: Vec3;
+}
+
+export interface IkOptions {
+  iterations: number;
+  positionTolerance: number;
+  rotationTolerance: number;
+  damping: number;
+  advance: (joints: Joints, step: Joints) => number[];
+}
+
+export interface IkResult {
+  joints: number[];
+  error: number;
+  turn: number;
+}
+
+export interface CarriedBox extends BoxPose {
+  allowance: number;
+}
+
+export interface Problem {
+  kind: 'collision' | 'limit' | 'low';
+  text: string;
+  pairs?: string[];
+}
+
+const lowestLink = 0.05;
+const lowestFingertip = -0.004;
+const fingerClearance = 0.003;
+const heightChecked = ['forearm_link', 'wrist_1_link', 'wrist_2_link', 'wrist_3_link'];
+const carriedMargin = 0.02;
+
+export const plannerIk: Omit<IkOptions, 'iterations'> = {
+  positionTolerance: 2e-5,
+  rotationTolerance: 2e-4,
+  damping: 1e-4,
+  advance: (joints, step) => joints.map((value, joint) => value + Math.min(Math.max(step[joint], -0.2), 0.2)),
+};
+
+export class PlanningRobot {
+  readonly lower: number[] = [];
+  readonly upper: number[] = [];
+  private readonly mujoco: Mujoco;
+  private readonly model: MjModel;
+  private readonly data: MjData;
+  private readonly jointAddress: number[];
+  private readonly jointDof: number[];
+  private readonly fingerAddress: number[];
+  private readonly heightBodies: number[];
+  private readonly toolSite: number;
+  private readonly carriedGeom: number;
+  private readonly carriedBody: number;
+  private readonly obstacleGeom: Record<ObjectName, number>;
+  private readonly bodyNames: string[];
+  private readonly labels: string[];
+  private readonly linear;
+  private readonly angular;
+  private carriedAllowance = 0;
+
+  constructor(mujoco: Mujoco, model: MjModel) {
+    this.mujoco = mujoco;
+    this.model = model;
+    this.data = new mujoco.MjData(model);
+    const joints = jointNames.map((name) => nameToId(mujoco, model, 'JOINT', `ur_${name}`));
+    this.jointAddress = joints.map((id) => model.jnt_qposadr[id]);
+    this.jointDof = joints.map((id) => model.jnt_dofadr[id]);
+    for (const id of joints) {
+      this.lower.push(model.jnt_range[2 * id]);
+      this.upper.push(model.jnt_range[2 * id + 1]);
+    }
+    this.fingerAddress = fingerJoints.map((name) => model.jnt_qposadr[nameToId(mujoco, model, 'JOINT', `ur_rg2_${name}`)]);
+    this.heightBodies = heightChecked.map((name) => nameToId(mujoco, model, 'BODY', `ur_${name}`));
+    this.toolSite = nameToId(mujoco, model, 'SITE', 'ur_rg2_tcp');
+    this.carriedGeom = nameToId(mujoco, model, 'GEOM', 'carried');
+    this.carriedBody = nameToId(mujoco, model, 'BODY', 'carried');
+    this.obstacleGeom = Object.fromEntries(objects.map((name) => [name, nameToId(mujoco, model, 'GEOM', name)])) as Record<ObjectName, number>;
+    this.bodyNames = Array.from({ length: model.nbody }, (_, id) => idToName(mujoco, model, 'BODY', id).replace(/^ur_/, ''));
+    this.labels = Array.from({ length: model.ngeom }, (_, id) => {
+      const body = idToName(mujoco, model, 'BODY', model.geom_bodyid[id]);
+      return body.startsWith('ur_') ? body.slice(3) : idToName(mujoco, model, 'GEOM', id) || body;
+    });
+    this.linear = new mujoco.DoubleBuffer(3 * model.nv);
+    this.angular = new mujoco.DoubleBuffer(3 * model.nv);
+    this.setCarried(null);
+    this.setObstacles({});
+    this.place(jointNames.map(() => 0), widestGrip);
+  }
+
+  place(joints: Joints, width?: number) {
+    const qpos = this.data.qpos;
+    this.jointAddress.forEach((address, joint) => (qpos[address] = joints[joint]));
+    if (width !== undefined) {
+      const angle = gripperAngle(width);
+      for (const address of this.fingerAddress) qpos[address] = angle;
+    }
+    this.mujoco.mj_kinematics(this.model, this.data);
+  }
+
+  tool(): Vec3 {
+    const xpos = this.data.site_xpos;
+    return [xpos[3 * this.toolSite], xpos[3 * this.toolSite + 1], xpos[3 * this.toolSite + 2]];
+  }
+
+  toolRotation(): number[] {
+    return Array.from(this.data.site_xmat.subarray(9 * this.toolSite, 9 * this.toolSite + 9));
+  }
+
+  bodyPoses(joints: Joints, width: number): Map<string, { position: Vec3; rotation: number[] }> {
+    this.place(joints, width);
+    const { xpos, xmat } = this.data;
+    return new Map(this.bodyNames.map((name, id) => [name, {
+      position: [xpos[3 * id], xpos[3 * id + 1], xpos[3 * id + 2]] as Vec3,
+      rotation: Array.from(xmat.subarray(9 * id, 9 * id + 9) as Float64Array),
+    }]));
+  }
+
+  solve(seed: Joints, position: ArrayLike<number>, rotation: Mat3, options: IkOptions): IkResult {
+    let joints = [...seed];
+    let offset: Vec3 = [0, 0, 0];
+    let turn: Vec3 = [0, 0, 0];
+    for (let iteration = 0; iteration < options.iterations; ++iteration) {
+      this.place(joints);
+      this.mujoco.mj_comPos(this.model, this.data);
+      const current = this.toolRotation();
+      offset = subtract(position, this.tool());
+      turn = rotate(current, rotationVector(multiply(transpose(current), rotation)));
+      if (norm(offset) < options.positionTolerance && norm(turn) < options.rotationTolerance) break;
+      this.mujoco.mj_jacSite(this.model, this.data, this.linear, this.angular, this.toolSite);
+      const rows = [this.linear.GetView(), this.angular.GetView()].flatMap((view) =>
+        [0, 1, 2].map((row) => this.jointDof.map((dof) => view[row * this.model.nv + dof] as number)));
+      const damped = rows.map((a, i) => rows.map((b, k) =>
+        a.reduce((sum, value, joint) => sum + value * b[joint], i === k ? options.damping : 0)));
+      const weights = solveLinear(damped, [...offset, ...turn]);
+      const step = joints.map((_, joint) => rows.reduce((sum, row, index) => sum + row[joint] * weights[index], 0));
+      joints = options.advance(joints, step);
+    }
+    return { joints, error: norm(offset), turn: norm(turn) };
+  }
+
+  setObstacles(boxes: Partial<Record<ObjectName, BoxPose>>) {
+    for (const name of objects) {
+      const geom = this.obstacleGeom[name];
+      const mocap = this.model.body_mocapid[this.model.geom_bodyid[geom]];
+      const box = boxes[name];
+      if (!box) {
+        this.data.mocap_pos.set([0, 0, -5], 3 * mocap);
+        continue;
+      }
+      this.model.geom_size.set(box.halfSize.map((size) => Math.min(size, planLimits.largestObstacle)), 3 * geom);
+      this.data.mocap_pos.set(box.position, 3 * mocap);
+      this.data.mocap_quat.set(quaternionFromMatrix(box.rotation), 4 * mocap);
+    }
+  }
+
+  setCarried(box: CarriedBox | null) {
+    const { model, carriedGeom: geom, carriedBody: body } = this;
+    model.geom_contype[geom] = model.body_contype[body] = box ? 8 : 0;
+    model.geom_conaffinity[geom] = model.body_conaffinity[body] = box ? 3 : 0;
+    model.geom_margin[geom] = model.body_margin[body] = box ? carriedMargin : 0;
+    if (!box) return;
+    this.carriedAllowance = box.allowance;
+    model.geom_size.set(box.halfSize, 3 * geom);
+    const site = this.toolSite;
+    model.body_pos.set([0, 1, 2].map((axis) => model.site_pos[3 * site + axis] + box.position[axis]), 3 * body);
+    model.body_quat.set(quaternionFromMatrix(box.rotation), 4 * body);
+  }
+
+  private collisions(): string[] {
+    this.mujoco.mj_collision(this.model, this.data);
+    if (this.data.ncon === 0) return [];
+    const result = new Set<string>();
+    const contacts = this.data.contact;
+    for (let index = 0; index < contacts.size(); ++index) {
+      const contact = contacts.get(index)!;
+      const { dist, includemargin } = contact;
+      const [geom1, geom2] = contact.geom;
+      contact.delete();
+      if (dist >= includemargin) continue;
+      const [first, second] = [this.labels[geom1], this.labels[geom2]].sort();
+      if (geom1 === this.carriedGeom || geom2 === this.carriedGeom) {
+        if (dist >= this.carriedAllowance) continue;
+      } else if (/^rg2_.*_finger$/.test(first) && second === 'table_top' && dist > fingerClearance) continue;
+      result.add(`${first} / ${second}`);
+    }
+    contacts.delete();
+    return [...result].sort();
+  }
+
+  check(joints: Joints, width: number): Problem | null {
+    this.place(joints, width);
+    const tip = this.tool()[2] + fingertipRise(width) * -this.toolRotation()[8];
+    const mm = (value: number) => (value * 1000).toFixed(0);
+    if (tip < lowestFingertip) return { kind: 'low', text: `fingertips too low: ${mm(tip)} mm < ${mm(lowestFingertip)} mm` };
+    const lowest = Math.min(...this.heightBodies.map((body) => this.data.xpos[3 * body + 2]));
+    if (lowest < lowestLink) return { kind: 'low', text: `target too low: ${mm(lowest)} mm < zmin ${mm(lowestLink)} mm` };
+    if (joints.some((value, joint) => value < this.lower[joint] || value > this.upper[joint]))
+      return { kind: 'limit', text: 'target outside joint limits' };
+    const pairs = this.collisions();
+    return pairs.length ? { kind: 'collision', text: `collision: ${pairs.slice(0, 3).join(', ')}`, pairs } : null;
+  }
+
+  checkPath(path: Path, step: number, widths: readonly number[], enter?: (point: number) => void): (Problem & { point: number }) | null {
+    let last = -1;
+    for (const { joints, point } of interpolate(path, step)) {
+      if (point !== last) enter?.((last = point));
+      const problem = this.check(joints, widths[point]);
+      if (problem) return { ...problem, point };
+    }
+    return null;
+  }
+
+  dispose() {
+    this.linear.delete();
+    this.angular.delete();
+    this.data.delete();
+  }
+}

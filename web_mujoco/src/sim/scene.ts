@@ -1,0 +1,172 @@
+import type { Files } from './assets.ts';
+import type { MjModel, MjSpec, MjsElement, MjsGeom, Mujoco } from './mujoco.ts';
+import { gripperAngle, pad, widestGrip } from '../robot/gripper.ts';
+import { jointNames, maxTorque } from '../robot/ur10.ts';
+
+export const objects = ['cube', 'cylinder', 'block'] as const;
+export const trays = ['tray_green', 'tray_blue'] as const;
+export type ObjectName = (typeof objects)[number];
+export type TrayName = (typeof trays)[number];
+
+export const servo = {
+  stiffness: [12000, 12000, 8000, 2500, 2000, 1000],
+  damping: [900, 900, 500, 120, 90, 45],
+} as const;
+export const gripperServo = { stiffness: 60, damping: 1.5, torque: 3.3 } as const;
+const linkage = { solref: [0.004, 1], solimp: [0.99, 0.999, 0.0001] } as const;
+const padContact = { solref: [0.004, 1], solimp: [0.95, 0.99, 0.0005] } as const;
+
+export const planLimits = {
+  tableClearance: 0.03,
+  obstacleClearance: 0.006,
+  trayClearance: 0.003,
+  largestObstacle: 0.1,
+} as const;
+
+const visualGroup = 2;
+const collisionGroup = 3;
+
+function elementsOf(mujoco: Mujoco, spec: MjSpec, type: Parameters<Mujoco['mjs_firstElement']>[1]): MjsElement[] {
+  const result: MjsElement[] = [];
+  for (let element = mujoco.mjs_firstElement(spec, type); element; element = mujoco.mjs_nextElement(spec, element))
+    result.push(element);
+  return result;
+}
+
+const geomsOf = (mujoco: Mujoco, spec: MjSpec): MjsGeom[] =>
+  elementsOf(mujoco, spec, mujoco.mjtObj.mjOBJ_GEOM).map((element) => mujoco.mjs_asGeom(element)!);
+
+function setBits(geom: MjsGeom, contype: number, conaffinity: number, margin: number) {
+  geom.contype = contype;
+  geom.conaffinity = conaffinity;
+  geom.margin = margin;
+}
+
+function parse(mujoco: Mujoco, files: Files, name: string): MjSpec {
+  const text = files.get(name);
+  if (!text) throw new Error(`missing model file ${name}`);
+  return mujoco.parseXMLString(new TextDecoder().decode(text));
+}
+
+function attach(mujoco: Mujoco, scene: MjSpec, site: string, part: MjSpec, body: string, prefix: string) {
+  const parent = mujoco.mjs_findElement(scene, mujoco.mjtObj.mjOBJ_SITE, site);
+  const child = mujoco.mjs_findBody(part, body);
+  if (!parent || !child || !mujoco.mjs_attach(parent, child.element, prefix, ''))
+    throw new Error(`cannot attach ${body} to ${site}: ${mujoco.mjs_getError(scene)}`);
+}
+
+function assemble(mujoco: Mujoco, files: Files, purpose: 'physics' | 'planning'): MjSpec {
+  const scene = parse(mujoco, files, 'cell.xml');
+  const table = parse(mujoco, files, 'profile_table.xml');
+  const arm = parse(mujoco, files, 'ur10_cb3.xml');
+  const gripper = parse(mujoco, files, 'rg2.xml');
+
+  for (const geom of geomsOf(mujoco, table)) {
+    const name = mujoco.mjs_getName(geom.element);
+    if (geom.group === collisionGroup) setBits(geom, 2, 2, purpose === 'planning' ? planLimits.tableClearance : 0);
+    else if (name === 'floor' && purpose === 'physics') setBits(geom, 2, 2, 0);
+  }
+  for (const geom of geomsOf(mujoco, arm)) if (geom.group === collisionGroup) setBits(geom, 1, 3, 0);
+  for (const geom of geomsOf(mujoco, gripper)) {
+    if (geom.group === collisionGroup) setBits(geom, 4, 3, 0);
+    if (mujoco.mjs_getName(geom.element) === 'camera') geom.material = 'rubber';
+  }
+
+  attach(mujoco, scene, 'table_mount', table, 'profile_table', 'table_');
+  attach(mujoco, scene, 'robot_mount', arm, 'base_link_inertia', 'ur_');
+  attach(mujoco, scene, 'ur_tool0', gripper, 'base', 'ur_rg2_');
+  return scene;
+}
+
+function addBox(mujoco: Mujoco, scene: MjSpec, body: string, name: string, position: readonly number[], size: readonly number[]) {
+  const parent = mujoco.mjs_findBody(scene, body);
+  const geom = parent && mujoco.mjs_addGeom(parent, mujoco.mjs_getSpecDefault(scene)!);
+  if (!geom) throw new Error(`cannot add ${name} to ${body}`);
+  mujoco.mjs_setName(geom.element, name);
+  geom.type = mujoco.mjtGeom.mjGEOM_BOX;
+  geom.pos.set(position);
+  geom.size.set(size);
+  return geom;
+}
+
+function addServo(mujoco: Mujoco, scene: MjSpec, joint: string, stiffness: number, damping: number, torque: number) {
+  const actuator = mujoco.mjs_addActuator(scene, mujoco.mjs_getSpecDefault(scene)!);
+  if (!actuator) throw new Error(`cannot add an actuator to ${joint}`);
+  mujoco.mjs_setName(actuator.element, joint);
+  actuator.target = joint;
+  actuator.trntype = mujoco.mjtTrn.mjTRN_JOINT;
+  actuator.gaintype = mujoco.mjtGain.mjGAIN_FIXED;
+  actuator.biastype = mujoco.mjtBias.mjBIAS_AFFINE;
+  actuator.gainprm[0] = stiffness;
+  actuator.biasprm[1] = -stiffness;
+  actuator.biasprm[2] = -damping;
+  actuator.forcelimited = mujoco.mjtLimited.mjLIMITED_TRUE;
+  actuator.forcerange.set([-torque, torque]);
+}
+
+function compile(mujoco: Mujoco, scene: MjSpec): MjModel {
+  const model = mujoco.mj_compile(scene);
+  if (!model) throw new Error(`cannot compile the scene: ${mujoco.mjs_getError(scene)}`);
+  return model;
+}
+
+export function mountMeshes(mujoco: Mujoco, files: Files) {
+  for (const [name, bytes] of files) {
+    if (name.endsWith('.xml')) continue;
+    const slash = name.lastIndexOf('/');
+    mujoco.FS_createPath('/', name.slice(0, slash), true, true);
+    mujoco.FS_createDataFile(`/${name.slice(0, slash)}`, name.slice(slash + 1), bytes, true, true, false);
+  }
+}
+
+export function physicsModel(mujoco: Mujoco, files: Files): MjModel {
+  const scene = assemble(mujoco, files, 'physics');
+  const rubber = 'ur_rg2_rubber';
+  for (const side of ['left', 'right']) {
+    const geom = addBox(mujoco, scene, `ur_rg2_${side}_finger`, `pad_${side}`, pad.position, pad.halfSize);
+    setBits(geom, 4, 3, 0);
+    geom.group = visualGroup;
+    geom.material = rubber;
+    geom.condim = 6;
+    geom.priority = 1;
+    geom.friction.set([1.1, 0.02, 0.001]);
+    geom.mass = 0.002;
+    geom.solref.set(padContact.solref);
+    geom.solimp.set(padContact.solimp);
+  }
+  for (const element of elementsOf(mujoco, scene, mujoco.mjtObj.mjOBJ_BODY))
+    if (mujoco.mjs_getName(element).startsWith('ur_')) mujoco.mjs_asBody(element)!.gravcomp = 1;
+  for (const element of elementsOf(mujoco, scene, mujoco.mjtObj.mjOBJ_JOINT))
+    if (mujoco.mjs_getName(element).startsWith('ur_rg2_')) mujoco.mjs_asJoint(element)!.range[0] = gripperAngle(widestGrip);
+  for (const element of elementsOf(mujoco, scene, mujoco.mjtObj.mjOBJ_EQUALITY)) {
+    const equality = mujoco.mjs_asEquality(element)!;
+    equality.solref.set(linkage.solref);
+    equality.solimp.set(linkage.solimp);
+  }
+  jointNames.forEach((name, joint) =>
+    addServo(mujoco, scene, `ur_${name}`, servo.stiffness[joint], servo.damping[joint], maxTorque[joint]));
+  addServo(mujoco, scene, 'ur_rg2_left_outer', gripperServo.stiffness, gripperServo.damping, gripperServo.torque);
+  return compile(mujoco, scene);
+}
+
+export function planningModel(mujoco: Mujoco, files: Files): MjModel {
+  const scene = assemble(mujoco, files, 'planning');
+  scene.compiler.discardvisual = true;
+  for (const geom of geomsOf(mujoco, scene))
+    if (trays.some((tray) => mujoco.mjs_getName(geom.element).startsWith(tray))) setBits(geom, 2, 2, planLimits.trayClearance);
+  for (const name of objects) {
+    const old = mujoco.mjs_findBody(scene, name)!;
+    mujoco.mjs_delete(scene, old.element);
+    const body = mujoco.mjs_addBody(mujoco.mjs_findBody(scene, 'world')!, mujoco.mjs_getSpecDefault(scene)!)!;
+    mujoco.mjs_setName(body.element, name);
+    body.mocap = true;
+    body.pos.set([0, 0, -5]);
+    const geom = addBox(mujoco, scene, name, name, [0, 0, 0], Array(3).fill(planLimits.largestObstacle));
+    setBits(geom, 2, 2, planLimits.obstacleClearance);
+  }
+  const holder = mujoco.mjs_addBody(mujoco.mjs_findBody(scene, 'ur_rg2_base')!, mujoco.mjs_getSpecDefault(scene)!)!;
+  mujoco.mjs_setName(holder.element, 'carried');
+  const carried = addBox(mujoco, scene, 'carried', 'carried', [0, 0, 0], Array(3).fill(planLimits.largestObstacle));
+  setBits(carried, 0, 3, 0);
+  return compile(mujoco, scene);
+}
