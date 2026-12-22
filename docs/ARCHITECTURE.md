@@ -303,7 +303,7 @@ ur10_example/
 | Path | What it is |
 |---|---|
 | `ros2_ws/build`, `ros2_ws/install` | ROS build. C++ nodes built 2026-12-18 or earlier; `object_classifier` was rebuilt on 2026-12-22 with the wrist-depth code |
-| `ros2_ws/build/opencv_abi` | OpenCV 4.6 development files used to build `usb_cam` |
+| `ros2_ws/opencv_abi` | OpenCV 4.6 development files from `prepare_jetson_opencv.sh`, used to build `usb_cam`, `ur10_vision` and `ur10_classifier` |
 | `.venv-fusion/` | Classifier Python environment |
 | `out/mujoco-jetson/` | `build/` (operator programs, rebuilt 2026-12-22) and `venv/` (MuJoCo). `*.old-20261222` folders are the previous source copy and build and can be deleted |
 | `~/ur10_handover_private/` | Handover notes that must not go into the public repository |
@@ -644,13 +644,11 @@ cd ~/ur10_example && git pull
 
 # ROS packages
 cd ros2_ws && source /opt/ros/jazzy/setup.bash && source install/setup.bash
-export OPENCV46=$PWD/build/opencv_abi/usr/lib/aarch64-linux-gnu/cmake/opencv4   # in ros2_ws; see the OpenCV trap
-CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build --packages-select <package> \
-    --cmake-args -DCMAKE_BUILD_TYPE=Release -DOpenCV_DIR=$OPENCV46
+CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build --packages-select <package> --cmake-args -DCMAKE_BUILD_TYPE=Release
 cd .. && ./run_robot.sh bridge     # or ./run_vision.sh objects | classifier
 ```
 
-The `OpenCV_DIR` flag matters: see the [OpenCV trap](#15-known-problems-traps-and-open-work). `build/opencv_abi` is deleted together with `build/`; recreate it with `bash prepare_jetson_opencv.sh`. There is no CI or deploy script.
+OpenCV 4.6 is selected automatically from `ros2_ws/opencv_abi` (see [traps](#15-known-problems-traps-and-open-work)). There is no CI or deploy script.
 
 `run_mujoco.sh build` needs internet on its first run (it downloads MuJoCo sources and helpers). It builds from `out/mujoco-jetson/source/mac/cpp` **instead of** `mac/cpp` if that folder exists. An old copy there was renamed to `out/mujoco-jetson/source.old-20261222` on 2026-12-22; keep the `source` folder absent.
 
@@ -696,9 +694,7 @@ source /opt/ros/jazzy/setup.bash
 rosdep install --from-paths src --ignore-src -r -y    # everything listed in package.xml
 bash prepare_jetson_opencv.sh      # only for the NVIDIA OpenCV 4.8 / Ubuntu 4.6 mix
 bash build_c920_driver.sh
-export OPENCV46=$PWD/build/opencv_abi/usr/lib/aarch64-linux-gnu/cmake/opencv4
-CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build --packages-select ur10_bridge ur10_vision ur10_classifier \
-    --cmake-args -DCMAKE_BUILD_TYPE=Release -DOpenCV_DIR=$OPENCV46
+CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release
 cd .. && ./run_mujoco.sh build
 ```
 
@@ -887,7 +883,7 @@ C++ for everything that runs in the loop, Python only for tracking, training and
 
 ### Traps
 
-- **OpenCV mix.** JetPack installed OpenCV 4.8 development files, ROS `cv_bridge` uses Ubuntu 4.6. **Always pass `-DOpenCV_DIR=$OPENCV46`** (see [10.1](#101-rebuild-after-a-change)). A build from an **empty** build folder without it succeeds and passes the tests but links OpenCV 4.6 **and** 4.8 at once (the linker warns `may conflict`). Incremental builds in the existing `ros2_ws/build` stayed on 4.6, as do the installed binaries. Check with `ldd <binary> | grep opencv_core`.
+- **Two OpenCV versions.** JetPack installed OpenCV 4.8 development files, while ROS `cv_bridge` uses Ubuntu 4.6, so this project builds against 4.6. `prepare_jetson_opencv.sh` puts the 4.6 development files in `ros2_ws/opencv_abi` and [ros2_ws/cmake/opencv.cmake](../ros2_ws/cmake/opencv.cmake) picks them up. If they are missing, the build stops and names the script. Run it again after `libopencv-core406t64` is upgraded.
 - **Kernel updates can remove Wi-Fi** (hand-built DKMS driver). Check `dkms status` afterwards.
 - **8 GB of memory.** The full stack with RViz2 used about 5 GB. Build with `CMAKE_BUILD_PARALLEL_LEVEL=2`.
 - `run_vision.sh` does not limit ROS discovery to this machine, so its topics can be visible on the network. The robot command topic is limited by `run_robot.sh`.

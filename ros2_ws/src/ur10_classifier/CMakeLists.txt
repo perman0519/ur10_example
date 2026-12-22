@@ -8,10 +8,7 @@ endif()
 add_compile_options(-Wall -Wextra)
 
 find_package(ament_cmake REQUIRED)
-set(opencv_abi "${CMAKE_CURRENT_BINARY_DIR}/../opencv_abi/usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}/cmake/opencv4")
-if(EXISTS "${opencv_abi}/OpenCVConfig.cmake")  # see prepare_jetson_opencv.sh
-  set(OpenCV_DIR "${opencv_abi}")
-endif()
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/opencv.cmake")
 find_package(OpenCV 4.6 REQUIRED COMPONENTS core imgproc calib3d)
 find_package(nlohmann_json REQUIRED)
 find_package(yaml-cpp REQUIRED)

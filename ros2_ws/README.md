@@ -20,7 +20,7 @@ colcon test-result --verbose
 source install/setup.bash
 ```
 
-준비 스크립트는 Ubuntu 24.04의 설치된 libopencv-core406t64 버전에 맞는 개발 파일을 apt로 내려받아 build/opencv_abi에만 푼다. 시스템 OpenCV를 교체하지 않는다. build를 지우면 다시 실행한다. ROS와 OpenCV가 일치하는 일반 환경에서는 생략한다. OpenCV 4.6은 contrib의 aruco, 4.7 이상은 objdetect를 사용한다.
+준비 스크립트는 Ubuntu 24.04의 설치된 libopencv-core406t64 버전에 맞는 개발 파일을 apt로 내려받아 opencv_abi에만 푼다. 시스템 OpenCV를 교체하지 않는다. build를 지워도 남으며, libopencv-core406t64가 올라가면 다시 실행한다. 빌드는 cmake/opencv.cmake가 여기의 4.6을 자동으로 고르고, 없어서 4.8이 잡히면 중단한다. ROS와 OpenCV가 일치하는 일반 환경에서는 생략한다. OpenCV 4.6은 contrib의 aruco, 4.7 이상은 objdetect를 사용한다.
 
 ## C920 시각 확인
 

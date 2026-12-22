@@ -11,7 +11,7 @@ if [[ $(git -C "$driver" rev-parse HEAD) != "$revision" || -n $(git -C "$driver"
     echo "Expected clean usb_cam $revision in $driver" >&2
     exit 1
 fi
-opencv="$PWD/build/opencv_abi/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/cmake/opencv4"
+opencv="$PWD/opencv_abi/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/cmake/opencv4"
 test -f "$opencv/OpenCVConfig.cmake" || { echo "Run bash prepare_jetson_opencv.sh first" >&2; exit 1; }
 export CMAKE_BUILD_PARALLEL_LEVEL=2
 colcon build --base-paths "$driver" --packages-select usb_cam \

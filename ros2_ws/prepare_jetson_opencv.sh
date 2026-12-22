@@ -3,8 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 arch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
 version=$(dpkg-query -W -f='${Version}' libopencv-core406t64)
-mkdir -p build/opencv_abi
-cd build/opencv_abi
+mkdir -p opencv_abi
+touch opencv_abi/COLCON_IGNORE
+cd opencv_abi
 packages=("libopencv-dev=$version")
 for module in core imgproc calib3d features2d flann objdetect contrib imgcodecs; do
     packages+=("libopencv-$module-dev=$version")

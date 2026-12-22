@@ -1,0 +1,8 @@
+set(opencv_abi "${CMAKE_CURRENT_LIST_DIR}/../opencv_abi/usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}/cmake/opencv4")
+if(EXISTS "${opencv_abi}/OpenCVConfig.cmake")
+  set(OpenCV_DIR "${opencv_abi}")
+endif()
+find_package(OpenCV 4.6 REQUIRED COMPONENTS core)
+if(EXISTS "/usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}/libopencv_core.so.406" AND NOT OpenCV_VERSION VERSION_LESS 4.7)
+  message(FATAL_ERROR "found OpenCV ${OpenCV_VERSION}, but ROS cv_bridge uses 4.6. Run: cd ros2_ws && bash prepare_jetson_opencv.sh")
+endif()
