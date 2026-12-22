@@ -1,19 +1,25 @@
 name: web-mujoco-pages
 
 on:
+  pull_request:
+    paths: &sources
+      - web_mujoco/**
+      - '!web_mujoco/**/*.md'
+      - '!web_mujoco/docs/**'
+      - models/**
+      - mac/cpp/**/arm_ik.*
+      - .github/workflows/web-mujoco-pages.yml
+  push:
+    branches: [main]
+    paths: *sources
   workflow_dispatch:
-    inputs:
-      deploy:
-        description: Deploy to GitHub Pages after the tests
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: web-mujoco-pages
-  cancel-in-progress: false
+  group: web-mujoco-pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -35,12 +41,12 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - uses: actions/upload-pages-artifact@v5
-        if: inputs.deploy
+        if: github.ref == 'refs/heads/main'
         with:
           path: web_mujoco/dist
 
   deploy:
-    if: inputs.deploy
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
