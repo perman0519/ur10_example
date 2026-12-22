@@ -116,13 +116,15 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 
 https://perman0519.github.io/ur10_example/ 에 배포돼 있습니다. 정적 파일만 올리고, 계산은 모두 접속한 사람의 브라우저에서 합니다. Vite `base`가 상대 경로(`./`)라 fork한 저장소의 하위 경로에서도 그대로 동작합니다.
 
-`main`에 합쳐도 자동으로 배포되지 않습니다. 새 버전을 올리려면 `.github/workflows/web-mujoco-pages.yml`을 직접 실행합니다.
+`.github/workflows/web-mujoco-pages.yml`이 시험과 배포를 자동으로 합니다.
 
-```bash
-gh workflow run web-mujoco-pages.yml --ref main -f deploy=true
-```
+| 언제 | 하는 일 |
+|---|---|
+| Pull Request를 만들거나 새로 push할 때 | 단위 테스트, 빌드, 브라우저 테스트. 배포하지 않음 |
+| `main`에 합칠 때 | 같은 시험을 하고 모두 통과하면 배포 |
+| Actions → web-mujoco-pages → Run workflow | `main`이면 시험 후 배포, 다른 브랜치면 시험만 |
 
-Actions → web-mujoco-pages → Run workflow에서 `deploy`를 켜도 같습니다. 끄면 테스트와 빌드만 합니다. 단위 테스트나 브라우저 테스트가 하나라도 실패하면 배포하지 않습니다. 전체 약 3분 걸립니다.
+`web_mujoco/`(문서 제외), `models/`, `mac/cpp/**/arm_ik.*`, 워크플로 파일이 바뀐 경우에만 실행됩니다. 전체 약 3분 걸리고, 시험이 하나라도 실패하면 이전에 배포한 사이트가 그대로 유지됩니다. `mac/`, `linux/`, `ros2_ws/`의 기존 프로그램은 시험하지 않습니다.
 
 fork한 저장소에서는 먼저 Settings → Pages → Source를 **GitHub Actions**로 바꿔야 합니다.
 
