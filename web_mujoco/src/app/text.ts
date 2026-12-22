@@ -1,5 +1,5 @@
 import type { Failure, Phase } from '../planning/planner.ts';
-import { isCrate, isRing, type ItemName, type PlaceName } from '../sim/scene.ts';
+import { isCrate, isPlate, type ItemName, type PlaceName, type PlateKind } from '../sim/scene.ts';
 import type { Mode } from './session.ts';
 
 export type Language = 'ko' | 'en';
@@ -8,22 +8,22 @@ const pages = {
   ko: {
     title: 'UR10 웹 시뮬레이터', subtitle: 'MuJoCo WASM 물리',
     view: 'UR10 로봇과 작업대의 3D 화면', stage: '3D 화면', panel: '제어 패널', modes: '제어 모드', drawer: '조작 패널 접기/펼치기',
-    phase: '동작', contact: '접촉', speed: '배속', joints: '관절', camera: '시점 초기화', views: '시점', topView: '탑뷰', frontView: '정면', sideView: '옆면', switchLanguage: 'Switch to English',
+    phase: '동작', contact: '접촉', speed: '배속', joints: '관절', camera: '시점 초기화', views: '시점', topView: '탑뷰', frontView: '정면', sideView: '옆면', help: '사용법 튜토리얼 열기', switchLanguage: 'Switch to English',
     actualTick: '눈금은 현재 관절값입니다.',
     handle: '3D 핸들', moveHandle: '이동 핸들', turnHandle: '회전 핸들',
     frame: '베이스 좌표계, 닫힌 손끝 기준. 회전은 Rz(Yaw)·Ry(Pitch)·Rx(Roll) 순서입니다.', goalReset: '목표를 현재 TCP로',
-    objects: '옮길 물체', trays: '놓을 곳', clickHint: '3D 화면에서 직접 골라도 됩니다. 물체는 손가락과의 마찰만으로 들립니다. 링은 칸막이 상자에, 나머지는 작은 상자에 놓습니다.',
+    objects: '옮길 물체', trays: '놓을 곳', clickHint: '3D 화면에서 직접 골라도 됩니다. 물체는 손가락과의 마찰만으로 들립니다. 링과 원형판은 칸막이 상자에, 나머지는 작은 상자에 놓습니다.',
     width: 'RG2 폭', ghost: '목표 자세(ghost) 표시', licenses: '오픈소스 라이선스',
     execute: '실행', pause: '일시정지', resume: '재개', stop: '중지', home: 'Home', reset: 'Reset',
   },
   en: {
     title: 'UR10 Web Simulator', subtitle: 'MuJoCo WASM physics',
     view: '3D view of the UR10 robot and its table', stage: '3D view', panel: 'Control panel', modes: 'Control mode', drawer: 'Collapse or expand the controls',
-    phase: 'State', contact: 'Contact', speed: 'Speed', joints: 'Joints', camera: 'Reset view', views: 'Viewpoint', topView: 'Top', frontView: 'Front', sideView: 'Side', switchLanguage: '한국어로 바꾸기',
+    phase: 'State', contact: 'Contact', speed: 'Speed', joints: 'Joints', camera: 'Reset view', views: 'Viewpoint', topView: 'Top', frontView: 'Front', sideView: 'Side', help: 'Open the tutorial', switchLanguage: '한국어로 바꾸기',
     actualTick: 'The tick shows the current joint value.',
     handle: '3D handle', moveHandle: 'Move', turnHandle: 'Rotate',
     frame: 'Base frame, measured at the closed fingertips. Rotation is Rz(Yaw)·Ry(Pitch)·Rx(Roll).', goalReset: 'Set target to current TCP',
-    objects: 'Object to move', trays: 'Destination', clickHint: 'You can also pick them in the 3D view. Objects are held by finger friction alone. Rings go into the crates, everything else into the trays.',
+    objects: 'Object to move', trays: 'Destination', clickHint: 'You can also pick them in the 3D view. Objects are held by finger friction alone. Rings and discs go into the crates, everything else into the trays.',
     width: 'RG2 opening', ghost: 'Show target pose (ghost)', licenses: 'Open-source licenses',
     execute: 'Execute', pause: 'Pause', resume: 'Resume', stop: 'Stop', home: 'Home', reset: 'Reset',
   },
@@ -32,9 +32,9 @@ export type PageText = keyof typeof pages.ko;
 
 const partPatterns = [
   [/^table_(top|profile_table)$/, 'table'], [/^table_floor$/, 'floor'], [/^(table|shelf)_/, 'frame'],
-  [/^crate_\d/, 'crate'], [/^rack$/, 'rack'], [/^ring_\d/, 'ring'],
+  [/^crate_\d/, 'crate'], [/^rack$/, 'rack'], [/^ring_\d/, 'ring'], [/^disc_\d/, 'disc'],
   [/^tray_green/, 'greenTray'], [/^tray_blue/, 'blueTray'],
-  [/^cube$/, 'cube'], [/^cylinder$/, 'cylinder'], [/^block$/, 'block'], [/^carried/, 'carried'],
+  [/^cube$/, 'cube'], [/^cylinder$/, 'cylinder'], [/^block$/, 'block'], [/^bear_/, 'bear'], [/^carried/, 'carried'],
   [/^rg2_/, 'gripper'], [/^base_link/, 'base'], [/^shoulder_link$/, 'shoulder'], [/^upper_arm_link$/, 'upperArm'],
   [/^forearm_link$/, 'forearm'], [/^wrist_\d_link$/, 'wrist'],
 ] as const;
@@ -54,8 +54,8 @@ export interface Words {
   page: Record<PageText, string>;
   objects: Record<ItemName, string>;
   trays: Record<PlaceName, string>;
-  ring: string;
-  ringsLeft: (count: number) => string;
+  plates: Record<PlateKind, string>;
+  onRack: (count: number) => string;
   freeSlots: (count: number) => string;
   phases: Record<Phase, string>;
   steps: readonly string[];
@@ -101,12 +101,13 @@ export const ko: Words = {
   language: 'ko',
   page: pages.ko,
   objects: {
-    cube: '빨간 큐브', cylinder: '노란 원기둥', block: '보라 블록',
+    cube: '빨간 큐브', cylinder: '노란 원기둥', block: '보라 블록', bear_brown: '갈색 인형', bear_white: '흰 인형',
     ring_1: '1번 링', ring_2: '2번 링', ring_3: '3번 링', ring_4: '4번 링', ring_5: '5번 링',
+    disc_1: '1번 원형판', disc_2: '2번 원형판',
   },
   trays: { tray_green: '초록 상자', tray_blue: '파란 상자', crate_1: '칸막이 상자 1', crate_2: '칸막이 상자 2' },
-  ring: '링',
-  ringsLeft: (count) => `랙에 ${count}개`,
+  plates: { ring: '링', disc: '원형판' },
+  onRack: (count) => `랙에 ${count}개`,
   freeSlots: (count) => `빈칸 ${count}개`,
   phases: {
     move: '이동', rise: '접근', approach: '접근', descend: '하강', grasp: '파지', lift: '상승',
@@ -144,13 +145,13 @@ export const ko: Words = {
   paused: (phase) => (phase ? `일시정지 (${ko.phases[phase]})` : '일시정지'),
   pairs: nameParts({
     table: '작업대', floor: '바닥', frame: '작업대 다리·선반', greenTray: '초록 상자', blueTray: '파란 상자',
-    cube: '큐브', cylinder: '원기둥', block: '블록', carried: '들고 있는 물체', gripper: '그리퍼',
-    crate: '칸막이 상자', rack: '랙', ring: '링',
+    cube: '큐브', cylinder: '원기둥', block: '블록', bear: '곰 인형', carried: '들고 있는 물체', gripper: '그리퍼',
+    crate: '칸막이 상자', rack: '랙', ring: '링', disc: '원형판',
     base: '베이스', shoulder: '어깨', upperArm: '상완', forearm: '전완', wrist: '손목',
   }),
   collision: (pairs) => `충돌 ${ko.pairs(pairs)}`,
   holding: (name) => `${ko.objects[name]} 파지`,
-  choosePlace: (name) => `${ko.objects[name]}을(를) 놓을 ${isRing(name) ? '칸막이 상자' : '초록·파란 상자'}를 선택하세요.`,
+  choosePlace: (name) => `${ko.objects[name]}을(를) 놓을 ${isPlate(name) ? '칸막이 상자' : '초록·파란 상자'}를 선택하세요.`,
   delivering: (name, place) => `${ko.objects[name]} → ${ko.trays[place]}`,
   delivered: (name, place) => `${ko.objects[name]} → ${ko.trays[place]} ${isCrate(place) ? '빈칸에 삽입' : '배치'} 완료`,
   lost: (name) => `파지 실패: ${ko.objects[name]}이(가) 손가락 사이에 없습니다.`,
@@ -171,18 +172,19 @@ export const ko: Words = {
   startFailed: (reason) => `시뮬레이터를 시작하지 못했습니다. ${reason}`,
 };
 
-const inText = (name: ItemName) => (isRing(name) ? en.objects[name].toLowerCase() : `the ${en.objects[name].toLowerCase()}`);
+const inText = (name: ItemName) => (isPlate(name) ? en.objects[name].toLowerCase() : `the ${en.objects[name].toLowerCase()}`);
 
 export const en: Words = {
   language: 'en',
   page: pages.en,
   objects: {
-    cube: 'Red cube', cylinder: 'Yellow cylinder', block: 'Purple block',
+    cube: 'Red cube', cylinder: 'Yellow cylinder', block: 'Purple block', bear_brown: 'Brown teddy', bear_white: 'White teddy',
     ring_1: 'Ring 1', ring_2: 'Ring 2', ring_3: 'Ring 3', ring_4: 'Ring 4', ring_5: 'Ring 5',
+    disc_1: 'Disc 1', disc_2: 'Disc 2',
   },
   trays: { tray_green: 'Green tray', tray_blue: 'Blue tray', crate_1: 'Crate 1', crate_2: 'Crate 2' },
-  ring: 'Ring',
-  ringsLeft: (count) => `${count} on rack`,
+  plates: { ring: 'Ring', disc: 'Disc' },
+  onRack: (count) => `${count} on rack`,
   freeSlots: (count) => `${count} free`,
   phases: {
     move: 'Moving', rise: 'Approach', approach: 'Approach', descend: 'Descend', grasp: 'Grasp', lift: 'Lift',
@@ -220,13 +222,13 @@ export const en: Words = {
   paused: (phase) => (phase ? `Paused (${en.phases[phase]})` : 'Paused'),
   pairs: nameParts({
     table: 'table', floor: 'floor', frame: 'table frame', greenTray: 'green tray', blueTray: 'blue tray',
-    cube: 'cube', cylinder: 'cylinder', block: 'block', carried: 'held object', gripper: 'gripper',
-    crate: 'crate', rack: 'rack', ring: 'ring',
+    cube: 'cube', cylinder: 'cylinder', block: 'block', bear: 'teddy bear', carried: 'held object', gripper: 'gripper',
+    crate: 'crate', rack: 'rack', ring: 'ring', disc: 'disc',
     base: 'base', shoulder: 'shoulder', upperArm: 'upper arm', forearm: 'forearm', wrist: 'wrist',
   }),
   collision: (pairs) => `Collision: ${en.pairs(pairs)}`,
   holding: (name) => `Holding ${en.objects[name].toLowerCase()}`,
-  choosePlace: (name) => `Choose a ${isRing(name) ? 'crate' : 'tray'} for ${inText(name)}.`,
+  choosePlace: (name) => `Choose a ${isPlate(name) ? 'crate' : 'tray'} for ${inText(name)}.`,
   delivering: (name, place) => `${en.objects[name]} → ${en.trays[place].toLowerCase()}`,
   delivered: (name, place) => `${en.objects[name]} ${isCrate(place) ? 'inserted into a free slot of' : 'placed in the'} ${en.trays[place].toLowerCase()}.`,
   lost: (name) => `Grasp failed: ${inText(name)} is not between the fingers.`,

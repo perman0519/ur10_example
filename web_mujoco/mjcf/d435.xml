@@ -1,0 +1,39 @@
+<!--
+  Intel RealSense D435, outside only. Meshes: realsense_d435i from github.com/google-deepmind/mujoco_menagerie (Apache-2.0),
+  hidden faces removed and simplified to 0.08 mm. Origin = middle of the front glass, z = viewing direction, y = up.
+-->
+<mujoco model="d435">
+  <compiler angle="radian" meshdir="assets/d435"/>
+
+  <default>
+    <geom type="mesh" contype="0" conaffinity="0" group="2" mass="0"/>
+    <mesh inertia="shell"/>
+  </default>
+
+  <asset>
+    <material name="aluminium" rgba="0.78 0.79 0.8 1" specular="0.5"/>
+    <material name="glass" rgba="0.05 0.05 0.055 1" specular="0.2"/>
+    <material name="module" rgba="0.2 0.2 0.21 1" specular="0.2"/>
+    <material name="lens" rgba="0.02 0.02 0.03 1" specular="0.2"/>
+    <material name="emitter" rgba="0.16 0.34 0.2 1" specular="0.2"/>
+    <mesh name="casing" file="casing.stl"/>
+    <mesh name="front" file="front.stl"/>
+    <mesh name="modules" file="modules.stl"/>
+    <mesh name="lens" file="lens.stl"/>
+    <mesh name="emitter" file="emitter.stl"/>
+    <mesh name="rim" file="rim.stl"/>
+    <mesh name="pupil" file="pupil.stl"/>
+  </asset>
+
+  <worldbody>
+    <frame name="d435" pos="-0.044 -0.005 0.1125" euler="0 0 1.570796">
+      <geom name="casing" mesh="casing" material="aluminium"/>
+      <geom name="front" mesh="front" material="glass"/>
+      <geom name="modules" mesh="modules" material="module"/>
+      <geom name="lens" mesh="lens" material="lens"/>
+      <geom name="emitter" mesh="emitter" material="emitter"/>
+      <geom name="rim" mesh="rim" material="aluminium"/>
+      <geom name="pupil" mesh="pupil" material="lens"/>
+    </frame>
+  </worldbody>
+</mujoco>

@@ -9,4 +9,4 @@ export const maxTorque = [330, 330, 150, 56, 56, 56] as const;
 export const radians = (degrees: number) => (degrees * Math.PI) / 180;
 export const degrees = (radians: number) => (radians * 180) / Math.PI;
 
-export const home: Joints = [-20, -100, 57, -47, -90, -45].map(radians);
+export const home: Joints = [-20, -118, 118, -90, -90, -45].map(radians);

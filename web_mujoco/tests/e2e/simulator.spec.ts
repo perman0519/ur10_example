@@ -1,37 +1,4 @@
-import { expect, test as base, type Page } from '@playwright/test';
-import type { Planner } from '../../src/planning/planner.ts';
-import type { Session } from '../../src/app/session.ts';
-import type { Simulation } from '../../src/sim/simulation.ts';
-import type { Viewer } from '../../src/view/viewer.ts';
-
-declare global {
-  interface Window {
-    ur10: { session: Session; simulation: Simulation; planner: Planner; viewer: Viewer };
-    record: { phases: string[]; carried: (string | null)[]; highest: number };
-  }
-}
-
-const driverHint = /GL Driver Message \(OpenGL, Performance/;
-
-const test = base.extend<{ problems: string[] }>({
-  problems: [async ({ page, baseURL }, use) => {
-    const problems: string[] = [];
-    page.on('console', (message) => {
-      if (process.env.SOFTWARE_GL && driverHint.test(message.text())) return;
-      if (['error', 'warning'].includes(message.type())) problems.push(message.text());
-    });
-    page.on('pageerror', (error) => problems.push(String(error)));
-    page.on('websocket', (socket) => problems.push(`websocket ${socket.url()}`));
-    page.on('request', (request) => {
-      if (!request.url().startsWith(baseURL!) && !/^(data|blob):/.test(request.url())) problems.push(`request outside the site: ${request.url()}`);
-    });
-    page.on('response', (response) => response.status() >= 400 && problems.push(`${response.status()} ${response.url()}`));
-    await page.goto('./');
-    await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true', { timeout: 60_000 });
-    await use(problems);
-    expect(problems).toEqual([]);
-  }, { auto: true }],
-});
+import { expect, test, type Page } from './fixtures.ts';
 
 const message = (page: Page) => page.locator('#message');
 const enter = async (page: Page, selector: string, value: number) => {
@@ -143,7 +110,7 @@ test('joint mode moves the robot and the gripper', async ({ page }) => {
 
 test('joint limits are refused', async ({ page }) => {
   await page.click('#tab-joint');
-  await enter(page, '#value-2', 200);
+  await enter(page, '#value-5', 400);
   await expect(message(page)).toHaveText(/관절 제한/);
   await expect(message(page)).toHaveAttribute('data-tone', 'error');
   await expect(page.locator('#execute')).toBeDisabled();
@@ -245,11 +212,30 @@ test('clicking an object and a tray runs the whole demo', async ({ page }) => {
   await expect(page.locator('[data-name=cube] small')).toHaveText('파란 상자');
 });
 
+test('a teddy bear is picked in the 3D view and ends up standing in a tray', async ({ page }) => {
+  const bear = await place(page, 'bear_white');
+  await page.mouse.click(bear.x, bear.y);
+  await expect(message(page)).toHaveText('흰 인형을(를) 놓을 초록·파란 상자를 선택하세요.');
+  await expect(page.locator('[data-name=bear_white]')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('n');
+  await expect(page.locator('[data-name=bear_white]')).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('n');
+  await recordDemo(page, 'bear_white');
+  await page.keyboard.press('a');
+  const { phases, carried, highest } = await demoRecord(page);
+  expect(phases).toEqual(demoPhases);
+  expect(carried).toEqual(['bear_white']);
+  expect(highest).toBeGreaterThan(0.15);
+  await expect(message(page)).toHaveText('흰 인형 → 초록 상자 배치 완료');
+  expect(await page.evaluate(() => window.ur10.simulation.objectBox('bear_white').rotation[8])).toBeGreaterThan(0.999);
+});
+
 test('a ring goes from the rack into a free slot of a crate', async ({ page }) => {
   const count = (name: string) => page.locator(`[data-name=${name}] small`);
   await expect(count('ring')).toHaveText('랙에 5개');
   await expect(count('crate_1')).toHaveText('빈칸 3개');
-  await expect(count('crate_2')).toHaveText('빈칸 2개');
+  await expect(count('disc')).toHaveText('랙에 2개');
+  await expect(count('crate_2')).toHaveText('빈칸 4개');
   const ring = await place(page, 'ring_3');
   await page.mouse.click(ring.x, ring.y);
   await expect(message(page)).toHaveText('3번 링을(를) 놓을 칸막이 상자를 선택하세요.');
@@ -260,15 +246,15 @@ test('a ring goes from the rack into a free slot of a crate', async ({ page }) =
   await page.mouse.click(crate.x, crate.y);
   const { phases, carried, highest } = await demoRecord(page);
   await expect(message(page)).toHaveText('3번 링 → 칸막이 상자 2 빈칸에 삽입 완료');
-  expect(phases).toEqual(demoPhases);
+  expect(phases).toEqual(['rise', ...demoPhases]);
   expect(carried).toEqual(['ring_3']);
   expect(highest).toBeGreaterThan(0.55);
   await expect(count('ring')).toHaveText('랙에 4개');
   await expect(count('crate_1')).toHaveText('빈칸 3개');
-  await expect(count('crate_2')).toHaveText('빈칸 1개');
+  await expect(count('crate_2')).toHaveText('빈칸 3개');
 });
 
-test('small objects and rings offer only the places that fit', async ({ page }) => {
+test('small objects, rings and discs offer only the places that fit', async ({ page }) => {
   await page.keyboard.press('q');
   for (const name of ['tray_green', 'tray_blue']) await expect(page.locator(`[data-name=${name}]`)).toBeEnabled();
   for (const name of ['crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeDisabled();
@@ -276,9 +262,14 @@ test('small objects and rings offer only the places that fit', async ({ page }) 
   await expect(message(page)).toHaveText('1번 링을(를) 놓을 칸막이 상자를 선택하세요.');
   for (const name of ['tray_green', 'tray_blue']) await expect(page.locator(`[data-name=${name}]`)).toBeDisabled();
   for (const name of ['crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeEnabled();
+  await page.keyboard.press('p');
+  await expect(message(page)).toHaveText('1번 원형판을(를) 놓을 칸막이 상자를 선택하세요.');
+  await expect(page.locator('[data-name=ring]')).toHaveAttribute('aria-pressed', 'false');
+  for (const name of ['tray_green', 'tray_blue']) await expect(page.locator(`[data-name=${name}]`)).toBeDisabled();
+  for (const name of ['crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeEnabled();
   await page.keyboard.press('f');
   await pauseDuring(page, 'approach');
-  await expect(message(page)).toHaveText('1번 링 → 칸막이 상자 2');
+  await expect(message(page)).toHaveText('1번 원형판 → 칸막이 상자 2');
 });
 
 test('the demo locks manual control and can be stopped', async ({ page }) => {
@@ -302,11 +293,37 @@ test('the phone layout fits and works @phone', async ({ page }) => {
   await page.tap('#tab-joint');
   for (const id of ['execute', 'pause', 'stop', 'home', 'reset']) await expect(page.locator(`#${id}`)).toBeInViewport({ ratio: 1 });
   await page.tap('#tab-pick');
-  for (const name of ['cube', 'cylinder', 'block', 'ring', 'tray_green', 'tray_blue', 'crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeInViewport({ ratio: 1 });
+  for (const name of ['cube', 'cylinder', 'block', 'bear_brown', 'bear_white', 'ring', 'disc', 'tray_green', 'tray_blue', 'crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeInViewport({ ratio: 1 });
   await page.tap('[data-name=cylinder]');
   await page.tap('[data-name=tray_green]');
   await expect(message(page)).toHaveText('노란 원기둥 → 초록 상자 배치 완료', { timeout: process.env.CI ? 200_000 : 30_000 });
 });
+
+for (const tag of ['', ' @phone'])
+  test(`the first view is close and hides no part of the robot${tag}`, async ({ page }) => {
+    const { robot, left, right, width } = await page.evaluate(() => {
+      const { simulation, viewer } = window.ur10;
+      const { data, model } = simulation;
+      const hinges = Array.from(model.jnt_type as Int32Array).flatMap((type, joint) => (type === 3 ? [joint] : [])).slice(0, 6);
+      if (simulation.joints().some((value, index) => value !== data.qpos[model.jnt_qposadr[hinges[index]]])) throw new Error('not the arm');
+      const canvas = viewer.canvas.getBoundingClientRect();
+      return {
+        robot: [...hinges.map((joint) => Array.from(data.xanchor.slice(3 * joint, 3 * joint + 3) as Float64Array)), simulation.tool().position]
+          .map((point) => viewer.screenPosition(point)),
+        left: viewer.screenPosition(simulation.crate('crate_1').slots[0].position).x,
+        right: viewer.screenPosition(simulation.objectBox('ring_1').position).x,
+        width: canvas.width,
+      };
+    });
+    const covers = await page.locator('.title h1, .status div:visible, .corner button, #readout, #panel').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+    for (const { x, y } of robot) {
+      expect(x).toBeGreaterThan(0);
+      expect(x).toBeLessThan(width);
+      expect(y).toBeGreaterThan(0);
+      expect(covers.filter((box) => x > box.left && x < box.right && y > box.top && y < box.bottom)).toEqual([]);
+    }
+    expect((right - left) / width).toBeGreaterThan(0.45);
+  });
 
 test('the drawer slides down on a phone and leaves the 3D view usable @phone', async ({ page }) => {
   const client = await page.context().newCDPSession(page);
@@ -484,5 +501,47 @@ test.describe('in English', () => {
     await page.click('[data-name=tray_blue]');
     await expect(message(page)).toHaveText('Red cube → blue tray');
     await expect(message(page)).toHaveText('Red cube placed in the blue tray.', { timeout: process.env.CI ? 200_000 : 40_000 });
+  });
+});
+
+test('the loading bar follows the download and every file is fetched once', async ({ page }) => {
+  const network = await page.context().newCDPSession(page);
+  await network.send('Network.enable');
+  await network.send('Network.clearBrowserCache');
+  await network.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 4e6, uploadThroughput: 4e6 });
+  await page.addInitScript(() => {
+    const seen: number[] = Object.assign(window, { seen: [] }).seen;
+    const look = () => {
+      const bar = document.querySelector<HTMLProgressElement>('#loading-bar');
+      if (bar && bar.value !== seen.at(-1)) seen.push(bar.value);
+      if (document.getElementById('app')?.dataset.ready !== 'true') setTimeout(look, 10);
+    };
+    look();
+  });
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true', { timeout: 60_000 });
+  const { seen, fetched } = await page.evaluate(() => ({
+    seen: (window as unknown as { seen: number[] }).seen,
+    fetched: (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+      .filter(({ name, transferSize }) => /\.(wasm|bin)$/.test(name) && transferSize > 0).map(({ name }) => name.split('/').at(-1)!.split('-')[0]),
+  }));
+  expect(seen.filter((value) => value > 0.05 && value < 0.9).length).toBeGreaterThan(3);
+  expect(seen).toEqual([...seen].sort((a, b) => a - b));
+  expect(fetched.sort()).toEqual(['arm_ik', 'models', 'mujoco']);
+});
+
+test.describe('on a sharp display', () => {
+  test.use({ deviceScaleFactor: 2 });
+  test('the fur gets fewer layers when it is small on the screen', async ({ page }) => {
+    const layers = (distance: number) => page.evaluate((away) => {
+      const { simulation, viewer } = window.ur10;
+      const [x, y, z] = simulation.objectBox('bear_white').position;
+      viewer.aim({ target: { x, y, z }, position: { x: x - away, y, z: z + 0.1 } } as Parameters<typeof viewer.aim>[0]);
+      viewer.render(simulation.data);
+      return viewer['furs'].map((fur) => fur.geometry.instanceCount);
+    }, distance);
+    const [near, far] = [await layers(0.35), await layers(4)];
+    expect(new Set(near)).toEqual(new Set([18]));
+    expect(new Set(far)).toEqual(new Set([9]));
   });
 });

@@ -5,8 +5,8 @@ import { column, rotateBack, subtract, type Vec3 } from '../robot/math.ts';
 import { home, jointNames, type Joints } from '../robot/ur10.ts';
 import { idToName, nameToId, type MjData, type MjModel, type Mujoco } from './mujoco.ts';
 import {
-  crates, crateSize, isRing, items, places, rackSize, rings, ringSize, servo, trays,
-  type CrateName, type ItemName, type ObjectName, type PlaceName, type RingName, type TrayName,
+  bearHead, crates, crateSize, isBear, isPlate, items, places, plates, plateSize, rackSize, servo, trays,
+  type CrateName, type ItemName, type ObjectName, type PlaceName, type PlateName, type TrayName,
 } from './scene.ts';
 
 export interface Motion<Phase extends string = string> {
@@ -20,12 +20,25 @@ export type Outcome = 'finished' | 'stopped';
 
 const gripperSpeed = 0.08;
 const stopTime = 0.25;
-const trayInside = { x: 0.11, y: 0.09, top: 0.035 } as const;
-const ringInside = { along: 0.03, rise: 0.01, lean: Math.sin((5 * Math.PI) / 180) } as const;
+const trayInside = { x: 0.11, y: 0.09, rise: 0.02 } as const;
+const plateInside = { along: 0.03, rise: 0.01, lean: Math.sin((5 * Math.PI) / 180) } as const;
 
 export interface Slot {
   position: Vec3;
   rotation: number[];
+}
+
+export interface SavedSimulation {
+  state: number[];
+  command: number[];
+  commandWidth: number;
+  goalWidth: number;
+  motion: Motion | null;
+  motionTime: number;
+  rate: number;
+  stopping: boolean;
+  nextGrip: number;
+  untouched: boolean;
 }
 
 export class Simulation {
@@ -52,6 +65,7 @@ export class Simulation {
   private rate = 1;
   private stopping = false;
   private nextGrip = 0;
+  untouched = true;
   onMotionEnd: (outcome: Outcome) => void = () => {};
 
   constructor(mujoco: Mujoco, model: MjModel) {
@@ -88,6 +102,7 @@ export class Simulation {
     this.mujoco.mj_resetData(this.model, this.data);
     this.motion = null;
     this.stopping = false;
+    this.untouched = true;
     this.command = [...home];
     this.commandWidth = this.goalWidth = widestGrip;
     const qpos = this.data.qpos;
@@ -96,6 +111,23 @@ export class Simulation {
     for (const address of this.fingerAddress) qpos[address] = angle;
     this.writeControls(this.command, home.map(() => 0));
     this.mujoco.mj_forward(this.model, this.data);
+  }
+
+  save(): SavedSimulation {
+    const { command, commandWidth, goalWidth, motion, motionTime, rate, stopping, nextGrip, untouched } = this;
+    const signature = this.mujoco.mjtState.mjSTATE_INTEGRATION.value;
+    const buffer = new this.mujoco.DoubleBuffer(this.mujoco.mj_stateSize(this.model, signature));
+    this.mujoco.mj_getState(this.model, this.data, buffer, signature);
+    const state = Array.from(buffer.GetView() as Float64Array);
+    buffer.delete();
+    return { state, command: [...command], commandWidth, goalWidth, motion, motionTime, rate, stopping, nextGrip, untouched };
+  }
+
+  restore({ state, command, ...rest }: SavedSimulation) {
+    this.mujoco.mj_resetData(this.model, this.data);
+    this.mujoco.mj_setState(this.model, this.data, state, this.mujoco.mjtState.mjSTATE_INTEGRATION.value);
+    this.mujoco.mj_forward(this.model, this.data);
+    Object.assign(this, rest, { command: [...command] });
   }
 
   step() {
@@ -132,6 +164,7 @@ export class Simulation {
 
   start(motion: Motion) {
     if (this.motion) throw new Error('a motion is already running');
+    this.untouched = false;
     this.motion = motion;
     this.motionTime = 0;
     this.nextGrip = 0;
@@ -155,6 +188,7 @@ export class Simulation {
   }
 
   setGripper(width: number) {
+    this.untouched = false;
     this.goalWidth = width;
   }
 
@@ -203,11 +237,15 @@ export class Simulation {
 
   objectBox(name: ItemName): BoxPose {
     const pose = this.bodyPose(this.itemBody[name]);
-    if (isRing(name)) return { ...pose, halfSize: [ringSize.radius, ringSize.radius, ringSize.thickness / 2] };
+    if (isPlate(name)) {
+      const { radius, thickness } = plateSize(name);
+      return { ...pose, halfSize: [radius, radius, thickness / 2] };
+    }
     const geom = this.model.body_geomadr[this.itemBody[name]];
     const size = this.model.geom_size.subarray(3 * geom, 3 * geom + 3);
     const round = this.model.geom_type[geom] === this.mujoco.mjtGeom.mjGEOM_CYLINDER.value;
-    return { ...pose, halfSize: round ? [size[0], size[0], size[1]] : [size[0], size[1], size[2]] };
+    const box: BoxPose = { ...pose, halfSize: round ? [size[0], size[0], size[1]] : [size[0], size[1], size[2]] };
+    return isBear(name) ? { ...box, grasps: Object.values(bearHead) } : box;
   }
 
   objectBoxes(): Record<ItemName, BoxPose> {
@@ -224,11 +262,12 @@ export class Simulation {
   }
 
   trayOf(name: ObjectName): TrayName | null {
-    const { position } = this.objectBox(name);
+    const { position, rotation, halfSize } = this.objectBox(name);
+    const below = halfSize.reduce((sum, half, axis) => sum + Math.abs(rotation[6 + axis]) * half, 0);
     return trays.find((tray) => {
       const pose = this.tray(tray);
       const [x, y, z] = rotateBack(pose.rotation, subtract(position, pose.position));
-      return Math.abs(x) < trayInside.x && Math.abs(y) < trayInside.y && z > 0 && z < trayInside.top + 0.02;
+      return Math.abs(x) < trayInside.x && Math.abs(y) < trayInside.y && z > 0 && z - below < trayInside.rise;
     }) ?? null;
   }
 
@@ -240,18 +279,18 @@ export class Simulation {
     }));
   }
 
-  private ringFrom(slot: Slot, name: RingName) {
+  private plateFrom(slot: Slot, name: PlateName) {
     const { position, rotation } = this.bodyPose(this.itemBody[name]);
     const [along, side, height] = rotateBack(slot.rotation, subtract(position, slot.position));
     const [, normal] = rotateBack(slot.rotation, column(rotation, 2));
-    return { along: Math.abs(along), side: Math.abs(side), rise: height - ringSize.radius, normal: Math.abs(normal) };
+    return { along: Math.abs(along), side: Math.abs(side), rise: height - plateSize(name).radius, normal: Math.abs(normal) };
   }
 
-  slotOf(name: RingName): { crate: CrateName; slot: number } | null {
+  slotOf(name: PlateName): { crate: CrateName; slot: number } | null {
     for (const crate of crates) {
       const slot = this.slots(crate).findIndex((each) => {
-        const { along, side, rise, normal } = this.ringFrom(each, name);
-        return along < ringInside.along && side < crateSize.slotPitch / 4 && Math.abs(rise) < ringInside.rise && Math.sqrt(1 - Math.min(1, normal) ** 2) < ringInside.lean;
+        const { along, side, rise, normal } = this.plateFrom(each, name);
+        return along < plateInside.along && side < crateSize.slotPitch / 4 && Math.abs(rise) < plateInside.rise && Math.sqrt(1 - Math.min(1, normal) ** 2) < plateInside.lean;
       });
       if (slot >= 0) return { crate, slot };
     }
@@ -259,24 +298,26 @@ export class Simulation {
   }
 
   freeSlots(crate: CrateName): Slot[] {
-    return this.slots(crate).filter((slot) => !rings.some((name) => {
-      const { along, side, rise } = this.ringFrom(slot, name);
-      return along < 2 * ringSize.radius && side < crateSize.slotPitch && rise < 2 * ringSize.radius;
+    return this.slots(crate).filter((slot) => !plates.some((name) => {
+      const { along, side, rise } = this.plateFrom(slot, name);
+      const height = 2 * plateSize(name).radius;
+      return along < height && side < crateSize.slotPitch && rise < height;
     }));
   }
 
-  onRack(name: RingName): boolean {
+  onRack(name: PlateName): boolean {
     const { x, y, top } = rackSize;
     const [px, py, pz] = this.bodyPose(this.itemBody[name]).position;
-    return Math.abs(px - x.centre) < x.half && Math.abs(py - y.centre) < y.half && Math.abs(pz - top - ringSize.radius) < ringInside.rise;
+    return Math.abs(px - x.centre) < x.half && Math.abs(py - y.centre) < y.half && Math.abs(pz - top - plateSize(name).radius) < plateInside.rise;
   }
 
-  crate(name: CrateName): { slots: Slot[]; top: number } {
-    return { slots: this.freeSlots(name), top: this.bodyPose(this.placeBody[name]).position[2] + crateSize.top };
+  crate(name: CrateName): { slots: Slot[]; top: number; notch: number } {
+    const floor = this.bodyPose(this.placeBody[name]).position[2];
+    return { slots: this.freeSlots(name), top: floor + crateSize.top, notch: floor + crateSize.notch };
   }
 
   placeOf(name: ItemName): PlaceName | null {
-    return isRing(name) ? this.slotOf(name)?.crate ?? null : this.trayOf(name);
+    return isPlate(name) ? this.slotOf(name)?.crate ?? null : this.trayOf(name);
   }
 
   private contactPairs(): [number, number][] {

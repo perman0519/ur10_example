@@ -1,7 +1,7 @@
 import type { Destination, Planner, Goal, Failure, Phase, PickPlan, Plan, Result, TargetSolution } from '../planning/planner.ts';
 import { home, type Joints } from '../robot/ur10.ts';
-import { accepts, isCrate, rings, type ItemName, type PlaceName, type RingName } from '../sim/scene.ts';
-import type { Outcome, Simulation } from '../sim/simulation.ts';
+import { accepts, isCrate, kindOf, plates, type ItemName, type PlaceName, type PlateKind, type PlateName } from '../sim/scene.ts';
+import type { Outcome, SavedSimulation, Simulation } from '../sim/simulation.ts';
 import type { Words } from './text.ts';
 
 export type Mode = 'joint' | 'ik' | 'pick';
@@ -11,6 +11,15 @@ export type Tone = 'info' | 'success' | 'error';
 export interface Message {
   tone: Tone;
   say: (words: Words) => string;
+}
+
+type Demo = { plan: PickPlan; place: PlaceName; lost: boolean };
+
+export interface SavedSession {
+  simulation: SavedSimulation;
+  demo: Demo | null;
+  fields: Pick<Session, 'mode' | 'activity' | 'message' | 'target' | 'goal' | 'failure' | 'selected' | 'plan'>;
+  paused: boolean;
 }
 
 const longestCatchUp = 0.05;
@@ -29,7 +38,8 @@ export class Session {
   realTime = 1;
   readonly simulation: Simulation;
   readonly planner: Planner;
-  private demo: { plan: PickPlan; place: PlaceName; lost: boolean } | null = null;
+  deliveries = 0;
+  private demo: Demo | null = null;
   private generation = 0;
   private lastTick: number | null = null;
   private owed = 0;
@@ -45,6 +55,10 @@ export class Session {
 
   get busy(): boolean {
     return this.activity !== 'idle';
+  }
+
+  get pristine(): boolean {
+    return this.simulation.untouched && !this.busy && !this.paused && this.mode === 'pick' && !this.selected;
   }
 
   get reached(): boolean {
@@ -99,9 +113,10 @@ export class Session {
     const { plan: { target }, place, lost } = demo;
     if (lost) this.message = { tone: 'error', say: (words) => words.lost(target) };
     else if (outcome === 'stopped') this.message = { tone: 'info', say: (words) => words.demoStopped };
-    else if (this.simulation.placeOf(target) === place && this.simulation.touch().held === null)
+    else if (this.simulation.placeOf(target) === place && this.simulation.touch().held === null) {
+      ++this.deliveries;
       this.message = { tone: 'success', say: (words) => words.delivered(target, place) };
-    else this.message = { tone: 'error', say: (words) => words.missed(target, place) };
+    } else this.message = { tone: 'error', say: (words) => words.missed(target, place) };
   }
 
   private refreshScene() {
@@ -205,8 +220,9 @@ export class Session {
     this.simulation.start(result.value);
   }
 
-  get nextRing(): RingName {
-    return rings.find((name) => name === this.selected) ?? rings.find((name) => this.simulation.onRack(name)) ?? rings[0];
+  nextPlate(kind: PlateKind): PlateName {
+    const same = plates.filter((name) => kindOf(name) === kind);
+    return same.find((name) => name === this.selected) ?? same.find((name) => this.simulation.onRack(name)) ?? same[0];
   }
 
   selectObject(name: ItemName | null) {
@@ -293,6 +309,24 @@ export class Session {
     this.simulation.reset();
     this.syncTarget();
     this.message = { tone: 'info', say: (words) => words.restored };
+  }
+
+  save(): SavedSession {
+    if (this.activity === 'planning') this.stop();
+    const { mode, activity, message, target, goal, failure, selected, plan, demo, paused } = this;
+    return {
+      simulation: this.simulation.save(), demo: demo && { ...demo }, paused,
+      fields: { mode, activity, message, target, goal, failure, selected, plan },
+    };
+  }
+
+  restore({ simulation, demo, paused, fields }: SavedSession) {
+    ++this.generation;
+    this.simulation.restore(simulation);
+    this.demo = demo && { ...demo };
+    Object.assign(this, fields);
+    this.setPaused(paused);
+    this.refreshScene();
   }
 
   get phase(): Phase | null {

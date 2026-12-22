@@ -5,8 +5,11 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Goal } from '../planning/planner.ts';
 import type { Vec3 } from '../robot/math.ts';
 import type { MjData, MjModel, Mujoco } from '../sim/mujoco.ts';
-import { isItem, isPlace, type ItemName, type PlaceName } from '../sim/scene.ts';
+import { isItem, isPlace, type BearName, type ItemName, type PlaceName } from '../sim/scene.ts';
+import type { Display } from './display.ts';
+import { FurShells } from './fabric.ts';
 import { buildGeoms, setPose, type GeomView } from './meshes.ts';
+import { Pinch } from './pinch.ts';
 
 export type Pickable = ItemName | PlaceName;
 type BodyPoses = Map<string, { position: Vec3; rotation: number[] }>;
@@ -19,12 +22,21 @@ const tallestView = 38;
 const narrowestView = 46;
 const coverMargin = 40;
 const viewpoints = {
-  start: { position: new THREE.Vector3(-2.35, -1.7, 1.5), target: new THREE.Vector3(-0.24, 0.04, 0.24) },
+  start: { position: new THREE.Vector3(-1.74, -1.25, 0.975), target: new THREE.Vector3(-0.215, 0.01, 0.28) },
   top: { position: new THREE.Vector3(-0.253, 0.12, 3), target: new THREE.Vector3(-0.25, 0.12, 0) },
   front: { position: new THREE.Vector3(-3.15, 0.12, 0.4), target: new THREE.Vector3(-0.24, 0.12, 0.4) },
   side: { position: new THREE.Vector3(-0.25, -2.9, 0.4), target: new THREE.Vector3(-0.25, 0, 0.4) },
 };
 export type ViewName = keyof typeof viewpoints;
+
+export interface CameraPose {
+  position: THREE.Vector3;
+  target: THREE.Vector3;
+  azimuth: number;
+  polar: number;
+  distance: number;
+  jumps: number;
+}
 
 const isPickable = (name: string): name is Pickable => isItem(name) || isPlace(name);
 
@@ -39,19 +51,24 @@ export class Viewer {
   private readonly gizmo: TransformControls;
   private readonly handle = new THREE.Object3D();
   private readonly geoms: GeomView[];
+  private readonly furs: FurShells[] = [];
+  private readonly pinches: Record<BearName, Pinch>;
   private readonly ghost = new Map<string, THREE.Group>();
   private readonly ghostRoot = new THREE.Group();
   private readonly ghostMaterial: THREE.MeshStandardMaterial;
   private readonly trail: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly raycaster = new THREE.Raycaster();
+  private readonly place = new THREE.Vector3();
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private hovered: Pickable | null = null;
   private pressed: { x: number; y: number } | null = null;
   canPick: () => boolean = () => false;
   private size = { width: 1, height: 1 };
   private covered = 0;
+  private sink = 0;
+  private jumps = 0;
 
-  constructor(container: HTMLElement, mujoco: Mujoco, model: MjModel) {
+  constructor(container: HTMLElement, mujoco: Mujoco, model: MjModel, display: Display) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -72,14 +89,16 @@ export class Viewer {
     this.addLights();
     this.addFloor();
 
-    this.geoms = buildGeoms(mujoco, model);
+    this.pinches = { bear_brown: new Pinch(mujoco, model, 'bear_brown'), bear_white: new Pinch(mujoco, model, 'bear_white') };
+    this.geoms = buildGeoms(mujoco, model, display, this.pinches);
     for (const { mesh, body } of this.geoms) {
       mesh.userData.name = body;
       this.scene.add(mesh);
+      this.furs.push(...mesh.children.filter((child) => child instanceof FurShells));
     }
 
     this.ghostMaterial = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.32, depthWrite: false, roughness: 0.5 });
-    this.buildGhost(model);
+    this.buildGhost();
     this.scene.add(this.ghostRoot);
 
     this.trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x1b6ca8, transparent: true, opacity: 0.85 }));
@@ -142,9 +161,8 @@ export class Viewer {
     this.scene.add(floor, grid);
   }
 
-  private buildGhost(model: MjModel) {
-    const local = new THREE.Matrix4();
-    for (const { geom, body, mesh } of this.geoms) {
+  private buildGhost() {
+    for (const { local, body, mesh } of this.geoms) {
       if (!body.startsWith('ur_')) continue;
       const name = body.replace(/^ur_/, '');
       let group = this.ghost.get(name);
@@ -155,10 +173,6 @@ export class Viewer {
         this.ghostRoot.add(group);
       }
       const copy = new THREE.Mesh(mesh.geometry, this.ghostMaterial);
-      const [w, x, y, z] = model.geom_quat.subarray(4 * geom, 4 * geom + 4);
-      local.compose(
-        new THREE.Vector3(...(model.geom_pos.subarray(3 * geom, 3 * geom + 3) as Iterable<number> as [number, number, number])),
-        new THREE.Quaternion(x, y, z, w), new THREE.Vector3(1, 1, 1));
       copy.matrixAutoUpdate = false;
       copy.matrix.copy(local);
       copy.renderOrder = 2;
@@ -171,6 +185,7 @@ export class Viewer {
     if (!width || !height) return;
     this.renderer.setSize(width, height);
     this.size = { width, height };
+    this.sink = parseFloat(getComputedStyle(container).getPropertyValue('--sink')) || 0;
     this.frameView();
   }
 
@@ -187,14 +202,18 @@ export class Viewer {
     const visible = Math.max(1, height - this.covered);
     const fitWidth = 2 * Math.atan((Math.tan(THREE.MathUtils.degToRad(narrowestView) / 2) * visible) / width);
     this.camera.fov = Math.max(tallestView, THREE.MathUtils.radToDeg(fitWidth));
-    this.camera.setViewOffset(width, visible, 0, 0, width, height);
+    this.camera.setViewOffset(width, visible, 0, -this.sink, width, height);
     this.renderer.setScissorTest(this.covered > 0);
-    const hidden = Math.max(0, this.covered - coverMargin);
+    const hidden = THREE.MathUtils.clamp(this.covered - coverMargin, 0, height);
     this.renderer.setScissor(0, hidden, width, height - hidden);
   }
 
   look(view: ViewName) {
-    const { position, target } = viewpoints[view];
+    this.aim(viewpoints[view]);
+  }
+
+  aim({ position, target }: Pick<CameraPose, 'position' | 'target'>) {
+    ++this.jumps;
     this.orbit.enableDamping = false;
     this.orbit.update();
     this.orbit.enableDamping = true;
@@ -203,10 +222,18 @@ export class Viewer {
     this.orbit.update();
   }
 
-  private pickAt(event: PointerEvent): Pickable | null {
+  pose(): CameraPose {
+    const { orbit, camera, jumps } = this;
+    return {
+      position: camera.position.clone(), target: orbit.target.clone(),
+      azimuth: orbit.getAzimuthalAngle(), polar: orbit.getPolarAngle(), distance: orbit.getDistance(), jumps,
+    };
+  }
+
+  pickAt({ clientX, clientY }: { clientX: number; clientY: number }): Pickable | null {
     const bounds = this.canvas.getBoundingClientRect();
     const point = new THREE.Vector2(
-      ((event.clientX - bounds.left) / bounds.width) * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1);
+      ((clientX - bounds.left) / bounds.width) * 2 - 1, -((clientY - bounds.top) / bounds.height) * 2 + 1);
     this.raycaster.setFromCamera(point, this.camera);
     const [hit] = this.raycaster.intersectObjects(this.geoms.map(({ mesh }) => mesh), false);
     const name = hit?.object.userData.name;
@@ -218,6 +245,27 @@ export class Viewer {
     this.camera.updateMatrixWorld();
     const point = new THREE.Vector3(position[0], position[1], position[2]).project(this.camera);
     return { x: bounds.left + ((point.x + 1) / 2) * bounds.width, y: bounds.top + ((1 - point.y) / 2) * bounds.height };
+  }
+
+  outline(bodies: readonly string[]): { left: number; top: number; right: number; bottom: number } | null {
+    const bounds = this.canvas.getBoundingClientRect();
+    const box = new THREE.Box2();
+    const corner = new THREE.Vector3();
+    for (const { body, mesh } of this.geoms) {
+      if (!bodies.includes(body)) continue;
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      const { min, max } = mesh.geometry.boundingBox!;
+      for (let index = 0; index < 8; ++index) {
+        corner.set(index & 1 ? max.x : min.x, index & 2 ? max.y : min.y, index & 4 ? max.z : min.z);
+        corner.applyMatrix4(mesh.matrix).project(this.camera);
+        if (corner.z > 1) return null;
+        box.expandByPoint(new THREE.Vector2(corner.x, corner.y));
+      }
+    }
+    if (box.isEmpty()) return null;
+    const x = (value: number) => bounds.left + ((value + 1) / 2) * bounds.width;
+    const y = (value: number) => bounds.top + ((1 - value) / 2) * bounds.height;
+    return { left: x(box.min.x), top: y(box.max.y), right: x(box.max.x), bottom: y(box.min.y) };
   }
 
   private handleGoal(): Goal {
@@ -278,12 +326,17 @@ export class Viewer {
   }
 
   render(data: MjData) {
-    const { geom_xpos, geom_xmat } = data;
-    for (const { geom, mesh } of this.geoms) {
-      setPose(mesh.matrix, geom_xpos, 3 * geom, geom_xmat, 9 * geom);
+    const { xpos, xmat } = data;
+    for (const { id, local, mesh } of this.geoms) {
+      setPose(mesh.matrix, xpos, 3 * id, xmat, 9 * id);
+      mesh.matrix.multiply(local);
       mesh.matrixWorldNeedsUpdate = true;
     }
+    for (const pinch of Object.values(this.pinches)) pinch.update(data);
     this.orbit.update();
+    const { position, projectionMatrix } = this.camera;
+    const scale = (projectionMatrix.elements[5] * this.canvas.height) / 2;
+    for (const fur of this.furs) fur.refine(scale / position.distanceTo(this.place.setFromMatrixPosition(fur.parent!.matrix)));
     this.renderer.render(this.scene, this.camera);
   }
 }

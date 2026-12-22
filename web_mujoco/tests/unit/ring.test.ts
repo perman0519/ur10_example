@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { nameToId } from '../../src/sim/mujoco.ts';
-import { crates, objects, rings, trays, type CrateName, type RingName } from '../../src/sim/scene.ts';
+import { crates, discs, objects, plates, rings, trays, type CrateName, type PlateName } from '../../src/sim/scene.ts';
+import sizes from '../../mjcf/parts.json' with { type: 'json' };
 import { ko } from '../../src/app/text.ts';
 import { createCell, distance, type Cell } from './setup.ts';
 
@@ -14,9 +15,10 @@ beforeEach(() => {
   cell.session.setMode('pick');
 });
 
-async function insert(name: RingName, crate: CrateName) {
+async function insert(name: PlateName, crate: CrateName) {
   const { session, simulation, run, finish } = cell;
-  const free = simulation.freeSlots(crate).length;
+  const slots = simulation.freeSlots(crate);
+  const free = slots.length;
   const start = simulation.objectBox(name);
   session.selectObject(name);
   await session.deliver(crate);
@@ -29,15 +31,16 @@ async function insert(name: RingName, crate: CrateName) {
   const bumps = new Set<string>();
   finish(() => {
     const phase = session.phase!;
-    const ring = simulation.objectBox(name);
+    const plate = simulation.objectBox(name);
     const { held, touching } = simulation.touch();
     for (const pair of touching) bumps.add(`${phase}: ${pair}`);
     if (phase === 'lift') grasp ??= simulation.tool().position;
     if (!['transfer', 'lower'].includes(phase)) return;
-    heldAll &&= held === name;
-    const gap = distance(simulation.tool().position, ring.position);
+    const landed = plate.position[2] - plate.halfSize[0] < slots[0].position[2] + 1e-4;
+    heldAll &&= landed || held === name;
+    const gap = distance(simulation.tool().position, plate.position);
     slip = Math.max(slip, Math.abs(gap - (grabbed ??= gap)));
-    if (phase === 'transfer') lowest = Math.min(lowest, ring.position[2] - ring.halfSize[0]);
+    if (phase === 'transfer') lowest = Math.min(lowest, plate.position[2] - plate.halfSize[0]);
   });
   expect(session.message.tone, session.message.say(ko)).toBe('success');
   expect(heldAll).toBe(true);
@@ -54,30 +57,91 @@ async function insert(name: RingName, crate: CrateName) {
   expect(simulation.freeSlots(crate)).toHaveLength(free - 1);
 }
 
-describe('rings from the rack into the crates', () => {
-  it('starts with five standing rings and five free slots', () => {
+describe('rings and discs from the rack into the crates', () => {
+  it('starts with five rings and two discs standing, and seven free slots', () => {
     const { simulation, run } = cell;
-    const before = rings.map((name) => simulation.objectBox(name).position);
+    const before = plates.map((name) => simulation.objectBox(name).position);
     run(3);
-    rings.forEach((name, index) => {
+    plates.forEach((name, index) => {
       expect(simulation.onRack(name)).toBe(true);
       expect(simulation.slotOf(name)).toBeNull();
       expect(distance(simulation.objectBox(name).position, before[index])).toBeLessThan(1e-3);
     });
-    expect(crates.map((crate) => simulation.freeSlots(crate).length)).toEqual([3, 2]);
+    expect(crates.map((crate) => simulation.freeSlots(crate).length)).toEqual([3, 4]);
+  });
+
+  it('weighs a disc at 3.5 kg and a ring at 1 kg, and makes the disc 5 cm smaller', () => {
+    const { mujoco, model, simulation } = cell;
+    const mass = (name: string) => model.body_mass[nameToId(mujoco, model, 'BODY', name)];
+    for (const name of rings) expect(mass(name)).toBeCloseTo(1, 6);
+    for (const name of discs) expect(mass(name)).toBeCloseTo(3.5, 6);
+    expect(2 * (simulation.objectBox(rings[0]).halfSize[0] - simulation.objectBox(discs[0]).halfSize[0])).toBeCloseTo(0.05, 6);
+  });
+
+  it('has slots whose walls close in towards the floor and the middle', () => {
+    const { mujoco, model, simulation } = cell;
+    const { geom_xpos, geom_xmat } = simulation.data;
+    const { floor, mouth } = sizes.slot;
+    for (const crate of crates) {
+      const body = nameToId(mujoco, model, 'BODY', crate);
+      const walls = Array.from({ length: model.ngeom }, (_, geom) => geom).filter((geom) => model.geom_bodyid[geom] === body && model.geom_contype[geom]);
+      const blocked = (point: number[]) => walls.some((geom) => [0, 1, 2].every((axis) =>
+        Math.abs([0, 1, 2].reduce((sum, k) => sum + geom_xmat[9 * geom + 3 * k + axis] * (point[k] - geom_xpos[3 * geom + k]), 0)) <= model.geom_size[3 * geom + axis]));
+      for (const { position: [x, y, z] } of simulation.freeSlots(crate)) {
+        const width = (along: number, height: number) => [1, -1].reduce((sum, side) => {
+          let reach = 0;
+          while (reach < 0.05 && !blocked([x + side * reach, y + along, z + height])) reach += 1e-4;
+          return sum + reach;
+        }, 0);
+        for (const along of [-0.18, 0, 0.18]) {
+          const widths = [0.31, 0.2, 0.1, 0.01].map((height) => width(along, height));
+          expect(widths).toEqual([...widths].sort((a, b) => b - a));
+          expect(widths[0] - widths[3]).toBeGreaterThan(0.004);
+        }
+        expect(width(0, 0.2)).toBeLessThan(width(0.18, 0.2) - 0.002);
+        expect(Math.abs(width(0, 0.01) - floor.middle)).toBeLessThan(1e-3);
+        expect(Math.abs(width(0.18, 0.365) - mouth.ends)).toBeLessThan(1.5e-3);
+      }
+    }
   });
 
   for (const crate of crates)
     for (const name of [rings[0], rings.at(-1)!]) it(`grasps ${name} at its top centre and inserts it into ${crate}`, () => insert(name, crate));
+  for (const crate of crates)
+    for (const name of discs) it(`grasps ${name} at its top centre and inserts it into ${crate}`, () => insert(name, crate));
+
+  it('lets a disc go above the notch, because the dividers keep the fingers from following it down', async () => {
+    const { session, simulation, finish } = cell;
+    const { slots: [slot], notch } = simulation.crate('crate_1');
+    session.selectObject('disc_1');
+    await session.deliver('crate_1');
+    let gap = 0;
+    let tips = Infinity;
+    finish(() => {
+      const { position, halfSize } = simulation.objectBox('disc_1');
+      if (session.phase === 'lower') gap = position[2] - halfSize[0] - slot.position[2];
+      if (['lower', 'release'].includes(session.phase!)) tips = Math.min(tips, simulation.tool().position[2]);
+    });
+    expect(tips).toBeGreaterThan(notch);
+    expect(gap).toBeGreaterThan(0.03);
+    expect(gap).toBeLessThan(0.05);
+    expect(simulation.slotOf('disc_1')).toEqual({ crate: 'crate_1', slot: 0 });
+    session.selectObject('disc_1');
+    await session.deliver('crate_2');
+    expect(session.activity).toBe('idle');
+    expect(session.message.say(ko)).toContain('칸막이 상자 ↔ 그리퍼');
+  });
 
   it('fills every free slot, then refuses', async () => {
     const { session, simulation } = cell;
-    for (const name of rings) await insert(name, simulation.freeSlots('crate_1').length ? 'crate_1' : 'crate_2');
-    const slots = rings.map((name) => JSON.stringify(simulation.slotOf(name)));
-    expect(new Set(slots).size).toBe(rings.length);
-    session.selectObject(rings[0]);
-    await session.deliver('crate_2');
-    expect(session.message.say(ko)).toContain('빈칸이 없습니다');
+    for (const name of plates) await insert(name, simulation.freeSlots('crate_1').length ? 'crate_1' : 'crate_2');
+    const slots = plates.map((name) => JSON.stringify(simulation.slotOf(name)));
+    expect(new Set(slots).size).toBe(plates.length);
+    for (const name of [rings[0], discs[0]]) {
+      session.selectObject(name);
+      await session.deliver('crate_2');
+      expect(session.message.say(ko)).toContain('빈칸이 없습니다');
+    }
   });
 
   it('takes a ring out of one crate and inserts it into the other', async () => {
@@ -103,9 +167,28 @@ describe('rings from the rack into the crates', () => {
     }
   });
 
-  it('keeps rings out of the trays and small objects out of the crates', async () => {
+  it('drops a disc when the pads grip less than its weight needs', async () => {
+    const { mujoco, model, session, finish } = cell;
+    const friction = model.geom_friction.slice();
+    const rub = (value: number) => ['pad_left', 'pad_right'].forEach((pad) => { model.geom_friction[3 * nameToId(mujoco, model, 'GEOM', pad)] = value; });
+    try {
+      for (const [name, value, tone] of [['disc_1', 0.4, 'error'], ['ring_1', 0.4, 'success'], ['disc_1', 0.7, 'success']] as const) {
+        session.reset();
+        rub(value);
+        session.selectObject(name);
+        await session.deliver('crate_2');
+        finish();
+        expect(session.message.tone, `${name} with friction ${value}`).toBe(tone);
+      }
+    } finally {
+      model.geom_friction.set(friction);
+    }
+  });
+
+  it('keeps plates out of the trays and small objects out of the crates', async () => {
     const { session } = cell;
-    for (const [item, place] of [['ring_1', trays[0]], [objects[0], crates[0]]] as const) {
+    for (const [item, place] of [['ring_1', trays[0]], ['disc_1', trays[0]], [objects[0], crates[0]]] as const) {
+      session.selectObject(null);
       session.selectObject(item);
       await session.deliver(place);
       expect(session.activity).toBe('idle');

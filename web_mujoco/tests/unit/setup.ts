@@ -28,7 +28,7 @@ export async function createCell() {
     }
   };
   session.tick(now);
-  return { mujoco, model, simulation, planner, session, run, finish };
+  return { mujoco, files, model, simulation, planner, session, run, finish };
 }
 
 export type Cell = Awaited<ReturnType<typeof createCell>>;
