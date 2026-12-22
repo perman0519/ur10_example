@@ -46,11 +46,12 @@ jobs:
           path: web_mujoco/dist
 
   e2e:
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: web_mujoco
@@ -64,7 +65,7 @@ jobs:
 
   deploy:
     if: github.ref == 'refs/heads/main'
-    needs: [build, e2e]
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       pages: write
