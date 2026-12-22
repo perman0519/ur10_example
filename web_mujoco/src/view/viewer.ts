@@ -6,6 +6,8 @@ import type { Goal } from '../planning/planner.ts';
 import type { Vec3 } from '../robot/math.ts';
 import type { MjData, MjModel, Mujoco } from '../sim/mujoco.ts';
 import { isItem, isPlace, type BearName, type ItemName, type PlaceName } from '../sim/scene.ts';
+import type { Display } from './display.ts';
+import { FurShells } from './fabric.ts';
 import { buildGeoms, setPose, type GeomView } from './meshes.ts';
 import { Pinch } from './pinch.ts';
 
@@ -49,12 +51,14 @@ export class Viewer {
   private readonly gizmo: TransformControls;
   private readonly handle = new THREE.Object3D();
   private readonly geoms: GeomView[];
+  private readonly furs: FurShells[] = [];
   private readonly pinches: Record<BearName, Pinch>;
   private readonly ghost = new Map<string, THREE.Group>();
   private readonly ghostRoot = new THREE.Group();
   private readonly ghostMaterial: THREE.MeshStandardMaterial;
   private readonly trail: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly raycaster = new THREE.Raycaster();
+  private readonly place = new THREE.Vector3();
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private hovered: Pickable | null = null;
   private pressed: { x: number; y: number } | null = null;
@@ -64,7 +68,7 @@ export class Viewer {
   private sink = 0;
   private jumps = 0;
 
-  constructor(container: HTMLElement, mujoco: Mujoco, model: MjModel) {
+  constructor(container: HTMLElement, mujoco: Mujoco, model: MjModel, display: Display) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -86,14 +90,15 @@ export class Viewer {
     this.addFloor();
 
     this.pinches = { bear_brown: new Pinch(mujoco, model, 'bear_brown'), bear_white: new Pinch(mujoco, model, 'bear_white') };
-    this.geoms = buildGeoms(mujoco, model, this.pinches);
+    this.geoms = buildGeoms(mujoco, model, display, this.pinches);
     for (const { mesh, body } of this.geoms) {
       mesh.userData.name = body;
       this.scene.add(mesh);
+      this.furs.push(...mesh.children.filter((child) => child instanceof FurShells));
     }
 
     this.ghostMaterial = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.32, depthWrite: false, roughness: 0.5 });
-    this.buildGhost(model);
+    this.buildGhost();
     this.scene.add(this.ghostRoot);
 
     this.trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x1b6ca8, transparent: true, opacity: 0.85 }));
@@ -156,9 +161,8 @@ export class Viewer {
     this.scene.add(floor, grid);
   }
 
-  private buildGhost(model: MjModel) {
-    const local = new THREE.Matrix4();
-    for (const { geom, body, mesh } of this.geoms) {
+  private buildGhost() {
+    for (const { local, body, mesh } of this.geoms) {
       if (!body.startsWith('ur_')) continue;
       const name = body.replace(/^ur_/, '');
       let group = this.ghost.get(name);
@@ -169,10 +173,6 @@ export class Viewer {
         this.ghostRoot.add(group);
       }
       const copy = new THREE.Mesh(mesh.geometry, this.ghostMaterial);
-      const [w, x, y, z] = model.geom_quat.subarray(4 * geom, 4 * geom + 4);
-      local.compose(
-        new THREE.Vector3(...(model.geom_pos.subarray(3 * geom, 3 * geom + 3) as Iterable<number> as [number, number, number])),
-        new THREE.Quaternion(x, y, z, w), new THREE.Vector3(1, 1, 1));
       copy.matrixAutoUpdate = false;
       copy.matrix.copy(local);
       copy.renderOrder = 2;
@@ -326,13 +326,17 @@ export class Viewer {
   }
 
   render(data: MjData) {
-    const { geom_xpos, geom_xmat } = data;
-    for (const { geom, mesh } of this.geoms) {
-      setPose(mesh.matrix, geom_xpos, 3 * geom, geom_xmat, 9 * geom);
+    const { xpos, xmat } = data;
+    for (const { id, local, mesh } of this.geoms) {
+      setPose(mesh.matrix, xpos, 3 * id, xmat, 9 * id);
+      mesh.matrix.multiply(local);
       mesh.matrixWorldNeedsUpdate = true;
     }
     for (const pinch of Object.values(this.pinches)) pinch.update(data);
     this.orbit.update();
+    const { position, projectionMatrix } = this.camera;
+    const scale = (projectionMatrix.elements[5] * this.canvas.height) / 2;
+    for (const fur of this.furs) fur.refine(scale / position.distanceTo(this.place.setFromMatrixPosition(fur.parent!.matrix)));
     this.renderer.render(this.scene, this.camera);
   }
 }

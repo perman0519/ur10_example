@@ -14,11 +14,9 @@ export async function unpackAssets(pack: ArrayBuffer): Promise<Files> {
   return files;
 }
 
-export async function download(url: string, onProgress: (fraction: number) => void): Promise<ArrayBuffer> {
+export async function download(url: string, size: number, onProgress: (fraction: number) => void): Promise<ArrayBuffer> {
   const response = await fetch(url);
   if (!response.ok || !response.body) throw new Error(`${url}: HTTP ${response.status}`);
-  const total = Number(response.headers.get('content-length')) || 0;
-  const encoded = response.headers.get('content-encoding');
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let received = 0;
@@ -27,7 +25,7 @@ export async function download(url: string, onProgress: (fraction: number) => vo
     if (done) break;
     chunks.push(value);
     received += value.length;
-    if (total && !encoded) onProgress(Math.min(1, received / total));
+    if (size) onProgress(Math.min(1, received / size));
   }
   onProgress(1);
   const result = new Uint8Array(received);

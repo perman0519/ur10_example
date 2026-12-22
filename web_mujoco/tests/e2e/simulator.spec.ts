@@ -503,3 +503,45 @@ test.describe('in English', () => {
     await expect(message(page)).toHaveText('Red cube placed in the blue tray.', { timeout: process.env.CI ? 200_000 : 40_000 });
   });
 });
+
+test('the loading bar follows the download and every file is fetched once', async ({ page }) => {
+  const network = await page.context().newCDPSession(page);
+  await network.send('Network.enable');
+  await network.send('Network.clearBrowserCache');
+  await network.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 4e6, uploadThroughput: 4e6 });
+  await page.addInitScript(() => {
+    const seen: number[] = Object.assign(window, { seen: [] }).seen;
+    const look = () => {
+      const bar = document.querySelector<HTMLProgressElement>('#loading-bar');
+      if (bar && bar.value !== seen.at(-1)) seen.push(bar.value);
+      if (document.getElementById('app')?.dataset.ready !== 'true') setTimeout(look, 10);
+    };
+    look();
+  });
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true', { timeout: 60_000 });
+  const { seen, fetched } = await page.evaluate(() => ({
+    seen: (window as unknown as { seen: number[] }).seen,
+    fetched: (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+      .filter(({ name, transferSize }) => /\.(wasm|bin)$/.test(name) && transferSize > 0).map(({ name }) => name.split('/').at(-1)!.split('-')[0]),
+  }));
+  expect(seen.filter((value) => value > 0.05 && value < 0.9).length).toBeGreaterThan(3);
+  expect(seen).toEqual([...seen].sort((a, b) => a - b));
+  expect(fetched.sort()).toEqual(['arm_ik', 'models', 'mujoco']);
+});
+
+test.describe('on a sharp display', () => {
+  test.use({ deviceScaleFactor: 2 });
+  test('the fur gets fewer layers when it is small on the screen', async ({ page }) => {
+    const layers = (distance: number) => page.evaluate((away) => {
+      const { simulation, viewer } = window.ur10;
+      const [x, y, z] = simulation.objectBox('bear_white').position;
+      viewer.aim({ target: { x, y, z }, position: { x: x - away, y, z: z + 0.1 } } as Parameters<typeof viewer.aim>[0]);
+      viewer.render(simulation.data);
+      return viewer['furs'].map((fur) => fur.geometry.instanceCount);
+    }, distance);
+    const [near, far] = [await layers(0.35), await layers(4)];
+    expect(new Set(near)).toEqual(new Set([18]));
+    expect(new Set(far)).toEqual(new Set([9]));
+  });
+});

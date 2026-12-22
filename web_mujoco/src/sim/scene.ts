@@ -95,7 +95,20 @@ function setBits(geom: MjsGeom, contype: number, conaffinity: number, margin: nu
 function parse(mujoco: Mujoco, files: Files, name: string): MjSpec {
   const text = files.get(name);
   if (!text) throw new Error(`missing model file ${name}`);
-  return mujoco.parseXMLString(new TextDecoder().decode(text));
+  const spec = mujoco.parseXMLString(new TextDecoder().decode(text));
+  dropDisplayMeshes(mujoco, spec);
+  return spec;
+}
+
+function dropDisplayMeshes(mujoco: Mujoco, spec: MjSpec) {
+  const used = new Set<string>();
+  for (const geom of geomsOf(mujoco, spec)) {
+    if (geom.type !== mujoco.mjtGeom.mjGEOM_MESH) continue;
+    if (geom.group === visualGroup) mujoco.mjs_delete(spec, geom.element);
+    else used.add(geom.meshname);
+  }
+  for (const mesh of elementsOf(mujoco, spec, mujoco.mjtObj.mjOBJ_MESH))
+    if (!used.has(mujoco.mjs_getName(mesh))) mujoco.mjs_delete(spec, mesh);
 }
 
 function table(mujoco: Mujoco, files: Files, purpose: 'physics' | 'planning', floor: boolean): MjSpec {
@@ -126,15 +139,6 @@ function attach(mujoco: Mujoco, scene: MjSpec, site: string, part: MjSpec, body:
     throw new Error(`cannot attach ${body} to ${site}: ${mujoco.mjs_getError(scene)}`);
 }
 
-function replaceCamera(mujoco: Mujoco, gripper: MjSpec, camera: MjSpec) {
-  const box = mujoco.mjs_findElement(gripper, mujoco.mjtObj.mjOBJ_GEOM, 'camera');
-  const base = mujoco.mjs_findBody(gripper, 'base');
-  const frame = mujoco.mjs_findFrame(camera, 'd435');
-  if (!box || !base || !frame || !mujoco.mjs_attach(base.element, frame.element, 'd435_', ''))
-    throw new Error(`cannot attach the camera: ${mujoco.mjs_getError(gripper)}`);
-  mujoco.mjs_delete(gripper, box);
-}
-
 function assemble(mujoco: Mujoco, files: Files, purpose: 'physics' | 'planning'): MjSpec {
   const scene = parse(mujoco, files, 'cell.xml');
   const arm = parse(mujoco, files, 'ur10_cb3.xml');
@@ -142,7 +146,7 @@ function assemble(mujoco: Mujoco, files: Files, purpose: 'physics' | 'planning')
 
   for (const geom of geomsOf(mujoco, arm)) if (geom.group === collisionGroup) setBits(geom, 1, 3, 0);
   for (const geom of geomsOf(mujoco, gripper)) if (geom.group === collisionGroup) setBits(geom, 4, 3, 0);
-  replaceCamera(mujoco, gripper, parse(mujoco, files, 'd435.xml'));
+  mujoco.mjs_delete(gripper, mujoco.mjs_findElement(gripper, mujoco.mjtObj.mjOBJ_GEOM, 'camera')!);
 
   attachParts(mujoco, scene, parse(mujoco, files, 'parts.xml'));
   attach(mujoco, scene, 'table_mount', table(mujoco, files, purpose, purpose === 'physics'), 'profile_table', 'table_');
@@ -186,7 +190,7 @@ function compile(mujoco: Mujoco, scene: MjSpec): MjModel {
 
 export function mountMeshes(mujoco: Mujoco, files: Files) {
   for (const [name, bytes] of files) {
-    if (name.endsWith('.xml')) continue;
+    if (!name.includes('/')) continue;
     const slash = name.lastIndexOf('/');
     mujoco.FS_createPath('/', name.slice(0, slash), true, true);
     mujoco.FS_createDataFile(`/${name.slice(0, slash)}`, name.slice(slash + 1), bytes, true, true, false);

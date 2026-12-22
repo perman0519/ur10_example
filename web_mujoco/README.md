@@ -2,7 +2,7 @@
 
 UR10 CB3, OnRobot RG2, 프로파일 작업대를 브라우저에서 3D로 보고 조작합니다. 물리는 공식 MuJoCo WebAssembly 바인딩의 `mj_step`으로 계산하고, 화면은 Three.js(WebGL2)로 그립니다. 정적 파일만으로 동작하므로 Python 서버, ROS 2, Docker, SSH가 필요 없습니다. **실물 로봇에 연결하는 기능은 없습니다.**
 
-**바로 실행: https://perman0519.github.io/ur10_example/** (WebGL2를 지원하는 PC나 휴대폰 브라우저, 첫 접속 때 약 7 MB 다운로드)
+**바로 실행: https://perman0519.github.io/ur10_example/** (WebGL2를 지원하는 PC나 휴대폰 브라우저, 첫 접속 때 약 5 MB 다운로드)
 
 ![링을 칸막이 상자의 빈칸에 넣는 장면](docs/ring.jpg)
 
@@ -48,7 +48,21 @@ SITE_URL=https://perman0519.github.io/ur10_example/ npm run test:e2e   # 배포�
 SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 렌더링으로 시험
 ```
 
-`npm run dev`, `build`, `test`는 먼저 `scripts/pack-assets.mjs`를 실행합니다. 이 스크립트는 `../models`의 MJCF와 메시를 주석을 뺀 뒤 `public/generated/models.bin`(gzip, 4.6 MB) 하나로 묶습니다. 칸막이 상자, 랙, 링, 원형판은 `scripts/parts.mjs`가 `mjcf/parts.json`의 치수로 이때 만듭니다. 브라우저는 이 파일을 풀어 메시를 WASM 가상 파일시스템에 씁니다.
+`npm run dev`, `build`, `test`는 먼저 `scripts/pack-assets.mjs`를 실행합니다. 이 스크립트는 `../models`의 MJCF와 충돌 메시, 화면용 메시를 `generated/models.bin`(gzip, 1.5 MB) 하나로 묶습니다. 칸막이 상자, 랙, 링, 원형판은 `scripts/parts.mjs`가 `mjcf/parts.json`의 치수로 이때 만듭니다. 브라우저는 이 파일을 풀어 충돌 메시만 WASM 가상 파일시스템에 씁니다.
+
+### 로딩과 그리기 최적화
+
+- **화면용 메시는 MuJoCo를 거치지 않습니다.** 물리에 쓰지 않는 메시를 브라우저에서 MuJoCo로 읽으면 물리 모델 준비 시간의 대부분을 차지합니다. 그래서 `scripts/display.mjs`가 빌드할 때 위치와 법선을 16비트 정수로 바꿔 `display.bin`으로 굽고, `src/view/display.ts`가 바로 Three.js 메시로 풉니다.
+- **큰 파일은 먼저 받습니다.** `vite.config.ts`가 `index.html`에 WASM과 `models.bin`의 `preload`를 넣어 JavaScript를 읽는 동안 함께 내려받습니다.
+- **진행 막대는 빌드할 때 적어 둔 파일 크기로 계산합니다.** GitHub Pages는 압축해서 보내므로 응답의 `Content-Length`로는 진행률을 알 수 없습니다.
+- **인형 털은 화면에서 작을수록 겹 수를 줄입니다**(18 → 12 → 9겹). 줄인 만큼 털을 조금 굵게 그리지만 멀리서는 털 색이 약간 짙어 보입니다.
+
+| 항목 (M1 Pro, 로컬 서버, 세 번 중 가운데 값) | 이전 | 이후 |
+|---|---|---|
+| 첫 접속 다운로드 | 7.9 MB | 5.0 MB |
+| 조작할 수 있을 때까지, 제한 없음 | 1.10초 | 0.54초 |
+| 조작할 수 있을 때까지, 20 Mbps와 CPU 1/4로 제한 | 7.4초 | 4.0초 |
+| 첫 화면 한 장 그리는 시간, 1440×900 2배 화면 | 7.5 ms | 6.3 ms |
 
 ## 모드
 
@@ -97,7 +111,7 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 
 - 두 손가락으로 머리를 잡습니다. 둘이 붙어 있으면 사이에 손가락이 들어갈 틈이 없으므로 **머리 앞뒤**를 잡고, 옆이 비어 있으면 **양 볼**을 잡습니다. 어느 쪽이든 옆에 있는 인형은 건드리지 않습니다. 놓을 때는 얼굴이 원래 보던 방향에 가깝도록 돌립니다.
 - 그리퍼 손바닥이 손끝에서 약 86 mm 위에 있어서, 모자가 손바닥에 닿지 않는 높이를 잡습니다.
-- 털과 뜨개질은 모델 파일이나 사진 없이 코드로 만듭니다. 털은 몸통 위에 얇은 껍질 18겹을 겹치고 털이 없는 자리를 비워서 그립니다(`src/view/fabric.ts`). 멀리서는 자잘한 무늬를 흐리게 해 화면이 반짝거리지 않습니다.
+- 털과 뜨개질은 모델 파일이나 사진 없이 코드로 만듭니다. 털은 몸통 위에 얇은 껍질을 최대 18겹 겹치고 털이 없는 자리를 비워서 그립니다(`src/view/fabric.ts`). 멀리서는 자잘한 무늬를 흐리게 해 화면이 반짝거리지 않습니다.
 - **솜의 탄성은 물리로 계산하지 않습니다.** 물리에서는 겉모양보다 작은 딱딱한 심을 잡고(머리 심은 폭 46 mm, 앞뒤 36 mm), 그 사이의 솜과 털이 눌리는 모양은 화면에서만 손가락 패드 위치에 맞춰 그립니다. 붙어 선 두 인형의 털도 화면에서만 겹치고 서로 밀지 않습니다.
 - 넘어진 인형은 잡지 않습니다. Reset을 누르세요.
 - 처음 놓인 자리(`mjcf/cell.xml`)를 바꿀 때는 링 시험을 다시 돌리세요. 로봇 베이스에 더 가까운 곳에 두었더니 팔이 인형을 피해 다른 자세로 돌아가면서 링과 원형판을 놓쳤습니다.
@@ -139,6 +153,7 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 | `mjcf/cell.xml` | 웹 전용 장면: 작은 상자, 작은 물체, 접촉 설정 |
 | `mjcf/d435.xml`, `mjcf/d435/` | 손목 카메라 RealSense D435의 모양과 붙는 위치 |
 | `mjcf/parts.json`, `scripts/parts.mjs` | 칸막이 상자, 랙, 링, 원형판의 치수와 무게, 메시·충돌 형상 생성 |
+| `scripts/pack-assets.mjs`, `scripts/display.mjs`, `src/view/display.ts` | 모델 묶음 생성, 화면용 메시 굽기와 풀기 |
 | `src/sim/scene.ts` | `ur10_cb3.xml`, `rg2.xml`, `profile_table.xml`(두 번), 생성한 부품을 `mjSpec`으로 결합. 물리용과 계획용 모델 생성 |
 | `src/sim/simulation.ts` | 2 ms 고정 timestep `mj_step`, 궤적 추종, 접촉 판정 |
 | `src/planning/` | 충돌 검사, 수치 IK, 보간, 경로 계획 |
@@ -147,7 +162,7 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 | `src/view/bear.ts`, `fabric.ts`, `pinch.ts` | 곰 인형의 모양, 털·뜨개질 재질, 손가락에 눌린 모양 |
 | `src/view/`, `src/app/` | Three.js 화면, 상태 관리, 패널, 단축키, 한국어·영어 문구(`text.ts`) |
 
-물리는 `setInterval`에서 실제 시간만큼 고정 timestep으로 진행하고, 화면은 `requestAnimationFrame`에서 `geom_xpos`, `geom_xmat`을 읽기만 합니다.
+물리는 `setInterval`에서 실제 시간만큼 고정 timestep으로 진행하고, 화면은 `requestAnimationFrame`에서 몸체 자세(`xpos`, `xmat`)를 읽기만 합니다.
 
 ### 기존 장면과 다른 점
 
@@ -176,7 +191,7 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 
 ## 검증 결과 (2026-12-22)
 
-환경: M1 Pro, macOS, Chromium 161, MuJoCo 4.0.1. 단위 테스트 70개와 브라우저 테스트 52개가 통과했습니다. 브라우저 테스트는 로컬 빌드를 GPU로 모두 실행했고, 곰 인형을 넣은 뒤 소프트웨어 렌더링으로는 화면, 인형, 휴대폰 배치와 관련된 13개만 다시 실행했습니다. GitHub Actions(Ubuntu, GPU 없음)와 배포된 사이트에서는 칸막이 상자, 튜토리얼, 곰 인형을 넣기 전 버전까지 확인했습니다. Safari, Firefox, 실제 휴대폰에서는 시험하지 않았습니다(휴대폰 화면은 Chromium의 Pixel 7 에뮬레이션).
+환경: M1 Pro, macOS, Chromium 161, MuJoCo 4.0.1. 단위 테스트 73개와 브라우저 테스트 54개가 통과했습니다. 브라우저 테스트는 로컬 빌드를 GPU로 실행한 결과이고, GPU 없는 소프트웨어 렌더링 시험은 GitHub Actions가 PR마다 실행합니다. Safari, Firefox, 실제 휴대폰에서는 시험하지 않았습니다(휴대폰 화면은 Chromium의 Pixel 7 에뮬레이션).
 
 ### native C++과 비교
 

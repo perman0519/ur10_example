@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { Pinch } from './pinch.ts';
 
-const shells = 18;
+const shellLevels = [{ from: 3600, shells: 18 }, { from: 1200, shells: 12 }, { from: 0, shells: 9 }];
+const sparseGain = 6;
 const stitch = 32;
 
 const noise = /* glsl */ `
@@ -59,16 +60,20 @@ export function furMaterial(pinch: Pinch): THREE.MeshStandardMaterial {
     soften(shader, pinch, `
       attribute float layer;
       attribute float pile;
+      attribute float cut;
       varying float vLayer;
+      varying float vCut;
       varying vec3 vRoot;
       ${noise}`, `
       vLayer = layer;
+      vCut = cut;
       vRoot = position * 1000.0;
       vec3 curl = vec3(noise(vRoot * 0.55), noise(vRoot * 0.55 + 17.0), noise(vRoot * 0.55 + 41.0)) - 0.5;
       transformed += pile * (normal * layer + layer * layer * (1.9 * curl - vec3(0.0, 0.0, 0.25)));`);
     shader.fragmentShader = patch(shader.fragmentShader, [
       ['#include <common>', `#include <common>
         varying float vLayer;
+        varying float vCut;
         varying vec3 vRoot;
         ${noise}`],
       ['#include <color_fragment>', `#include <color_fragment>
@@ -78,7 +83,7 @@ export function furMaterial(pinch: Pinch): THREE.MeshStandardMaterial {
         float blur = smoothstep(0.25, 0.9, texel);
         float strand = mix(noise((vRoot + twist) * 1.5), 0.5, blur);
         float height = 0.08 + 0.55 * strand + 0.6 * tuft;
-        diffuseColor.a = vLayer == 0.0 ? 1.0 : clamp((height - vLayer) / max(fwidth(height), 0.06) + 0.5, 0.0, 1.0);
+        diffuseColor.a = vLayer == 0.0 ? 1.0 : clamp((height - vCut) / max(fwidth(height), 0.06) + 0.5, 0.0, 1.0);
         if (diffuseColor.a < 0.05) discard;
         diffuseColor.rgb *= mix(mix(0.5, 0.72, blur), 1.0, smoothstep(0.0, 0.8, vLayer)) * (0.8 + 0.3 * tuft);`],
       ['#include <opaque_fragment>', `float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5);
@@ -90,17 +95,35 @@ export function furMaterial(pinch: Pinch): THREE.MeshStandardMaterial {
   return material;
 }
 
+export class FurShells extends THREE.Mesh<THREE.InstancedBufferGeometry, THREE.MeshStandardMaterial> {
+  private readonly levels: readonly { from: number; geometry: THREE.InstancedBufferGeometry }[];
+
+  constructor({ geometry, material }: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>) {
+    const levels = shellLevels.map(({ from, shells }) => {
+      const layered = new THREE.InstancedBufferGeometry();
+      layered.index = geometry.index;
+      for (const [name, attribute] of Object.entries(geometry.attributes)) layered.setAttribute(name, attribute);
+      const layers = Float32Array.from({ length: shells }, (_, index) => (index + 1) / shells);
+      const sparse = (0.5 / shells - 0.5 / shellLevels[0].shells) * sparseGain;
+      layered.setAttribute('layer', new THREE.InstancedBufferAttribute(layers, 1));
+      layered.setAttribute('cut', new THREE.InstancedBufferAttribute(layers.map((layer) => layer - sparse), 1));
+      layered.instanceCount = shells;
+      return { from, geometry: layered };
+    });
+    super(levels[0].geometry, material);
+    this.levels = levels;
+    this.matrixAutoUpdate = false;
+    this.receiveShadow = true;
+  }
+
+  refine(pixelsPerMetre: number) {
+    this.geometry = this.levels.find(({ from }) => pixelsPerMetre >= from)!.geometry;
+  }
+}
+
 export function addShells(base: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>) {
-  const { geometry } = base;
-  const layered = new THREE.InstancedBufferGeometry();
-  layered.index = geometry.index;
-  for (const [name, attribute] of Object.entries(geometry.attributes)) layered.setAttribute(name, attribute);
-  layered.setAttribute('layer', new THREE.InstancedBufferAttribute(Float32Array.from({ length: shells }, (_, index) => (index + 1) / shells), 1));
-  layered.instanceCount = shells;
-  geometry.setAttribute('layer', new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count), 1));
-  const fur = new THREE.Mesh(layered, base.material);
-  fur.matrixAutoUpdate = false;
-  fur.receiveShadow = true;
+  const fur = new FurShells(base);
+  for (const name of ['layer', 'cut']) base.geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(base.geometry.attributes.position.count), 1));
   base.add(fur);
 }
 

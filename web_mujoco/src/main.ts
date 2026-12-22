@@ -1,6 +1,7 @@
 import loadMujoco from '@mujoco/mujoco';
 import mujocoWasm from '@mujoco/mujoco/mujoco.wasm?url';
 import armIkWasm from '../wasm/arm_ik.wasm?url';
+import modelsPack from '../generated/models.bin?url';
 import { Panel } from './app/panel.ts';
 import { Drawer } from './app/drawer.ts';
 import { Session } from './app/session.ts';
@@ -15,6 +16,7 @@ import { accepts, isItem, isPlace, items, mountMeshes, physicsModel, places, pla
 import { Simulation } from './sim/simulation.ts';
 import { Tour } from './tour/tour.ts';
 import { isFirstVisit } from './tour/visits.ts';
+import { readDisplay } from './view/display.ts';
 import { Viewer, type ViewName } from './view/viewer.ts';
 
 const loading = document.getElementById('loading')!;
@@ -33,12 +35,12 @@ async function start() {
   const progress = [0, 0];
   const track = (index: number) => (fraction: number) => {
     progress[index] = fraction;
-    loadingBar.value = 0.7 * progress[0] + 0.25 * progress[1];
+    loadingBar.value = 0.6 * progress[0] + 0.35 * progress[1];
   };
   const [wasmBinary, pack, armIk] = await Promise.all([
-    download(mujocoWasm, track(0)),
-    download(`${import.meta.env.BASE_URL}generated/models.bin`, track(1)),
-    download(armIkWasm, () => {}),
+    download(mujocoWasm, import.meta.env.MUJOCO_BYTES, track(0)),
+    download(modelsPack, import.meta.env.MODELS_BYTES, track(1)),
+    download(armIkWasm, 0, () => {}),
   ]);
   loadingText.textContent = words.preparing;
   await painted();
@@ -51,7 +53,7 @@ async function start() {
   session.reset();
   session.message = session.guide();
 
-  const viewer = new Viewer(document.getElementById('view')!, mujoco, model);
+  const viewer = new Viewer(document.getElementById('view')!, mujoco, model, readDisplay(files.get('display.bin')!));
   const panel = new Panel(session, words, (mode) => viewer.setGizmoMode(mode));
   const controls = document.getElementById('panel')!;
   const grip = document.getElementById('grip') as HTMLButtonElement;
