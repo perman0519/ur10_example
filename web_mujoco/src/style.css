@@ -94,7 +94,7 @@ input[type='range']::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .plain { width: 100%; margin-top: 12px; }
 
 .choices { display: grid; gap: 6px; }
-.choices button { display: grid; grid-template-columns: 14px 1fr auto auto; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px; text-align: left; }
+.choices button { display: grid; grid-template-columns: 14px 1fr auto auto; align-items: center; gap: 10px; min-height: 38px; padding: 0 12px; text-align: left; }
 .choices span { line-height: 1.2; }
 .choices i { width: 14px; height: 14px; border-radius: 3px; background: var(--swatch); }
 .choices small { color: var(--muted); font-size: 12.5px; }
@@ -148,9 +148,9 @@ fieldset:disabled .slider, fieldset:disabled .pose { opacity: 0.55; }
   .status { top: 38px; left: 16px; font-size: 12px; }
   .corner { top: 10px; right: 12px; gap: 6px; }
   .corner button { min-height: 34px; font-size: 12.5px; }
-  .choices { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
-  .choices button { grid-template-columns: 14px 1fr; gap: 7px; padding: 0 9px; }
-  .choices small { display: none; }
+  .choices { grid-template-columns: 1fr 1fr; }
+  .choices button { grid-template-columns: 14px 1fr auto; gap: 7px; min-height: 42px; padding: 0 9px; }
+  .choices small { font-size: 12px; }
   .mode .choices + h2 { margin-top: 12px; }
   .tabs button { min-height: 44px; }
   .body { padding: 12px 16px; }
@@ -184,7 +184,7 @@ fieldset:disabled .slider, fieldset:disabled .pose { opacity: 0.55; }
   .app { grid-template-columns: minmax(0, 1fr) 320px; }
   .actions { grid-template-columns: repeat(4, 1fr); }
   .actions button { padding: 0 4px; }
-  .actions kbd, .readout { display: none; }
+  .actions kbd, .choices small, .readout { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

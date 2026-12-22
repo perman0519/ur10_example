@@ -5,10 +5,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Goal } from '../planning/planner.ts';
 import type { Vec3 } from '../robot/math.ts';
 import type { MjData, MjModel, Mujoco } from '../sim/mujoco.ts';
-import { objects, trays, type ObjectName, type TrayName } from '../sim/scene.ts';
+import { isItem, isPlace, type ItemName, type PlaceName } from '../sim/scene.ts';
 import { buildGeoms, setPose, type GeomView } from './meshes.ts';
 
-export type Pickable = ObjectName | TrayName;
+export type Pickable = ItemName | PlaceName;
 type BodyPoses = Map<string, { position: Vec3; rotation: number[] }>;
 
 const backdrop = 0xdfe5e8;
@@ -19,16 +19,14 @@ const tallestView = 38;
 const narrowestView = 46;
 const coverMargin = 40;
 const viewpoints = {
-  start: { position: new THREE.Vector3(-2.15, -1.6, 1.15), target: new THREE.Vector3(-0.24, 0, 0.36) },
-  top: { position: new THREE.Vector3(-0.253, 0, 2.7), target: new THREE.Vector3(-0.25, 0, 0) },
-  front: { position: new THREE.Vector3(-2.9, 0, 0.36), target: new THREE.Vector3(-0.24, 0, 0.36) },
-  side: { position: new THREE.Vector3(-0.3, -2.7, 0.36), target: new THREE.Vector3(-0.3, 0, 0.36) },
+  start: { position: new THREE.Vector3(-2.35, -1.7, 1.5), target: new THREE.Vector3(-0.24, 0.04, 0.24) },
+  top: { position: new THREE.Vector3(-0.253, 0.12, 3), target: new THREE.Vector3(-0.25, 0.12, 0) },
+  front: { position: new THREE.Vector3(-3.15, 0.12, 0.4), target: new THREE.Vector3(-0.24, 0.12, 0.4) },
+  side: { position: new THREE.Vector3(-0.25, -2.9, 0.4), target: new THREE.Vector3(-0.25, 0, 0.4) },
 };
 export type ViewName = keyof typeof viewpoints;
 
-
-const isPickable = (name: string): name is Pickable =>
-  (objects as readonly string[]).includes(name) || (trays as readonly string[]).includes(name);
+const isPickable = (name: string): name is Pickable => isItem(name) || isPlace(name);
 
 export class Viewer {
   readonly canvas: HTMLCanvasElement;

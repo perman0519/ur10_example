@@ -8,7 +8,7 @@ import { loadArmIk, type ArmPoses } from '../../src/robot/arm-ik.ts';
 import { fingertipRise, gripperAngle, gripperWidth } from '../../src/robot/gripper.ts';
 import { nameToId } from '../../src/sim/mujoco.ts';
 import { loadForNode } from './load.ts';
-import { mountMeshes, planningModel, trays } from '../../src/sim/scene.ts';
+import { mountMeshes, places, planningModel } from '../../src/sim/scene.ts';
 
 const largest = (a: ArrayLike<number>, b: ArrayLike<number>) =>
   Math.max(...Array.from(a, (value, index) => Math.abs(value - b[index])));
@@ -20,8 +20,8 @@ beforeAll(async () => {
   const { mujoco, files, armIk } = await loadForNode();
   mountMeshes(mujoco, files);
   const model = planningModel(mujoco, files);
-  for (const tray of trays) {
-    const body = nameToId(mujoco, model, 'BODY', tray);
+  for (const added of [...places, 'rack', 'shelf_profile_table']) {
+    const body = nameToId(mujoco, model, 'BODY', added);
     model.body_contype[body] = model.body_conaffinity[body] = 0;
     for (let geom = 0; geom < model.ngeom; ++geom)
       if (model.geom_bodyid[geom] === body) model.geom_contype[geom] = model.geom_conaffinity[geom] = 0;

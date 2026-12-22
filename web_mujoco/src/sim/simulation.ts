@@ -4,7 +4,10 @@ import { fingerJoints, gripperAngle, pad, widestGrip } from '../robot/gripper.ts
 import { column, rotateBack, subtract, type Vec3 } from '../robot/math.ts';
 import { home, jointNames, type Joints } from '../robot/ur10.ts';
 import { idToName, nameToId, type MjData, type MjModel, type Mujoco } from './mujoco.ts';
-import { objects, servo, trays, type ObjectName, type TrayName } from './scene.ts';
+import {
+  crates, crateSize, isRing, items, places, rackSize, rings, ringSize, servo, trays,
+  type CrateName, type ItemName, type ObjectName, type PlaceName, type RingName, type TrayName,
+} from './scene.ts';
 
 export interface Motion<Phase extends string = string> {
   path: Path;
@@ -18,6 +21,12 @@ export type Outcome = 'finished' | 'stopped';
 const gripperSpeed = 0.08;
 const stopTime = 0.25;
 const trayInside = { x: 0.11, y: 0.09, top: 0.035 } as const;
+const ringInside = { along: 0.03, rise: 0.01, lean: Math.sin((5 * Math.PI) / 180) } as const;
+
+export interface Slot {
+  position: Vec3;
+  rotation: number[];
+}
 
 export class Simulation {
   readonly model: MjModel;
@@ -28,10 +37,11 @@ export class Simulation {
   private readonly jointDof: number[];
   private readonly fingerAddress: number[];
   private readonly toolSite: number;
-  private readonly objectBody: Record<ObjectName, number>;
-  private readonly trayBody: Record<TrayName, number>;
+  private readonly itemBody: Record<ItemName, number>;
+  private readonly placeBody: Record<PlaceName, number>;
+  private readonly slotSites: Record<CrateName, number[]>;
   private readonly padGeoms: [number, number];
-  private readonly objectGeoms: number[];
+  private readonly itemGeoms: boolean[];
   private readonly geomLabels: string[];
   private readonly robotGeoms: boolean[];
   private command: number[] = [...home];
@@ -57,10 +67,14 @@ export class Simulation {
     this.toolSite = nameToId(mujoco, model, 'SITE', 'ur_rg2_tcp');
     const bodies = <Name extends string>(names: readonly Name[]) =>
       Object.fromEntries(names.map((name) => [name, nameToId(mujoco, model, 'BODY', name)])) as Record<Name, number>;
-    this.objectBody = bodies(objects);
-    this.trayBody = bodies(trays);
+    this.itemBody = bodies(items);
+    this.placeBody = bodies(places);
+    const siteNames = Array.from({ length: model.nsite }, (_, site) => idToName(mujoco, model, 'SITE', site));
+    this.slotSites = Object.fromEntries(crates.map((crate) =>
+      [crate, siteNames.flatMap((name, site) => (name.startsWith(`${crate}_slot_`) ? [site] : []))])) as Record<CrateName, number[]>;
     this.padGeoms = [nameToId(mujoco, model, 'GEOM', 'pad_left'), nameToId(mujoco, model, 'GEOM', 'pad_right')];
-    this.objectGeoms = objects.map((name) => nameToId(mujoco, model, 'GEOM', name));
+    const itemBodies = Object.values(this.itemBody);
+    this.itemGeoms = Array.from(model.geom_bodyid as Int32Array, (body) => itemBodies.includes(body));
     const bodyOf = (geom: number) => idToName(mujoco, model, 'BODY', model.geom_bodyid[geom]);
     this.robotGeoms = Array.from({ length: model.ngeom }, (_, geom) => bodyOf(geom).startsWith('ur_'));
     this.geomLabels = Array.from({ length: model.ngeom }, (_, geom) => {
@@ -187,24 +201,26 @@ export class Simulation {
     };
   }
 
-  objectBox(name: ObjectName): BoxPose {
-    const geom = this.model.body_geomadr[this.objectBody[name]];
+  objectBox(name: ItemName): BoxPose {
+    const pose = this.bodyPose(this.itemBody[name]);
+    if (isRing(name)) return { ...pose, halfSize: [ringSize.radius, ringSize.radius, ringSize.thickness / 2] };
+    const geom = this.model.body_geomadr[this.itemBody[name]];
     const size = this.model.geom_size.subarray(3 * geom, 3 * geom + 3);
     const round = this.model.geom_type[geom] === this.mujoco.mjtGeom.mjGEOM_CYLINDER.value;
-    return { ...this.bodyPose(this.objectBody[name]), halfSize: round ? [size[0], size[0], size[1]] : [size[0], size[1], size[2]] };
+    return { ...pose, halfSize: round ? [size[0], size[0], size[1]] : [size[0], size[1], size[2]] };
   }
 
-  objectBoxes(): Record<ObjectName, BoxPose> {
-    return Object.fromEntries(objects.map((name) => [name, this.objectBox(name)])) as Record<ObjectName, BoxPose>;
+  objectBoxes(): Record<ItemName, BoxPose> {
+    return Object.fromEntries(items.map((name) => [name, this.objectBox(name)])) as Record<ItemName, BoxPose>;
   }
 
-  objectSpeed(name: ObjectName): number {
-    const dof = this.model.body_dofadr[this.objectBody[name]];
+  objectSpeed(name: ItemName): number {
+    const dof = this.model.body_dofadr[this.itemBody[name]];
     return Math.hypot(...this.data.qvel.subarray(dof, dof + 3));
   }
 
   tray(name: TrayName) {
-    return this.bodyPose(this.trayBody[name]);
+    return this.bodyPose(this.placeBody[name]);
   }
 
   trayOf(name: ObjectName): TrayName | null {
@@ -214,6 +230,53 @@ export class Simulation {
       const [x, y, z] = rotateBack(pose.rotation, subtract(position, pose.position));
       return Math.abs(x) < trayInside.x && Math.abs(y) < trayInside.y && z > 0 && z < trayInside.top + 0.02;
     }) ?? null;
+  }
+
+  private slots(crate: CrateName): Slot[] {
+    const { site_xpos, site_xmat } = this.data;
+    return this.slotSites[crate].map((site) => ({
+      position: [site_xpos[3 * site], site_xpos[3 * site + 1], site_xpos[3 * site + 2]],
+      rotation: Array.from(site_xmat.subarray(9 * site, 9 * site + 9)),
+    }));
+  }
+
+  private ringFrom(slot: Slot, name: RingName) {
+    const { position, rotation } = this.bodyPose(this.itemBody[name]);
+    const [along, side, height] = rotateBack(slot.rotation, subtract(position, slot.position));
+    const [, normal] = rotateBack(slot.rotation, column(rotation, 2));
+    return { along: Math.abs(along), side: Math.abs(side), rise: height - ringSize.radius, normal: Math.abs(normal) };
+  }
+
+  slotOf(name: RingName): { crate: CrateName; slot: number } | null {
+    for (const crate of crates) {
+      const slot = this.slots(crate).findIndex((each) => {
+        const { along, side, rise, normal } = this.ringFrom(each, name);
+        return along < ringInside.along && side < crateSize.slotPitch / 4 && Math.abs(rise) < ringInside.rise && Math.sqrt(1 - Math.min(1, normal) ** 2) < ringInside.lean;
+      });
+      if (slot >= 0) return { crate, slot };
+    }
+    return null;
+  }
+
+  freeSlots(crate: CrateName): Slot[] {
+    return this.slots(crate).filter((slot) => !rings.some((name) => {
+      const { along, side, rise } = this.ringFrom(slot, name);
+      return along < 2 * ringSize.radius && side < crateSize.slotPitch && rise < 2 * ringSize.radius;
+    }));
+  }
+
+  onRack(name: RingName): boolean {
+    const { x, y, top } = rackSize;
+    const [px, py, pz] = this.bodyPose(this.itemBody[name]).position;
+    return Math.abs(px - x.centre) < x.half && Math.abs(py - y.centre) < y.half && Math.abs(pz - top - ringSize.radius) < ringInside.rise;
+  }
+
+  crate(name: CrateName): { slots: Slot[]; top: number } {
+    return { slots: this.freeSlots(name), top: this.bodyPose(this.placeBody[name]).position[2] + crateSize.top };
+  }
+
+  placeOf(name: ItemName): PlaceName | null {
+    return isRing(name) ? this.slotOf(name)?.crate ?? null : this.trayOf(name);
   }
 
   private contactPairs(): [number, number][] {
@@ -229,15 +292,15 @@ export class Simulation {
     return pairs;
   }
 
-  touch(): { held: ObjectName | null; touching: string[] } {
+  touch(): { held: ItemName | null; touching: string[] } {
     const pairs = this.contactPairs();
     const touched = this.padGeoms.map((pad) =>
       new Set(pairs.filter((pair) => pair.includes(pad)).map(([a, b]) => this.geomLabels[a === pad ? b : a])));
-    const held = objects.find((name) => touched.every((labels) => labels.has(name))) ?? null;
+    const held = items.find((name) => touched.every((labels) => labels.has(name))) ?? null;
     const touching = new Set<string>();
     for (const [a, b] of pairs) {
       if (!this.robotGeoms[a] && !this.robotGeoms[b]) continue;
-      if (this.padGeoms.some((pad) => pad === a || pad === b) && this.objectGeoms.some((geom) => geom === a || geom === b)) continue;
+      if (this.padGeoms.some((pad) => pad === a || pad === b) && (this.itemGeoms[a] || this.itemGeoms[b])) continue;
       touching.add([this.geomLabels[a], this.geomLabels[b]].sort().join(' / '));
     }
     return { held, touching: [...touching] };

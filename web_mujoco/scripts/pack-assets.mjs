@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { parts as generated } from './parts.mjs';
 
 const web = dirname(dirname(fileURLToPath(import.meta.url)));
 const models = join(web, '..', 'models');
@@ -15,8 +16,8 @@ for (const folder of ['assets/ur10/visual', 'assets/ur10/collision', 'assets/rg2
 
 const parts = [];
 const index = [];
-for (const [path, name] of files) {
-  let bytes = await readFile(path);
+for (const [source, name] of [...files, ...generated]) {
+  let bytes = typeof source === 'string' ? await readFile(source) : source;
   if (name.endsWith('.xml')) bytes = Buffer.from(bytes.toString('utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/\n\s*\n/g, '\n'));
   parts.push(bytes);
   index.push([name, bytes.length]);

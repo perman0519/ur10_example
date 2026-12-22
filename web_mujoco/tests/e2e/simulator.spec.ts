@@ -42,9 +42,35 @@ const joints = (page: Page) => page.evaluate(() => window.ur10.simulation.joints
 const tcp = (page: Page) => page.evaluate(() => window.ur10.simulation.tool().position.map((value) => value * 1000));
 const place = (page: Page, name: string) => page.evaluate((id) => {
   const { simulation, viewer } = window.ur10;
-  const position = id.startsWith('tray') ? simulation.tray(id as 'tray_green').position : simulation.objectBox(id as 'cube').position;
-  return viewer.screenPosition(position);
+  const raised = (rise: number, [x, y, z]: number[]) => viewer.screenPosition([x, y, z + rise]);
+  if (id.startsWith('tray')) return raised(0, simulation.tray(id as 'tray_green').position);
+  if (id.startsWith('crate')) return raised(-0.2, [...simulation.freeSlots(id as 'crate_1')[0].position.slice(0, 2), simulation.crate(id as 'crate_1').top]);
+  return raised(id.startsWith('ring') ? 0.16 : 0, simulation.objectBox(id as 'cube').position);
 }, name);
+
+const recordDemo = (page: Page, item: string) => page.evaluate((name) => {
+  const { session, simulation } = window.ur10;
+  const record: Window['record'] = { phases: [], carried: [], highest: 0 };
+  const step = simulation.step.bind(simulation);
+  simulation.step = () => {
+    step();
+    const { phase } = session;
+    if (phase && phase !== record.phases.at(-1)) record.phases.push(phase);
+    if (phase === 'transfer') {
+      const { held } = simulation.touch();
+      if (!record.carried.includes(held)) record.carried.push(held);
+    }
+    record.highest = Math.max(record.highest, simulation.objectBox(name as 'cube').position[2]);
+  };
+  window.record = record;
+}, item);
+
+const demoRecord = async (page: Page) => {
+  await expect.poll(() => page.evaluate(() => window.record.phases.length > 0 && !window.ur10.session.busy),
+    { timeout: process.env.CI ? 200_000 : 45_000 }).toBe(true);
+  return page.evaluate(() => window.record);
+};
+const demoPhases = ['approach', 'descend', 'grasp', 'lift', 'transfer', 'lower', 'release', 'retreat', 'return'];
 
 const frames = (page: Page, count: number) => page.evaluate(async (wanted) => {
   for (let index = 0; index < wanted; ++index) await new Promise(requestAnimationFrame);
@@ -89,7 +115,7 @@ test('dragging the scene orbits the camera', async ({ page }) => {
 test('pick and place comes first and is selected', async ({ page }) => {
   await expect(page.locator('[role=tab] > span')).toHaveText(['Pick & Place', 'Joint', 'IK']);
   await expect(page.locator('#tab-pick')).toHaveAttribute('aria-selected', 'true');
-  await expect(message(page)).toHaveText('옮길 물체를 고르고 상자를 선택하세요.');
+  await expect(message(page)).toHaveText('옮길 물체를 고르고 놓을 상자를 선택하세요.');
   await expect(page.locator('#objects')).toBeVisible();
   await expect(page.locator('#execute')).toBeHidden();
 });
@@ -209,31 +235,50 @@ test('clicking an object and a tray runs the whole demo', async ({ page }) => {
   await page.mouse.click(cube.x, cube.y);
   await expect(page.locator('[data-name=cube]')).toHaveAttribute('aria-pressed', 'true');
   const tray = await place(page, 'tray_blue');
-  await page.evaluate(() => {
-    const { session, simulation } = window.ur10;
-    const record: Window['record'] = { phases: [], carried: [], highest: 0 };
-    const step = simulation.step.bind(simulation);
-    simulation.step = () => {
-      step();
-      const { phase } = session;
-      if (phase && phase !== record.phases.at(-1)) record.phases.push(phase);
-      if (phase === 'transfer') {
-        const { held } = simulation.touch();
-        if (!record.carried.includes(held)) record.carried.push(held);
-      }
-      record.highest = Math.max(record.highest, simulation.objectBox('cube').position[2]);
-    };
-    window.record = record;
-  });
+  await recordDemo(page, 'cube');
   await page.mouse.click(tray.x, tray.y);
-  await expect.poll(() => page.evaluate(() => window.record.phases.length > 0 && !window.ur10.session.busy),
-    { timeout: process.env.CI ? 200_000 : 40_000 }).toBe(true);
-  const { phases, carried, highest } = await page.evaluate(() => window.record);
-  expect(phases).toEqual(['approach', 'descend', 'grasp', 'lift', 'transfer', 'lower', 'release', 'retreat', 'return']);
+  const { phases, carried, highest } = await demoRecord(page);
+  expect(phases).toEqual(demoPhases);
   expect(carried).toEqual(['cube']);
   expect(highest).toBeGreaterThan(0.1);
   await expect(message(page)).toHaveText('빨간 큐브 → 파란 상자 배치 완료');
   await expect(page.locator('[data-name=cube] small')).toHaveText('파란 상자');
+});
+
+test('a ring goes from the rack into a free slot of a crate', async ({ page }) => {
+  const count = (name: string) => page.locator(`[data-name=${name}] small`);
+  await expect(count('ring')).toHaveText('랙에 5개');
+  await expect(count('crate_1')).toHaveText('빈칸 3개');
+  await expect(count('crate_2')).toHaveText('빈칸 2개');
+  const ring = await place(page, 'ring_3');
+  await page.mouse.click(ring.x, ring.y);
+  await expect(message(page)).toHaveText('3번 링을(를) 놓을 칸막이 상자를 선택하세요.');
+  await expect(page.locator('[data-name=ring]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-name=tray_blue]')).toBeDisabled();
+  await recordDemo(page, 'ring_3');
+  const crate = await place(page, 'crate_2');
+  await page.mouse.click(crate.x, crate.y);
+  const { phases, carried, highest } = await demoRecord(page);
+  await expect(message(page)).toHaveText('3번 링 → 칸막이 상자 2 빈칸에 삽입 완료');
+  expect(phases).toEqual(demoPhases);
+  expect(carried).toEqual(['ring_3']);
+  expect(highest).toBeGreaterThan(0.55);
+  await expect(count('ring')).toHaveText('랙에 4개');
+  await expect(count('crate_1')).toHaveText('빈칸 3개');
+  await expect(count('crate_2')).toHaveText('빈칸 1개');
+});
+
+test('small objects and rings offer only the places that fit', async ({ page }) => {
+  await page.keyboard.press('q');
+  for (const name of ['tray_green', 'tray_blue']) await expect(page.locator(`[data-name=${name}]`)).toBeEnabled();
+  for (const name of ['crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeDisabled();
+  await page.keyboard.press('o');
+  await expect(message(page)).toHaveText('1번 링을(를) 놓을 칸막이 상자를 선택하세요.');
+  for (const name of ['tray_green', 'tray_blue']) await expect(page.locator(`[data-name=${name}]`)).toBeDisabled();
+  for (const name of ['crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeEnabled();
+  await page.keyboard.press('f');
+  await pauseDuring(page, 'approach');
+  await expect(message(page)).toHaveText('1번 링 → 칸막이 상자 2');
 });
 
 test('the demo locks manual control and can be stopped', async ({ page }) => {
@@ -257,7 +302,7 @@ test('the phone layout fits and works @phone', async ({ page }) => {
   await page.tap('#tab-joint');
   for (const id of ['execute', 'pause', 'stop', 'home', 'reset']) await expect(page.locator(`#${id}`)).toBeInViewport({ ratio: 1 });
   await page.tap('#tab-pick');
-  for (const name of ['cube', 'cylinder', 'block', 'tray_green', 'tray_blue']) await expect(page.locator(`[data-name=${name}]`)).toBeInViewport({ ratio: 1 });
+  for (const name of ['cube', 'cylinder', 'block', 'ring', 'tray_green', 'tray_blue', 'crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeInViewport({ ratio: 1 });
   await page.tap('[data-name=cylinder]');
   await page.tap('[data-name=tray_green]');
   await expect(message(page)).toHaveText('노란 원기둥 → 초록 상자 배치 완료', { timeout: process.env.CI ? 200_000 : 30_000 });
@@ -290,7 +335,7 @@ test('the drawer slides down on a phone and leaves the 3D view usable @phone', a
   const cube = await place(page, 'cube');
   expect(cube.y).toBeGreaterThan(openTop);
   await page.touchscreen.tap(cube.x, cube.y);
-  await expect(message(page)).toHaveText('빨간 큐브을(를) 놓을 상자를 선택하세요.');
+  await expect(message(page)).toHaveText('빨간 큐브을(를) 놓을 초록·파란 상자를 선택하세요.');
   const tray = await place(page, 'tray_green');
   await page.touchscreen.tap(tray.x, tray.y);
   await expect(page.locator('#phase')).toHaveText('접근');
@@ -390,7 +435,7 @@ test('r resets the view, also with a Korean input method', async ({ page }) => {
 
 test('top, front and side views look along the axes', async ({ page }) => {
   const project = (positions: number[][]) => page.evaluate((list) => list.map((position) => window.ur10.viewer.screenPosition(position)), positions);
-  const [origin, x, y, z] = [[-0.3, 0, 0.36], [-0.1, 0, 0.36], [-0.3, 0.2, 0.36], [-0.3, 0, 0.56]];
+  const [origin, x, y, z] = [[-0.25, 0.12, 0.4], [-0.05, 0.12, 0.4], [-0.25, 0.32, 0.4], [-0.25, 0.12, 0.6]];
   const views = [
     { key: 'z', name: 'top', x: [0, -1], y: [-1, 0], z: [0, 0] },
     { key: 'x', name: 'front', x: [0, 0], y: [-1, 0], z: [0, -1] },
@@ -419,7 +464,7 @@ test.describe('in English', () => {
       return texts.join('\n').match(/.*[\uac00-\ud7a3].*/g)?.filter((line) => !/^한국어/.test(line)) ?? [];
     });
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(message(page)).toHaveText('Choose an object, then choose a tray.');
+    await expect(message(page)).toHaveText('Choose an object, then choose where it goes.');
     for (const tab of ['#tab-ik', '#tab-joint', '#tab-pick']) {
       await page.click(tab);
       expect(await hangul()).toEqual([]);

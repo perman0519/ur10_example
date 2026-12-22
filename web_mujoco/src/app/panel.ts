@@ -1,6 +1,6 @@
 import { matrixFromRpy, rpyFromMatrix, type Vec3 } from '../robot/math.ts';
 import { degrees, jointLabels, radians } from '../robot/ur10.ts';
-import { objects, trays, type ObjectName, type TrayName } from '../sim/scene.ts';
+import { accepts, isCrate, isRing, objects, places, rings, type ObjectName, type PlaceName } from '../sim/scene.ts';
 import type { Mode, Session } from './session.ts';
 import { phaseSteps, type PageText, type Words } from './text.ts';
 
@@ -8,8 +8,10 @@ const element = <Type extends HTMLElement>(id: string) => document.getElementByI
 const setText = (node: HTMLElement, text: string) => {
   if (node.textContent !== text) node.textContent = text;
 };
-const swatches: Record<ObjectName | TrayName, string> = {
-  cube: '#e34a33', cylinder: '#f2b329', block: '#855ccc', tray_green: '#2e9e6b', tray_blue: '#336bc7',
+type Choice = ObjectName | 'ring' | PlaceName;
+const swatches: Record<Choice, string> = {
+  cube: '#e34a33', cylinder: '#f2b329', block: '#855ccc', ring: '#45474f',
+  tray_green: '#2e9e6b', tray_blue: '#336bc7', crate_1: '#1a3ddb', crate_2: '#1a3ddb',
 };
 const poseFields = [['X', 'mm'], ['Roll', '°'], ['Y', 'mm'], ['Pitch', '°'], ['Z', 'mm'], ['Yaw', '°']] as const;
 const tenths = (value: number) => (Math.round(value * 10) / 10 || 0).toFixed(1);
@@ -24,7 +26,7 @@ export class Panel {
   private readonly sliders: { range: HTMLInputElement; number: HTMLInputElement; track: HTMLElement }[] = [];
   private readonly poseInputs: HTMLInputElement[] = [];
   private readonly width = element<HTMLInputElement>('width');
-  private readonly choices = new Map<ObjectName | TrayName, HTMLButtonElement>();
+  private readonly choices = new Map<Choice, HTMLButtonElement>();
   private readonly tabs = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
 
   constructor(session: Session, words: Words, onGizmoMode: (mode: 'translate' | 'rotate') => void) {
@@ -62,7 +64,8 @@ export class Panel {
     this.sliders.forEach(({ number }, joint) => (number.ariaLabel = words.jointAngle(`J${joint + 1} ${jointLabels[joint]}`)));
     this.poseInputs.forEach((input, index) => (input.ariaLabel = words.goalField(poseNames[index])));
     for (const name of objects) setText(this.choices.get(name)!.querySelector('span')!, words.objects[name]);
-    for (const name of trays) setText(this.choices.get(name)!.querySelector('span')!, words.trays[name]);
+    setText(this.choices.get('ring')!.querySelector('span')!, words.ring);
+    for (const name of places) setText(this.choices.get(name)!.querySelector('span')!, words.trays[name]);
     this.update();
   }
 
@@ -111,7 +114,7 @@ export class Panel {
   }
 
   private buildChoices() {
-    const add = (name: ObjectName | TrayName, parent: string, action: () => void) => {
+    const add = (name: Choice, parent: string, action: () => void) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.name = name;
@@ -121,7 +124,8 @@ export class Panel {
       this.choices.set(name, button);
     };
     for (const name of objects) add(name, 'objects', () => this.session.selectObject(name));
-    for (const name of trays) add(name, 'trays', () => void this.session.deliver(name));
+    add('ring', 'objects', () => this.session.selectObject(this.session.nextRing));
+    for (const name of places) add(name, 'trays', () => void this.session.deliver(name));
   }
 
   update() {
@@ -173,7 +177,15 @@ export class Panel {
       const tray = simulation.trayOf(name);
       setText(button.querySelector('small')!, tray ? words.trays[tray] : simulation.objectBox(name).position[2] > -0.1 ? words.onTable : words.onFloor);
     }
-    for (const name of trays) this.choices.get(name)!.disabled = !session.selected || session.busy || paused;
+    const { selected } = session;
+    const ring = this.choices.get('ring')!;
+    ring.setAttribute('aria-pressed', String(selected !== null && isRing(selected)));
+    setText(ring.querySelector('small')!, words.ringsLeft(rings.filter((name) => simulation.onRack(name)).length));
+    for (const name of places) {
+      const button = this.choices.get(name)!;
+      button.disabled = !selected || !accepts(name, selected) || session.busy || paused;
+      if (isCrate(name)) setText(button.querySelector('small')!, words.freeSlots(simulation.freeSlots(name).length));
+    }
 
     const phase = session.phase;
     const label = element('phase');
