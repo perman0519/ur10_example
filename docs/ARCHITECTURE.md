@@ -302,7 +302,7 @@ ur10_example/
 
 | Path | What it is |
 |---|---|
-| `ros2_ws/build`, `ros2_ws/install` | ROS build. C++ nodes built 2026-12-18 or earlier; `object_classifier` was rebuilt on 2026-12-22 with the uncommitted wrist-depth work |
+| `ros2_ws/build`, `ros2_ws/install` | ROS build. C++ nodes built 2026-12-18 or earlier; `object_classifier` was rebuilt on 2026-12-22 with the wrist-depth code |
 | `ros2_ws/build/opencv_abi` | OpenCV 4.6 development files used to build `usb_cam` |
 | `.venv-fusion/` | Classifier Python environment |
 | `out/mujoco-jetson/` | `build/` (operator programs, rebuilt 2026-12-22) and `venv/` (MuJoCo). `*.old-20261222` folders are the previous source copy and build and can be deleted |
@@ -907,7 +907,7 @@ C++ for everything that runs in the loop, Python only for tracking, training and
 - Hand teleoperation on real hardware is untested; follow the checklist in [HAND_JETSON.md](HAND_JETSON.md).
 - Remote branch `feature/dual-camera-fusion` holds an unmerged experimental fusion node.
 
-### Wrist depth, added on 2026-12-22 (not committed yet)
+### Wrist depth, added on 2026-12-22
 
 The classifier measures each object in the wrist picture with the depth stream (since 2026-12-22, `wrist_depth.cpp`). It fits the table plane in the same depth picture, so it works without the robot. The result is `depth` in `/wrist/objects/labels`. **Robot motion does not use it yet.**
 
