@@ -302,7 +302,7 @@ ur10_example/
 
 | Path | What it is |
 |---|---|
-| `ros2_ws/build`, `ros2_ws/install` | ROS build. C++ nodes built 2026-12-18 |
+| `ros2_ws/build`, `ros2_ws/install` | ROS build. C++ nodes built 2026-12-18 or earlier; `object_classifier` was rebuilt on 2026-12-22 with the uncommitted wrist-depth work |
 | `ros2_ws/build/opencv_abi` | OpenCV 4.6 development files used to build `usb_cam` |
 | `.venv-fusion/` | Classifier Python environment |
 | `out/mujoco-jetson/` | `build/` (operator programs, rebuilt 2026-12-22) and `venv/` (MuJoCo). `*.old-20261222` folders are the previous source copy and build and can be deleted |
@@ -666,7 +666,7 @@ cmake -S mac/cpp -B out/mujoco-test -DUR10_ROS2=ON -DBUILD_TESTING=ON \
 cmake --build out/mujoco-test --parallel 2 && ctest --test-dir out/mujoco-test --output-on-failure
 ```
 
-On 2026-12-22 all of these passed on the Jetson: 67 ROS tests, 56/56 operator-program tests, and `python3 -m unittest discover -s mac/hand_tracking` (5 tests). A clean build of the three packages takes 10-16 minutes with the camera stack running. The C++ nodes installed in `ros2_ws/install` date from 2026-12-18 and there are later commits under `ros2_ws/src`; whether they differ in behaviour was not checked, so rebuild once before relying on a recent change.
+On 2026-12-22 all of these passed on the Jetson: 67 ROS tests, 56/56 operator-program tests, and `python3 -m unittest discover -s mac/hand_tracking` (5 tests). A clean build of the three packages takes 10-16 minutes with the camera stack running. Most C++ nodes installed in `ros2_ws/install` date from 2026-12-18 or earlier and there are later commits under `ros2_ws/src`; whether they differ in behaviour was not checked, so rebuild once before relying on a recent change.
 
 ### 10.3 Mock testing
 
@@ -885,7 +885,7 @@ C++ for everything that runs in the loop, Python only for tracking, training and
 
 ### Traps
 
-- **OpenCV mix.** JetPack installed OpenCV 4.8 development files, ROS `cv_bridge` uses Ubuntu 4.6. **Always pass `-DOpenCV_DIR=$OPENCV46`** (see [10.1](#101-rebuild-after-a-change)). Without it `ur10_vision` and `ur10_classifier` build and pass their tests but link OpenCV 4.6 **and** 4.8 at once (the linker warns `may conflict`). The installed binaries of 2026-12-18 use 4.6 only.
+- **OpenCV mix.** JetPack installed OpenCV 4.8 development files, ROS `cv_bridge` uses Ubuntu 4.6. **Always pass `-DOpenCV_DIR=$OPENCV46`** (see [10.1](#101-rebuild-after-a-change)). A build from an **empty** build folder without it succeeds and passes the tests but links OpenCV 4.6 **and** 4.8 at once (the linker warns `may conflict`). Incremental builds in the existing `ros2_ws/build` stayed on 4.6, as do the installed binaries. Check with `ldd <binary> | grep opencv_core`.
 - **Kernel updates can remove Wi-Fi** (hand-built DKMS driver). Check `dkms status` afterwards.
 - **8 GB of memory.** The full stack with RViz2 used about 5 GB. Build with `CMAKE_BUILD_PARALLEL_LEVEL=2`.
 - `run_vision.sh` does not limit ROS discovery to this machine, so its topics can be visible on the network. The robot command topic is limited by `run_robot.sh`.
