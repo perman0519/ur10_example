@@ -52,6 +52,7 @@ async function start() {
 
   let wanted: Goal | null = null;
   viewer.onGoal = (goal) => (wanted = goal);
+  viewer.canPick = () => session.mode === 'pick' && !session.busy;
   viewer.onPick = (name) => {
     if (name && (objects as readonly string[]).includes(name)) session.selectObject(name as ObjectName);
     else if (name && (trays as readonly string[]).includes(name)) void session.deliver(name as TrayName);
@@ -75,7 +76,6 @@ async function start() {
       showGhost ? planner.robot.bodyPoses(simulation.joints(), simulation.gripperGoal) : null,
       session.failure !== null);
     viewer.showGoal(session.mode === 'ik' && !session.busy ? session.goal : null);
-    viewer.picking = session.mode === 'pick' && !session.busy;
     viewer.highlight(session.selected, session.mode !== 'pick' || session.busy ? [] : session.selected ? trays : objects);
     if (session.plan !== shownPlan) {
       shownPlan = session.plan;
