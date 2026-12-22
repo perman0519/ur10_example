@@ -4,6 +4,7 @@ import { interpolate } from '../../src/planning/spline.ts';
 import { matrixFromRpy, rpyFromMatrix } from '../../src/robot/math.ts';
 import { home, radians } from '../../src/robot/ur10.ts';
 import { setPose } from '../../src/view/meshes.ts';
+import { ko } from '../../src/app/text.ts';
 import { createCell, distance, type Cell } from './setup.ts';
 
 let cell: Cell;
@@ -77,7 +78,7 @@ describe('joint mode', () => {
     run(0.2);
     expect(session.busy).toBe(false);
     expect(session.failure).toMatchObject({ reason: 'collision', phase: 'move' });
-    expect(session.message.text).toContain('가는 길에 충돌');
+    expect(session.message.say(ko)).toContain('가는 길에 충돌');
     expect(distance(simulation.joints(), home)).toBeLessThan(1e-3);
   });
 
@@ -141,7 +142,7 @@ describe('ik mode', () => {
     session.setMode('ik');
     const rotation = matrixFromRpy(Math.PI, 0, 0);
     expect(session.setGoal({ position: [-2.5, 0, 0.5], rotation })).toBe('unreachable');
-    expect(session.message.text).toContain('도달할 수 없는');
+    expect(session.message.say(ko)).toContain('도달할 수 없는');
     session.execute();
     expect(session.busy).toBe(false);
     session.goalToCurrent();

@@ -2,7 +2,7 @@ import { matrixFromRpy, rpyFromMatrix, type Vec3 } from '../robot/math.ts';
 import { degrees, jointLabels, radians } from '../robot/ur10.ts';
 import { objects, trays, type ObjectName, type TrayName } from '../sim/scene.ts';
 import type { Mode, Session } from './session.ts';
-import { objectText, pairsText, phaseSteps, phaseText, trayText } from './text.ts';
+import { phaseSteps, type PageText, type Words } from './text.ts';
 
 const element = <Type extends HTMLElement>(id: string) => document.getElementById(id) as Type;
 const setText = (node: HTMLElement, text: string) => {
@@ -19,6 +19,7 @@ const poseNames = ['X', 'Y', 'Z', 'Roll', 'Pitch', 'Yaw'];
 
 export class Panel {
   readonly ghost = element<HTMLInputElement>('ghost');
+  words: Words;
   private readonly session: Session;
   private readonly sliders: { range: HTMLInputElement; number: HTMLInputElement; track: HTMLElement }[] = [];
   private readonly poseInputs: HTMLInputElement[] = [];
@@ -26,16 +27,13 @@ export class Panel {
   private readonly choices = new Map<ObjectName | TrayName, HTMLButtonElement>();
   private readonly tabs = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
 
-  constructor(session: Session, onGizmoMode: (mode: 'translate' | 'rotate') => void) {
+  constructor(session: Session, words: Words, onGizmoMode: (mode: 'translate' | 'rotate') => void) {
     this.session = session;
+    this.words = words;
     this.buildSliders();
     this.buildPose();
     this.buildChoices();
-    for (const { label } of phaseSteps) {
-      const item = document.createElement('li');
-      item.textContent = label;
-      element('steps').append(item);
-    }
+    element('steps').append(...phaseSteps.map(() => document.createElement('li')));
     for (const tab of this.tabs) tab.addEventListener('click', () => this.change(() => session.setMode(tab.dataset.mode as Mode)));
     element('execute').addEventListener('click', () => this.change(() => session.execute()));
     element('pause').addEventListener('click', () => this.change(() => session.setPaused(!session.paused)));
@@ -50,6 +48,22 @@ export class Panel {
         for (const other of gizmos) other.setAttribute('aria-pressed', String(other === button));
         onGizmoMode(button.dataset.gizmo as 'translate' | 'rotate');
       });
+    this.translate(words);
+  }
+
+  translate(words: Words) {
+    this.words = words;
+    document.documentElement.lang = words.language;
+    document.title = words.page.title;
+    for (const node of document.querySelectorAll<HTMLElement>('[data-text]')) setText(node, words.page[node.dataset.text as PageText]);
+    for (const node of document.querySelectorAll<HTMLElement>('[data-label]')) node.ariaLabel = words.page[node.dataset.label as PageText];
+    setText(element('language').querySelector('span')!, words.language === 'ko' ? 'EN' : '한국어');
+    [...element('steps').children].forEach((item, index) => (item.textContent = words.steps[index]));
+    this.sliders.forEach(({ number }, joint) => (number.ariaLabel = words.jointAngle(`J${joint + 1} ${jointLabels[joint]}`)));
+    this.poseInputs.forEach((input, index) => (input.ariaLabel = words.goalField(poseNames[index])));
+    for (const name of objects) setText(this.choices.get(name)!.querySelector('span')!, words.objects[name]);
+    for (const name of trays) setText(this.choices.get(name)!.querySelector('span')!, words.trays[name]);
+    this.update();
   }
 
   private change(action: () => void) {
@@ -65,7 +79,7 @@ export class Panel {
       const [low, high] = [Math.round(degrees(lower[joint])), Math.round(degrees(upper[joint]))];
       row.innerHTML = `
         <label for="slider-${joint}">J${joint + 1} ${label}</label>
-        <span class="number"><input id="value-${joint}" type="number" min="${low}" max="${high}" step="0.1" aria-label="J${joint + 1} ${label} 각도" /><span>°</span></span>
+        <span class="number"><input id="value-${joint}" type="number" min="${low}" max="${high}" step="0.1" /><span>°</span></span>
         <div class="track"><input id="slider-${joint}" type="range" min="${low}" max="${high}" step="0.5" /></div>`;
       element('sliders').append(row);
       const range = row.querySelector<HTMLInputElement>('[type=range]')!;
@@ -82,7 +96,7 @@ export class Panel {
     poseFields.forEach(([label, unit], position) => {
       const index = poseOrder[position];
       const row = document.createElement('label');
-      row.innerHTML = `${label}<span class="number"><input id="goal-${index}" type="number" step="${unit === 'mm' ? 5 : 1}" aria-label="목표 ${poseNames[index]}" /><span>${unit}</span></span>`;
+      row.innerHTML = `${label}<span class="number"><input id="goal-${index}" type="number" step="${unit === 'mm' ? 5 : 1}" /><span>${unit}</span></span>`;
       element('pose').append(row);
       const input = row.querySelector('input')!;
       input.addEventListener('change', () => {
@@ -97,21 +111,21 @@ export class Panel {
   }
 
   private buildChoices() {
-    const add = (name: ObjectName | TrayName, label: string, parent: string, action: () => void) => {
+    const add = (name: ObjectName | TrayName, parent: string, action: () => void) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.name = name;
-      button.innerHTML = `<i style="--swatch:${swatches[name]}"></i><span>${label}</span><small></small>`;
+      button.innerHTML = `<i style="--swatch:${swatches[name]}"></i><span></span><small></small>`;
       button.addEventListener('click', () => this.change(action));
       element(parent).append(button);
       this.choices.set(name, button);
     };
-    for (const name of objects) add(name, objectText[name], 'objects', () => this.session.selectObject(name));
-    for (const name of trays) add(name, trayText[name], 'trays', () => void this.session.deliver(name));
+    for (const name of objects) add(name, 'objects', () => this.session.selectObject(name));
+    for (const name of trays) add(name, 'trays', () => void this.session.deliver(name));
   }
 
   update() {
-    const { session } = this;
+    const { session, words } = this;
     const { simulation, mode, activity, paused } = session;
     const manual = mode !== 'pick';
     for (const tab of this.tabs) {
@@ -130,11 +144,11 @@ export class Panel {
     element<HTMLButtonElement>('home').disabled = session.busy || paused;
     const pause = element('pause');
     pause.setAttribute('aria-pressed', String(paused));
-    setText(pause, paused ? '재개' : '일시정지');
+    setText(pause.querySelector('span')!, paused ? words.page.resume : words.page.pause);
 
     const message = element('message');
     message.dataset.tone = session.message.tone;
-    setText(message, session.message.text);
+    setText(message, session.message.say(words));
 
     const joints = simulation.joints();
     const { lower, upper } = session.planner.robot;
@@ -157,7 +171,7 @@ export class Panel {
       const button = this.choices.get(name)!;
       button.setAttribute('aria-pressed', String(session.selected === name));
       const tray = simulation.trayOf(name);
-      setText(button.querySelector('small')!, tray ? trayText[tray] : simulation.objectBox(name).position[2] > -0.1 ? '작업대' : '바닥');
+      setText(button.querySelector('small')!, tray ? words.trays[tray] : simulation.objectBox(name).position[2] > -0.1 ? words.onTable : words.onFloor);
     }
     for (const name of trays) this.choices.get(name)!.disabled = !session.selected || session.busy || paused;
 
@@ -165,10 +179,10 @@ export class Panel {
     const label = element('phase');
     label.dataset.phase = phase ?? '';
     label.dataset.activity = activity;
-    setText(label, paused ? `일시정지${phase ? ` (${phaseText[phase]})` : ''}` : activity === 'planning' ? '경로 계획' : phase ? phaseText[phase] : '대기');
+    setText(label, paused ? words.paused(phase) : activity === 'planning' ? words.planning : phase ? words.phases[phase] : words.idle);
     const steps = element('steps');
     steps.hidden = manual;
-    const current = activity === 'demo' && phase ? phaseSteps.findIndex(({ phases }) => phases.includes(phase)) : -1;
+    const current = activity === 'demo' && phase ? phaseSteps.findIndex((phases) => phases.includes(phase)) : -1;
     [...steps.children].forEach((item, index) => {
       (item as HTMLElement).dataset.state = current < 0 ? '' : index < current ? 'done' : index === current ? 'now' : '';
     });
@@ -176,7 +190,7 @@ export class Panel {
     const { held, touching } = simulation.touch();
     const contact = element('contact');
     contact.dataset.tone = touching.length ? 'alert' : 'ok';
-    setText(contact, touching.length ? `충돌 ${pairsText(touching)}` : held ? `${objectText[held]} 파지` : '없음');
+    setText(contact, touching.length ? words.collision(touching) : held ? words.holding(held) : words.noContact);
 
     const { position, rotation } = simulation.tool();
     const rpy = rpyFromMatrix(rotation).map(degrees);

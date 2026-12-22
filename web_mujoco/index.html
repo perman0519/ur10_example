@@ -11,19 +11,27 @@
   </head>
   <body>
     <main class="app" id="app" data-ready="false">
-      <section class="stage" aria-label="3D 화면">
+      <section class="stage" data-label="stage">
         <div class="view" id="view"></div>
         <header class="title">
-          <h1>UR10 웹 시뮬레이터</h1>
-          <p>MuJoCo WASM 물리 · 실물 로봇과 연결되지 않습니다</p>
+          <h1 data-text="title"></h1>
+          <p data-text="subtitle"></p>
         </header>
         <dl class="status">
-          <div><dt>동작</dt><dd id="phase" data-phase="">대기</dd></div>
-          <div><dt>접촉</dt><dd id="contact" data-tone="ok">없음</dd></div>
+          <div><dt data-text="phase"></dt><dd id="phase" data-phase=""></dd></div>
+          <div><dt data-text="contact"></dt><dd id="contact" data-tone="ok"></dd></div>
           <div><dt>FPS</dt><dd id="fps">–</dd></div>
-          <div><dt>배속</dt><dd id="speed">–</dd></div>
+          <div><dt data-text="speed"></dt><dd id="speed">–</dd></div>
         </dl>
-        <button class="camera" id="camera" type="button">시점 초기화</button>
+        <div class="corner">
+          <button id="language" type="button" data-label="switchLanguage"><span></span></button>
+          <div class="views segments" role="group" data-label="views">
+            <button type="button" data-view="top"><span data-text="topView"></span></button>
+            <button type="button" data-view="front"><span data-text="frontView"></span></button>
+            <button type="button" data-view="side"><span data-text="sideView"></span></button>
+          </div>
+          <button id="camera" type="button" data-view="start"><span data-text="camera"></span></button>
+        </div>
         <div class="readout" id="readout">
           <table>
             <caption>TCP</caption>
@@ -34,7 +42,7 @@
             </tbody>
           </table>
           <table>
-            <caption>관절</caption>
+            <caption data-text="joints"></caption>
             <tbody>
               <tr><th scope="row">J1</th><td id="joint-0"></td><th scope="row">J4</th><td id="joint-3"></td></tr>
               <tr><th scope="row">J2</th><td id="joint-1"></td><th scope="row">J5</th><td id="joint-4"></td></tr>
@@ -44,62 +52,65 @@
         </div>
       </section>
 
-      <aside class="panel" aria-label="제어 패널">
-        <div class="tabs" role="tablist" aria-label="제어 모드">
-          <button type="button" role="tab" id="tab-joint" data-mode="joint" aria-controls="mode-joint">Joint</button>
-          <button type="button" role="tab" id="tab-ik" data-mode="ik" aria-controls="mode-ik">IK</button>
-          <button type="button" role="tab" id="tab-pick" data-mode="pick" aria-controls="mode-pick">Pick &amp; Place</button>
-        </div>
+      <aside class="panel" id="panel" data-label="panel">
+        <button class="grip" id="grip" type="button" aria-controls="drawer" data-label="drawer"></button>
+        <div class="drawer" id="drawer">
+          <div class="tabs" id="tabs" role="tablist" data-label="modes">
+            <button type="button" role="tab" id="tab-pick" data-mode="pick" aria-controls="mode-pick"><span>Pick &amp; Place</span></button>
+            <button type="button" role="tab" id="tab-joint" data-mode="joint" aria-controls="mode-joint"><span>Joint</span></button>
+            <button type="button" role="tab" id="tab-ik" data-mode="ik" aria-controls="mode-ik"><span>IK</span></button>
+          </div>
 
-        <div class="body">
-          <fieldset class="mode" id="mode-joint" role="tabpanel" aria-labelledby="tab-joint">
-            <div id="sliders"></div>
-            <p class="hint"><span class="tick" aria-hidden="true"></span>눈금은 현재 관절값입니다.</p>
-          </fieldset>
+          <div class="body">
+            <fieldset class="mode" id="mode-joint" role="tabpanel" aria-labelledby="tab-joint" hidden>
+              <div id="sliders"></div>
+              <p class="hint"><span class="tick" aria-hidden="true"></span><span data-text="actualTick"></span></p>
+            </fieldset>
 
-          <fieldset class="mode" id="mode-ik" role="tabpanel" aria-labelledby="tab-ik" hidden>
-            <div class="segments" role="group" aria-label="3D 핸들">
-              <button type="button" data-gizmo="translate" aria-pressed="true">이동 핸들</button>
-              <button type="button" data-gizmo="rotate" aria-pressed="false">회전 핸들</button>
-            </div>
-            <div class="pose" id="pose"></div>
-            <p class="hint">베이스 좌표계, 닫힌 손끝 기준. 회전은 Rz(Yaw)·Ry(Pitch)·Rx(Roll) 순서입니다.</p>
-            <button type="button" class="plain" id="goal-reset">목표를 현재 TCP로</button>
-          </fieldset>
+            <fieldset class="mode" id="mode-ik" role="tabpanel" aria-labelledby="tab-ik" hidden>
+              <div class="segments" role="group" data-label="handle">
+                <button type="button" data-gizmo="translate" aria-pressed="true"><span data-text="moveHandle"></span></button>
+                <button type="button" data-gizmo="rotate" aria-pressed="false"><span data-text="turnHandle"></span></button>
+              </div>
+              <div class="pose" id="pose"></div>
+              <p class="hint" data-text="frame"></p>
+              <button type="button" class="plain" id="goal-reset"><span data-text="goalReset"></span></button>
+            </fieldset>
 
-          <fieldset class="mode" id="mode-pick" role="tabpanel" aria-labelledby="tab-pick" hidden>
-            <h2>옮길 물체</h2>
-            <div class="choices" id="objects"></div>
-            <h2>놓을 상자</h2>
-            <div class="choices" id="trays"></div>
-            <p class="hint">3D 화면에서 직접 클릭해도 됩니다. 물체는 손가락과의 마찰만으로 들립니다.</p>
-          </fieldset>
-          <ol class="steps" id="steps" hidden></ol>
+            <fieldset class="mode" id="mode-pick" role="tabpanel" aria-labelledby="tab-pick">
+              <h2 data-text="objects"></h2>
+              <div class="choices" id="objects"></div>
+              <h2 data-text="trays"></h2>
+              <div class="choices" id="trays"></div>
+              <p class="hint" data-text="clickHint"></p>
+            </fieldset>
+            <ol class="steps" id="steps" hidden></ol>
 
-          <fieldset class="mode" id="gripper">
-            <div class="slider">
-              <label for="width">RG2 폭</label>
-              <output id="width-now"></output>
-              <div class="track"><input id="width" type="range" min="0" max="100" step="1" /></div>
-            </div>
-          </fieldset>
+            <fieldset class="mode" id="gripper">
+              <div class="slider">
+                <label for="width" data-text="width"></label>
+                <output id="width-now"></output>
+                <div class="track"><input id="width" type="range" min="0" max="100" step="1" /></div>
+              </div>
+            </fieldset>
 
-          <label class="check" id="ghost-row"><input type="checkbox" id="ghost" checked /> 목표 자세(ghost) 표시</label>
-          <a class="licenses" href="./generated/licenses.txt" target="_blank" rel="noopener">오픈소스 라이선스</a>
+            <label class="check" id="ghost-row"><input type="checkbox" id="ghost" checked /> <span data-text="ghost"></span></label>
+            <a class="licenses" href="./generated/licenses.txt" target="_blank" rel="noopener" data-text="licenses"></a>
+          </div>
         </div>
 
         <footer class="actions">
           <p class="message" id="message" role="status" aria-live="polite" data-tone="info"></p>
-          <button type="button" class="primary" id="execute">실행</button>
-          <button type="button" id="pause" aria-pressed="false">일시정지</button>
-          <button type="button" id="stop">중지</button>
-          <button type="button" id="home">Home</button>
-          <button type="button" id="reset">Reset</button>
+          <button type="button" class="primary" id="execute"><span data-text="execute"></span></button>
+          <button type="button" id="pause" aria-pressed="false"><span></span></button>
+          <button type="button" id="stop"><span data-text="stop"></span></button>
+          <button type="button" id="home"><span data-text="home"></span></button>
+          <button type="button" id="reset"><span data-text="reset"></span></button>
         </footer>
       </aside>
 
       <div class="loading" id="loading">
-        <p id="loading-text">불러오는 중</p>
+        <p id="loading-text"></p>
         <progress id="loading-bar" max="1" value="0"></progress>
       </div>
     </main>

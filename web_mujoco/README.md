@@ -6,9 +6,9 @@ UR10 CB3, OnRobot RG2, 프로파일 작업대를 브라우저에서 3D로 보고
 
 ![Pick & Place](docs/pick.jpg)
 
-| Joint | IK (막힌 목표) | 휴대폰 |
-|---|---|---|
-| ![Joint](docs/joint.jpg) | ![IK](docs/ik-blocked.jpg) | ![휴대폰](docs/phone.jpg) |
+| Joint | IK (막힌 목표) | 휴대폰 | 휴대폰, 패널을 내렸을 때 |
+|---|---|---|---|
+| ![Joint](docs/joint.jpg) | ![IK](docs/ik-blocked.jpg) | ![휴대폰](docs/phone.jpg) | ![패널을 내린 휴대폰](docs/phone-closed.jpg) |
 
 ## 실행
 
@@ -33,14 +33,36 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 
 | 모드 | 할 수 있는 일 |
 |---|---|
+| Pick & Place | 물체와 상자를 3D 화면이나 패널에서 고르면 접근 → 하강 → 파지 → 상승 → 이동 → 놓기 → 복귀를 실행합니다. |
 | Joint | 관절 6개와 RG2 폭을 슬라이더나 숫자로 조절합니다. 관절은 ghost로 미리 보고 **실행**을 눌러야 움직입니다. RG2 폭은 바로 적용됩니다. |
 | IK | 3D 핸들을 끌거나 XYZ/RPY를 입력합니다. 도달할 수 없거나 관절 제한을 넘거나 충돌하는 목표는 이유를 표시하고 실행을 막습니다. |
-| Pick & Place | 물체와 상자를 3D 화면이나 패널에서 고르면 접근 → 하강 → 파지 → 상승 → 이동 → 놓기 → 복귀를 실행합니다. |
 
 - **일시정지**는 물리를 그 순간 멈추고, **중지**는 검사한 경로 위에서 0.25초 동안 감속해 멈춥니다. **Reset**은 즉시 처음 상태로 돌립니다.
 - 데모가 도는 동안 수동 조작은 잠깁니다.
 - TCP는 기존 C++ 프로그램과 같이 **닫힌 손끝**(플랜지에서 231.2 mm)입니다. 그리퍼를 열면 손끝은 최대 55 mm 위로 올라갑니다.
 - 좌표는 로봇 베이스 기준입니다. 회전은 `Rz(Yaw)·Ry(Pitch)·Rx(Roll)`입니다.
+
+### 단축키
+
+각 버튼에 키가 표시됩니다(터치 화면과 좁은 창에서는 숨김). 한글 입력 상태에서도 동작하고, 숫자 칸에 입력하는 동안에는 `Esc`만 동작합니다.
+
+| 키 | 동작 | 키 | 동작 |
+|---|---|---|---|
+| `Space` | 일시정지 / 재개 | `1` `2` `3` | Pick & Place / Joint / IK |
+| `Esc` | 중지 | `Q` `W` `E` | 빨간 큐브 / 노란 원기둥 / 보라 블록 |
+| `Enter` | 실행 (Joint, IK) | `A` `S` | 초록 상자 / 파란 상자 |
+| `H` | Home | `G` `T` | 이동 핸들 / 회전 핸들 (IK) |
+| `0` | Reset | `L` | 한국어 / English |
+| `R` | 시점 초기화 | `Z` `X` `C` | 탑뷰 / 정면 / 옆면 |
+
+`Tab`으로 버튼을 옮겨 다니는 동안에는 `Space`와 `Enter`가 선택된 버튼을 누릅니다.
+
+정면은 물체와 상자가 놓인 쪽(-X)에서, 옆면은 거기서 90° 돌아간 -Y 쪽에서 로봇을 봅니다. 탑뷰는 정면에서 본 방향 그대로 위에서 내려다봅니다.
+
+### 언어와 휴대폰
+
+- 브라우저 언어가 한국어면 한국어, 아니면 영어로 시작합니다. 화면 위의 버튼으로 바꾸면 그 브라우저에 기억됩니다.
+- 휴대폰에서는 패널 위쪽 손잡이나 탭 줄을 아래로 밀면 패널이 접히고 3D 화면이 넓어집니다. 안내 문구와 일시정지·중지·Home·Reset은 남습니다. 접은 상태에서도 물체와 상자를 3D 화면에서 골라 옮길 수 있습니다.
 
 ### 파지는 실제 접촉으로 합니다
 
@@ -55,7 +77,7 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 | `src/sim/simulation.ts` | 2 ms 고정 timestep `mj_step`, 궤적 추종, 접촉 판정 |
 | `src/planning/` | 충돌 검사, 수치 IK, 보간, 경로 계획 |
 | `src/robot/arm-ik.ts`, `wasm/` | `mac/cpp/src/arm_ik.cpp`를 그대로 컴파일한 WASM |
-| `src/view/`, `src/app/` | Three.js 화면, 상태 관리, 패널 |
+| `src/view/`, `src/app/` | Three.js 화면, 상태 관리, 패널, 단축키, 한국어·영어 문구(`text.ts`) |
 
 물리는 `setInterval`에서 실제 시간만큼 고정 timestep으로 진행하고, 화면은 `requestAnimationFrame`에서 `geom_xpos`, `geom_xmat`을 읽기만 합니다.
 
@@ -84,7 +106,7 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 
 ## 검증 결과 (2026-12-22)
 
-환경: M1 Pro, macOS, Chromium 161, MuJoCo 4.0.1. 단위 테스트 30개와 브라우저 테스트 11개가 통과했습니다. 브라우저 테스트는 로컬 빌드, 소프트웨어 렌더링, GitHub Actions(Ubuntu, GPU 없음), 배포된 사이트에서 각각 실행했습니다. Safari, Firefox, 실제 휴대폰에서는 시험하지 않았습니다(휴대폰 화면은 Chromium의 Pixel 7 에뮬레이션).
+환경: M1 Pro, macOS, Chromium 161, MuJoCo 4.0.1. 단위 테스트 30개와 브라우저 테스트 19개가 통과했습니다. 브라우저 테스트는 로컬 빌드, 소프트웨어 렌더링, GitHub Actions(Ubuntu, GPU 없음), 배포된 사이트에서 각각 실행했습니다. Safari, Firefox, 실제 휴대폰에서는 시험하지 않았습니다(휴대폰 화면은 Chromium의 Pixel 7 에뮬레이션).
 
 ### native C++과 비교
 
@@ -132,6 +154,7 @@ fork한 저장소에서는 먼저 Settings → Pages → Source를 **GitHub Acti
 
 - `into_box.cpp`의 **물체를 세워 좁은 상자에 넣기**는 없습니다. 웹 데모는 위에서 잡아 낮은 상자에 내려놓습니다. 이 동작은 기존 `mujoco_control --into-box`로 미리 볼 수 있습니다.
 - 카메라 인식, 손동작 제어, 실물 로봇 미러링은 없습니다. 기존 `mac/`, `linux/` 프로그램을 쓰세요.
+- 파지하는 약 2초 사이에 중지하면 손끝이 물체나 작업대에 너무 가까워 Home이 거부될 수 있습니다. Joint 모드에서 RG2를 연 뒤 Home을 누르거나 Reset을 누르세요.
 - 기울어진 물체는 잡지 않습니다. 물체가 넘어지거나 떨어지면 Reset을 누르세요.
 - 우회 경로는 위의 네 가지뿐입니다. 갈 수 있는 길이 있어도 거부할 수 있습니다.
 - `workspace.xml`의 방 벽은 넣지 않았습니다. **웹에서 통과한 경로가 실제 작업 공간에서 안전하다는 뜻이 아닙니다.**
