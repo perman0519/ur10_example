@@ -39,7 +39,7 @@ export class Viewer {
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private hovered: Pickable | null = null;
   private pressed: { x: number; y: number } | null = null;
-  picking = false;
+  canPick: () => boolean = () => false;
 
   constructor(container: HTMLElement, mujoco: Mujoco, model: MjModel) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -97,10 +97,10 @@ export class Viewer {
     this.canvas.addEventListener('pointerup', (event) => {
       const moved = this.pressed ? Math.hypot(event.clientX - this.pressed.x, event.clientY - this.pressed.y) : Infinity;
       this.pressed = null;
-      if (this.picking && moved < 6) this.onPick(this.pickAt(event));
+      if (this.canPick() && moved < 6) this.onPick(this.pickAt(event));
     });
     this.canvas.addEventListener('pointermove', (event) => {
-      if (event.pointerType !== 'touch') this.hovered = this.picking && !this.pressed ? this.pickAt(event) : null;
+      if (event.pointerType !== 'touch') this.hovered = this.canPick() && !this.pressed ? this.pickAt(event) : null;
       this.canvas.style.cursor = this.hovered ? 'pointer' : 'grab';
     });
     new ResizeObserver(() => this.resize(container)).observe(container);
@@ -166,6 +166,9 @@ export class Viewer {
   }
 
   resetCamera() {
+    this.orbit.enableDamping = false;
+    this.orbit.update();
+    this.orbit.enableDamping = true;
     this.camera.position.copy(viewpoint.position);
     this.orbit.target.copy(viewpoint.target);
     this.orbit.update();

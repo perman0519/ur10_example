@@ -7,13 +7,19 @@ import type { Viewer } from '../../src/view/viewer.ts';
 declare global {
   interface Window {
     ur10: { session: Session; simulation: Simulation; planner: Planner; viewer: Viewer };
+    record: { phases: string[]; carried: (string | null)[]; highest: number };
   }
 }
+
+const driverHint = /GL Driver Message \(OpenGL, Performance/;
 
 const test = base.extend<{ problems: string[] }>({
   problems: [async ({ page, baseURL }, use) => {
     const problems: string[] = [];
-    page.on('console', (message) => ['error', 'warning'].includes(message.type()) && problems.push(message.text()));
+    page.on('console', (message) => {
+      if (process.env.SOFTWARE_GL && driverHint.test(message.text())) return;
+      if (['error', 'warning'].includes(message.type())) problems.push(message.text());
+    });
     page.on('pageerror', (error) => problems.push(String(error)));
     page.on('websocket', (socket) => problems.push(`websocket ${socket.url()}`));
     page.on('request', (request) => {
@@ -40,6 +46,10 @@ const place = (page: Page, name: string) => page.evaluate((id) => {
   return viewer.screenPosition(position);
 }, name);
 
+const frames = (page: Page, count: number) => page.evaluate(async (wanted) => {
+  for (let index = 0; index < wanted; ++index) await new Promise(requestAnimationFrame);
+}, count);
+
 test('loads and renders in real time', async ({ page }) => {
   await page.waitForTimeout(1500);
   const picture = await page.locator('#view canvas').screenshot();
@@ -59,12 +69,15 @@ test('dragging the scene orbits the camera', async ({ page }) => {
   await page.mouse.down();
   await page.mouse.move(560, 190, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(500);
-  const after = await place(page, 'cube');
-  expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeGreaterThan(20);
+  const shift = async () => {
+    const now = await place(page, 'cube');
+    return Math.hypot(now.x - before.x, now.y - before.y);
+  };
+  await expect.poll(shift).toBeGreaterThan(20);
   await page.click('#camera');
-  const reset = await place(page, 'cube');
-  expect(Math.hypot(reset.x - before.x, reset.y - before.y)).toBeLessThan(2);
+  expect(await shift()).toBeLessThan(2);
+  await frames(page, 3);
+  expect(await shift()).toBeLessThan(2);
 });
 
 test('joint mode moves the robot and the gripper', async ({ page }) => {
@@ -111,7 +124,7 @@ test('ik mode reaches typed coordinates', async ({ page }) => {
 test('the 3D handle moves the ik target', async ({ page }) => {
   await page.click('#tab-ik');
   await enter(page, '#goal-2', 400);
-  await page.waitForTimeout(300);
+  await frames(page, 2);
   const tip = (offset: number) => page.evaluate((rise) => {
     const { session, viewer } = window.ur10;
     const [x, y, z] = session.goal.position;
@@ -122,7 +135,7 @@ test('the 3D handle moves the ik target', async ({ page }) => {
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await frames(page, 2);
   const goal = await page.evaluate(() => window.ur10.session.goal.position.map((value) => value * 1000));
   expect(goal[2]).toBeLessThan(330);
   expect(goal[2]).toBeGreaterThan(270);
@@ -155,15 +168,19 @@ test('unreachable and colliding ik targets are refused', async ({ page }) => {
 test('pause freezes and reset restores immediately', async ({ page }) => {
   await page.locator('#slider-0').fill('60');
   await page.click('#execute');
-  await page.waitForTimeout(700);
-  await page.click('#pause');
+  await page.waitForFunction(() => {
+    const { progress } = window.ur10.simulation;
+    if (!progress || progress.time < 0.3 * progress.duration) return false;
+    document.getElementById('pause')!.click();
+    return true;
+  }, null, { polling: 5 });
   const frozen = await joints(page);
   expect(frozen[0]).toBeGreaterThan(-20);
+  expect(frozen[0]).toBeLessThan(50);
   await page.waitForTimeout(500);
   expect(await joints(page)).toEqual(frozen);
   await page.click('#pause');
-  await page.waitForTimeout(400);
-  expect((await joints(page))[0]).toBeGreaterThan(frozen[0]);
+  await expect.poll(async () => (await joints(page))[0]).toBeGreaterThan(frozen[0] + 1);
   await page.click('#reset');
   expect((await joints(page))[0]).toBeCloseTo(-20, 2);
   await expect(page.locator('#phase')).toHaveText('대기');
@@ -175,20 +192,28 @@ test('clicking an object and a tray runs the whole demo', async ({ page }) => {
   await page.mouse.click(cube.x, cube.y);
   await expect(page.locator('[data-name=cube]')).toHaveAttribute('aria-pressed', 'true');
   const tray = await place(page, 'tray_blue');
+  await page.evaluate(() => {
+    const { session, simulation } = window.ur10;
+    const record: Window['record'] = { phases: [], carried: [], highest: 0 };
+    const step = simulation.step.bind(simulation);
+    simulation.step = () => {
+      step();
+      const { phase } = session;
+      if (phase && phase !== record.phases.at(-1)) record.phases.push(phase);
+      if (phase === 'transfer') {
+        const { held } = simulation.touch();
+        if (!record.carried.includes(held)) record.carried.push(held);
+      }
+      record.highest = Math.max(record.highest, simulation.objectBox('cube').position[2]);
+    };
+    window.record = record;
+  });
   await page.mouse.click(tray.x, tray.y);
-  const seen: string[] = [];
-  let highest = 0;
-  await expect.poll(async () => {
-    const state = await page.evaluate(() => ({
-      phase: window.ur10.session.phase, height: window.ur10.simulation.objectBox('cube').position[2],
-      held: window.ur10.simulation.touch().held, busy: window.ur10.session.busy,
-    }));
-    if (state.phase && state.phase !== seen.at(-1)) seen.push(state.phase);
-    if (state.phase === 'transfer') expect(state.held).toBe('cube');
-    highest = Math.max(highest, state.height);
-    return state.busy;
-  }, { timeout: process.env.CI ? 200_000 : 40_000, intervals: [100] }).toBe(false);
-  expect(seen).toEqual(['approach', 'descend', 'grasp', 'lift', 'transfer', 'lower', 'release', 'retreat', 'return']);
+  await expect.poll(() => page.evaluate(() => window.record.phases.length > 0 && !window.ur10.session.busy),
+    { timeout: process.env.CI ? 200_000 : 40_000 }).toBe(true);
+  const { phases, carried, highest } = await page.evaluate(() => window.record);
+  expect(phases).toEqual(['approach', 'descend', 'grasp', 'lift', 'transfer', 'lower', 'release', 'retreat', 'return']);
+  expect(carried).toEqual(['cube']);
   expect(highest).toBeGreaterThan(0.1);
   await expect(message(page)).toHaveText('빨간 큐브 → 파란 상자 배치 완료');
   await expect(page.locator('[data-name=cube] small')).toHaveText('파란 상자');
