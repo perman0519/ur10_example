@@ -13,7 +13,7 @@ export default defineConfig({
   timeout: process.env.CI ? 240_000 : 60_000,
   expect: { timeout: process.env.CI ? 60_000 : 10_000 },
   reporter: [['list']],
-  use: { baseURL: site ?? local, channel: 'chromium', launchOptions: { args: angle } },
+  use: { baseURL: site ?? local, locale: 'ko-KR', channel: 'chromium', launchOptions: { args: angle } },
   projects: [
     { name: 'desktop', use: { viewport: { width: 1360, height: 820 } }, grepInvert: /@phone/ },
     { name: 'phone', use: { ...devices['Pixel 7'], channel: 'chromium' }, grep: /@phone/ },

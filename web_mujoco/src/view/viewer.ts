@@ -15,7 +15,17 @@ const backdrop = 0xdfe5e8;
 const ghostFree = new THREE.Color(0x1fa566);
 const ghostBlocked = new THREE.Color(0xd63a2f);
 const highlight = new THREE.Color(0xffffff);
-const viewpoint = { position: new THREE.Vector3(-2.15, -1.6, 1.15), target: new THREE.Vector3(-0.24, 0.0, 0.36) };
+const tallestView = 38;
+const narrowestView = 46;
+const coverMargin = 40;
+const viewpoints = {
+  start: { position: new THREE.Vector3(-2.15, -1.6, 1.15), target: new THREE.Vector3(-0.24, 0, 0.36) },
+  top: { position: new THREE.Vector3(-0.253, 0, 2.7), target: new THREE.Vector3(-0.25, 0, 0) },
+  front: { position: new THREE.Vector3(-2.9, 0, 0.36), target: new THREE.Vector3(-0.24, 0, 0.36) },
+  side: { position: new THREE.Vector3(-0.3, -2.7, 0.36), target: new THREE.Vector3(-0.3, 0, 0.36) },
+};
+export type ViewName = keyof typeof viewpoints;
+
 
 const isPickable = (name: string): name is Pickable =>
   (objects as readonly string[]).includes(name) || (trays as readonly string[]).includes(name);
@@ -40,6 +50,8 @@ export class Viewer {
   private hovered: Pickable | null = null;
   private pressed: { x: number; y: number } | null = null;
   canPick: () => boolean = () => false;
+  private size = { width: 1, height: 1 };
+  private covered = 0;
 
   constructor(container: HTMLElement, mujoco: Mujoco, model: MjModel) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -50,7 +62,7 @@ export class Viewer {
     this.renderer.toneMappingExposure = 1.05;
     this.canvas = this.renderer.domElement;
     this.canvas.setAttribute('role', 'img');
-    this.canvas.setAttribute('aria-label', 'UR10 로봇과 작업대의 3D 화면');
+    this.canvas.dataset.label = 'view';
     container.append(this.canvas);
 
     this.scene.background = new THREE.Color(backdrop);
@@ -83,7 +95,7 @@ export class Viewer {
     this.orbit.minDistance = 0.4;
     this.orbit.maxDistance = 5;
     this.orbit.maxPolarAngle = Math.PI * 0.62;
-    this.resetCamera();
+    this.look('start');
 
     this.scene.add(this.handle);
     this.gizmo = new TransformControls(this.camera, this.canvas);
@@ -160,17 +172,36 @@ export class Viewer {
     const { clientWidth: width, clientHeight: height } = container;
     if (!width || !height) return;
     this.renderer.setSize(width, height);
-    this.camera.aspect = width / height;
-    this.camera.fov = width < height ? 50 : 38;
-    this.camera.updateProjectionMatrix();
+    this.size = { width, height };
+    this.frameView();
   }
 
-  resetCamera() {
+  cover(panel: DOMRect) {
+    const { left, right, bottom } = this.canvas.getBoundingClientRect();
+    const covered = panel.left < right - 1 && panel.right > left + 1 ? Math.max(0, bottom - panel.top) : 0;
+    if (covered === this.covered) return;
+    this.covered = covered;
+    this.frameView();
+  }
+
+  private frameView() {
+    const { width, height } = this.size;
+    const visible = Math.max(1, height - this.covered);
+    const fitWidth = 2 * Math.atan((Math.tan(THREE.MathUtils.degToRad(narrowestView) / 2) * visible) / width);
+    this.camera.fov = Math.max(tallestView, THREE.MathUtils.radToDeg(fitWidth));
+    this.camera.setViewOffset(width, visible, 0, 0, width, height);
+    this.renderer.setScissorTest(this.covered > 0);
+    const hidden = Math.max(0, this.covered - coverMargin);
+    this.renderer.setScissor(0, hidden, width, height - hidden);
+  }
+
+  look(view: ViewName) {
+    const { position, target } = viewpoints[view];
     this.orbit.enableDamping = false;
     this.orbit.update();
     this.orbit.enableDamping = true;
-    this.camera.position.copy(viewpoint.position);
-    this.orbit.target.copy(viewpoint.target);
+    this.camera.position.copy(position);
+    this.orbit.target.copy(target);
     this.orbit.update();
   }
 
@@ -233,7 +264,9 @@ export class Viewer {
 
   showTrail(points: Vec3[] | null) {
     this.trail.visible = points !== null;
-    if (points) this.trail.geometry.setFromPoints(points.map((point) => new THREE.Vector3(...point)));
+    if (!points) return;
+    this.trail.geometry.dispose();
+    this.trail.geometry = new THREE.BufferGeometry().setFromPoints(points.map((point) => new THREE.Vector3(...point)));
   }
 
   highlight(selected: Pickable | null, suggested: readonly string[]) {

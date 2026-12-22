@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { nameToId } from '../../src/sim/mujoco.ts';
 import { objects, trays, type ObjectName, type TrayName } from '../../src/sim/scene.ts';
+import { ko } from '../../src/app/text.ts';
 import { createCell, distance, type Cell } from './setup.ts';
 
 let cell: Cell;
@@ -17,7 +18,7 @@ async function deliver(name: ObjectName, tray: TrayName) {
   const { session, simulation, run, finish } = cell;
   session.selectObject(name);
   await session.deliver(tray);
-  expect(session.activity, session.message.text).toBe('demo');
+  expect(session.activity, session.message.say(ko)).toBe('demo');
   const start = simulation.objectBox(name).position[2];
   let highest = 0;
   let heldAll = true;
@@ -30,7 +31,7 @@ async function deliver(name: ObjectName, tray: TrayName) {
     const gap = distance(simulation.tool().position, simulation.objectBox(name).position);
     slip = Math.max(slip, Math.abs(gap - (grabbed ??= gap)));
   });
-  expect(session.message.tone, session.message.text).toBe('success');
+  expect(session.message.tone, session.message.say(ko)).toBe('success');
   expect(heldAll).toBe(true);
   expect(highest).toBeGreaterThan(0.1);
   expect(slip).toBeLessThan(2e-3);
@@ -61,7 +62,7 @@ describe('contact based pick and place', () => {
       await session.deliver('tray_blue');
       finish();
       expect(session.message.tone).toBe('error');
-      expect(session.message.text).toContain('파지 실패');
+      expect(session.message.say(ko)).toContain('파지 실패');
       expect(simulation.trayOf('cube')).toBeNull();
     } finally {
       model.geom_friction.set(friction);
@@ -76,7 +77,7 @@ describe('contact based pick and place', () => {
     session.selectObject('cube');
     await session.deliver('tray_blue');
     expect(session.activity).toBe('idle');
-    expect(session.message.text).toContain('기울어져');
+    expect(session.message.say(ko)).toContain('기울어져');
   });
 
   it('locks the manual controls while the demo runs and resets at once', async () => {

@@ -50,6 +50,12 @@ const frames = (page: Page, count: number) => page.evaluate(async (wanted) => {
   for (let index = 0; index < wanted; ++index) await new Promise(requestAnimationFrame);
 }, count);
 
+const pauseDuring = (page: Page, phase: string) => page.waitForFunction((wanted) => {
+  if (window.ur10.session.phase !== wanted) return false;
+  document.getElementById('pause')!.click();
+  return true;
+}, phase, { polling: 5 });
+
 test('loads and renders in real time', async ({ page }) => {
   await page.waitForTimeout(1500);
   const picture = await page.locator('#view canvas').screenshot();
@@ -80,7 +86,16 @@ test('dragging the scene orbits the camera', async ({ page }) => {
   expect(await shift()).toBeLessThan(2);
 });
 
+test('pick and place comes first and is selected', async ({ page }) => {
+  await expect(page.locator('[role=tab] > span')).toHaveText(['Pick & Place', 'Joint', 'IK']);
+  await expect(page.locator('#tab-pick')).toHaveAttribute('aria-selected', 'true');
+  await expect(message(page)).toHaveText('옮길 물체를 고르고 상자를 선택하세요.');
+  await expect(page.locator('#objects')).toBeVisible();
+  await expect(page.locator('#execute')).toBeHidden();
+});
+
 test('joint mode moves the robot and the gripper', async ({ page }) => {
+  await page.click('#tab-joint');
   await expect(page.locator('#execute')).toBeDisabled();
   await page.locator('#slider-0').fill('10');
   await enter(page, '#value-4', -75);
@@ -101,6 +116,7 @@ test('joint mode moves the robot and the gripper', async ({ page }) => {
 });
 
 test('joint limits are refused', async ({ page }) => {
+  await page.click('#tab-joint');
   await enter(page, '#value-2', 200);
   await expect(message(page)).toHaveText(/관절 제한/);
   await expect(message(page)).toHaveAttribute('data-tone', 'error');
@@ -166,6 +182,7 @@ test('unreachable and colliding ik targets are refused', async ({ page }) => {
 });
 
 test('pause freezes and reset restores immediately', async ({ page }) => {
+  await page.click('#tab-joint');
   await page.locator('#slider-0').fill('60');
   await page.click('#execute');
   await page.waitForFunction(() => {
@@ -223,7 +240,8 @@ test('the demo locks manual control and can be stopped', async ({ page }) => {
   await page.click('#tab-pick');
   await page.click('[data-name=block]');
   await page.click('[data-name=tray_green]');
-  await expect(page.locator('#phase')).toHaveText('접근');
+  await pauseDuring(page, 'approach');
+  await expect(page.locator('#phase')).toHaveText('일시정지 (접근)');
   await expect(page.locator('#tab-joint')).toBeDisabled();
   await expect(page.locator('#home')).toBeDisabled();
   await expect(page.locator('[data-name=cube]')).toBeDisabled();
@@ -236,10 +254,190 @@ test('the demo locks manual control and can be stopped', async ({ page }) => {
 
 test('the phone layout fits and works @phone', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.tap('#tab-joint');
   for (const id of ['execute', 'pause', 'stop', 'home', 'reset']) await expect(page.locator(`#${id}`)).toBeInViewport({ ratio: 1 });
   await page.tap('#tab-pick');
   for (const name of ['cube', 'cylinder', 'block', 'tray_green', 'tray_blue']) await expect(page.locator(`[data-name=${name}]`)).toBeInViewport({ ratio: 1 });
   await page.tap('[data-name=cylinder]');
   await page.tap('[data-name=tray_green]');
   await expect(message(page)).toHaveText('노란 원기둥 → 초록 상자 배치 완료', { timeout: process.env.CI ? 200_000 : 30_000 });
+});
+
+test('the drawer slides down on a phone and leaves the 3D view usable @phone', async ({ page }) => {
+  const client = await page.context().newCDPSession(page);
+  const swipe = async (from: { x: number; y: number }, distance: number) => {
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    for (let step = 1; step <= 8; ++step)
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x, y: from.y + (distance * step) / 8 }] });
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const middle = async (selector: string) => {
+    const box = (await page.locator(selector).boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const top = async () => (await page.locator('#panel').boundingBox())!.y;
+  const height = page.viewportSize()!.height;
+  const openTop = await top();
+  expect(openTop).toBeLessThan(0.5 * height);
+
+  await swipe(await middle('#grip'), 0.4 * height);
+  await expect(page.locator('#grip')).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(top).toBeGreaterThan(0.8 * height);
+  await expect(page.locator('#readout')).toBeHidden();
+  for (const id of ['message', 'pause', 'stop', 'home', 'reset']) await expect(page.locator(`#${id}`)).toBeInViewport({ ratio: 1 });
+
+  await frames(page, 3);
+  const cube = await place(page, 'cube');
+  expect(cube.y).toBeGreaterThan(openTop);
+  await page.touchscreen.tap(cube.x, cube.y);
+  await expect(message(page)).toHaveText('빨간 큐브을(를) 놓을 상자를 선택하세요.');
+  const tray = await place(page, 'tray_green');
+  await page.touchscreen.tap(tray.x, tray.y);
+  await expect(page.locator('#phase')).toHaveText('접근');
+  await page.tap('#stop');
+
+  await swipe(await middle('#grip'), -0.4 * height);
+  await expect(page.locator('#grip')).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(top).toBeCloseTo(openTop, 0);
+  await swipe(await middle('#tab-joint'), 0.4 * height);
+  await expect(page.locator('#grip')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#tab-pick')).toHaveAttribute('aria-selected', 'true');
+  await page.tap('#grip');
+  await expect(page.locator('#grip')).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(top).toBeCloseTo(openTop, 0);
+  await page.tap('#tab-joint');
+  await expect(page.locator('#tab-joint')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('keyboard shortcuts press the buttons that show them', async ({ page }) => {
+  const paused = page.locator('#pause');
+  await page.click('#tab-joint');
+  await page.locator('#slider-0').fill('30');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#phase')).toHaveText('이동');
+  await page.keyboard.press('Space');
+  await expect(paused).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
+  await expect(paused).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Escape');
+  await expect(message(page)).toHaveText('정지했습니다. 현재 자세를 유지합니다.');
+  await page.keyboard.press('0');
+  await expect(message(page)).toHaveText('초기 상태로 되돌렸습니다.');
+
+  await page.keyboard.press('3');
+  await expect(page.locator('#tab-ik')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('t');
+  await expect(page.locator('[data-gizmo=rotate]')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('1');
+  await page.keyboard.press('w');
+  await expect(page.locator('[data-name=cylinder]')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('a');
+  await pauseDuring(page, 'approach');
+  await expect(message(page)).toHaveText('노란 원기둥 → 초록 상자');
+  await page.keyboard.press('Escape');
+  await expect(message(page)).toHaveText('데모를 중지했습니다. 현재 자세를 유지합니다.');
+  await page.keyboard.press('h');
+  await expect(message(page)).toHaveText('목표 자세에 도착했습니다.');
+});
+
+test('space pauses even after a button was clicked, but not while tabbing', async ({ page }) => {
+  const paused = page.locator('#pause');
+  await page.click('[data-name=cube]');
+  await page.keyboard.press('Space');
+  await expect(paused).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-name=cube]')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
+  await expect(paused).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('[data-name=cube]').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('[data-name=cylinder]')).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.locator('[data-name=cylinder]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(paused).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('typing numbers does not trigger shortcuts', async ({ page }) => {
+  await page.click('#tab-joint');
+  await page.click('#value-0');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('10');
+  await expect(page.locator('#tab-joint')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+  await expect(message(page)).toHaveText('목표에 갈 수 있습니다. 실행을 누르세요.');
+  expect((await joints(page))[0]).toBeCloseTo(-20, 1);
+  await page.keyboard.press('Enter');
+  await expect(message(page)).toHaveText('목표 자세에 도착했습니다.');
+  await expect.poll(async () => (await joints(page))[0]).toBeCloseTo(10, 1);
+});
+
+test('r resets the view, also with a Korean input method', async ({ page }) => {
+  const before = await place(page, 'cube');
+  const shift = async () => {
+    const now = await place(page, 'cube');
+    return Math.hypot(now.x - before.x, now.y - before.y);
+  };
+  for (const key of ['r', 'ㄱ']) {
+    await page.mouse.move(700, 150);
+    await page.mouse.down();
+    await page.mouse.move(560, 190, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(shift).toBeGreaterThan(20);
+    await page.evaluate((pressed) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: pressed, code: 'KeyR', bubbles: true })), key);
+    await frames(page, 3);
+    expect(await shift()).toBeLessThan(2);
+  }
+});
+
+test('top, front and side views look along the axes', async ({ page }) => {
+  const project = (positions: number[][]) => page.evaluate((list) => list.map((position) => window.ur10.viewer.screenPosition(position)), positions);
+  const [origin, x, y, z] = [[-0.3, 0, 0.36], [-0.1, 0, 0.36], [-0.3, 0.2, 0.36], [-0.3, 0, 0.56]];
+  const views = [
+    { key: 'z', name: 'top', x: [0, -1], y: [-1, 0], z: [0, 0] },
+    { key: 'x', name: 'front', x: [0, 0], y: [-1, 0], z: [0, -1] },
+    { key: 'c', name: 'side', x: [1, 0], y: [0, 0], z: [0, -1] },
+  ];
+  for (const press of [(view: (typeof views)[number]) => page.keyboard.press(view.key), (view: (typeof views)[number]) => page.click(`[data-view=${view.name}]`)])
+    for (const view of views) {
+      await press(view);
+      const [from, ...tips] = await project([origin, x, y, z]);
+      tips.forEach((tip, axis) => {
+        const [right, down] = [view.x, view.y, view.z][axis];
+        const [dx, dy] = [tip.x - from.x, tip.y - from.y];
+        if (right || down) expect(dx * right + dy * down).toBeGreaterThan(40);
+        expect(Math.abs(right ? dy : dx)).toBeLessThan(3);
+        if (!right && !down) expect(Math.abs(dy)).toBeLessThan(3);
+      });
+    }
+});
+
+test.describe('in English', () => {
+  test.use({ locale: 'en-US' });
+
+  test('the browser language decides and the choice is remembered', async ({ page }) => {
+    const hangul = () => page.evaluate(() => {
+      const texts = [document.title, document.body.innerText, ...[...document.querySelectorAll('[aria-label]')].map((node) => node.ariaLabel)];
+      return texts.join('\n').match(/.*[\uac00-\ud7a3].*/g)?.filter((line) => !/^한국어/.test(line)) ?? [];
+    });
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(message(page)).toHaveText('Choose an object, then choose a tray.');
+    for (const tab of ['#tab-ik', '#tab-joint', '#tab-pick']) {
+      await page.click(tab);
+      expect(await hangul()).toEqual([]);
+    }
+    await page.click('#tab-ik');
+    await enter(page, '#goal-0', -2200);
+    await expect(message(page)).toHaveText(/^Target out of reach \(\d+ mm short\)$/);
+    await page.click('#language');
+    await expect(message(page)).toHaveText(/^도달할 수 없는 목표입니다 \(\d+ mm 부족\)$/);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
+    await page.reload();
+    await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+    await expect(page).toHaveTitle('UR10 웹 시뮬레이터');
+    await page.keyboard.press('l');
+    await expect(page).toHaveTitle('UR10 Web Simulator');
+    await page.click('[data-name=cube]');
+    await page.click('[data-name=tray_blue]');
+    await expect(message(page)).toHaveText('Red cube → blue tray');
+    await expect(message(page)).toHaveText('Red cube placed in the blue tray.', { timeout: process.env.CI ? 200_000 : 40_000 });
+  });
 });

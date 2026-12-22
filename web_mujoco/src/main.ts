@@ -2,7 +2,10 @@ import loadMujoco from '@mujoco/mujoco';
 import mujocoWasm from '@mujoco/mujoco/mujoco.wasm?url';
 import armIkWasm from '../wasm/arm_ik.wasm?url';
 import { Panel } from './app/panel.ts';
+import { Drawer } from './app/drawer.ts';
 import { Session } from './app/session.ts';
+import { registerShortcuts } from './app/shortcuts.ts';
+import { en, ko, preferredWords, rememberLanguage } from './app/text.ts';
 import { Planner, type Goal, type Plan } from './planning/planner.ts';
 import { PlanningRobot } from './planning/planning-robot.ts';
 import { interpolate } from './planning/spline.ts';
@@ -10,11 +13,12 @@ import { loadArmIk } from './robot/arm-ik.ts';
 import { download, unpackAssets } from './sim/assets.ts';
 import { mountMeshes, objects, physicsModel, planningModel, trays, type ObjectName, type TrayName } from './sim/scene.ts';
 import { Simulation } from './sim/simulation.ts';
-import { Viewer } from './view/viewer.ts';
+import { Viewer, type ViewName } from './view/viewer.ts';
 
 const loading = document.getElementById('loading')!;
 const loadingText = document.getElementById('loading-text')!;
 const loadingBar = document.getElementById('loading-bar') as HTMLProgressElement;
+const words = preferredWords();
 const painted = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
 
 function webgl2(): boolean {
@@ -22,8 +26,8 @@ function webgl2(): boolean {
 }
 
 async function start() {
-  if (!webgl2()) throw new Error('이 브라우저는 WebGL2를 지원하지 않습니다.');
-  loadingText.textContent = '물리 엔진과 로봇 모델을 내려받는 중';
+  if (!webgl2()) throw new Error(words.noWebgl);
+  loadingText.textContent = words.downloading;
   const progress = [0, 0];
   const track = (index: number) => (fraction: number) => {
     progress[index] = fraction;
@@ -34,7 +38,7 @@ async function start() {
     download(`${import.meta.env.BASE_URL}generated/models.bin`, track(1)),
     download(armIkWasm, () => {}),
   ]);
-  loadingText.textContent = '장면을 준비하는 중';
+  loadingText.textContent = words.preparing;
   await painted();
   const [mujoco, files, armPoses] = await Promise.all([loadMujoco({ wasmBinary }), unpackAssets(pack), loadArmIk(armIk)]);
   mountMeshes(mujoco, files);
@@ -43,11 +47,20 @@ async function start() {
   const planner = new Planner(new PlanningRobot(mujoco, planningModel(mujoco, files)), armPoses);
   const session = new Session(simulation, planner);
   session.reset();
-  session.message = { tone: 'info', text: '슬라이더로 목표 자세를 정하고 실행을 누르세요.' };
+  session.message = session.guide();
 
   const viewer = new Viewer(document.getElementById('view')!, mujoco, model);
-  const panel = new Panel(session, (mode) => viewer.setGizmoMode(mode));
-  document.getElementById('camera')!.addEventListener('click', () => viewer.resetCamera());
+  const panel = new Panel(session, words, (mode) => viewer.setGizmoMode(mode));
+  const controls = document.getElementById('panel')!;
+  const grip = document.getElementById('grip') as HTMLButtonElement;
+  new Drawer(controls, grip, document.getElementById('drawer')!, [grip, document.getElementById('tabs')!, document.getElementById('message')!]);
+  document.getElementById('language')!.addEventListener('click', () => {
+    panel.translate(panel.words === ko ? en : ko);
+    rememberLanguage(panel.words.language);
+  });
+  registerShortcuts();
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-view]'))
+    button.addEventListener('click', () => viewer.look(button.dataset.view as ViewName));
   viewer.setGizmoMode('translate');
 
   let wanted: Goal | null = null;
@@ -84,6 +97,7 @@ async function start() {
         return planner.robot.tool();
       }));
     }
+    viewer.cover(controls.getBoundingClientRect());
     viewer.render(simulation.data);
     ++frames;
     if (now - refreshed > 80) {
@@ -108,5 +122,5 @@ start().catch((error: unknown) => {
   console.error(error);
   loading.dataset.failed = 'true';
   loadingBar.hidden = true;
-  loadingText.textContent = `시뮬레이터를 시작하지 못했습니다. ${error instanceof Error ? error.message : String(error)}`;
+  loadingText.textContent = words.startFailed(error instanceof Error ? error.message : String(error));
 });

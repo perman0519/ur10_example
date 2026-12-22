@@ -39,6 +39,9 @@ function material(model: MjModel, geom: number): THREE.MeshStandardMaterial {
   });
 }
 
+const tableBody = 'table_profile_table';
+const tableShade = 0.4;
+
 export function buildGeoms(mujoco: Mujoco, model: MjModel): GeomView[] {
   const cache = new Map<number, THREE.BufferGeometry>();
   const { mjGEOM_MESH, mjGEOM_BOX, mjGEOM_CYLINDER } = mujoco.mjtGeom;
@@ -59,7 +62,9 @@ export function buildGeoms(mujoco: Mujoco, model: MjModel): GeomView[] {
     const mesh = new THREE.Mesh(geometry, material(model, geom));
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
-    result.push({ geom, body: idToName(mujoco, model, 'BODY', model.geom_bodyid[geom]), mesh });
+    const body = idToName(mujoco, model, 'BODY', model.geom_bodyid[geom]);
+    if (body === tableBody) mesh.material.color.multiplyScalar(tableShade);
+    result.push({ geom, body, mesh });
   }
   return result;
 }

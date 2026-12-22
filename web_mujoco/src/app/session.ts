@@ -2,7 +2,7 @@ import type { Planner, Goal, Failure, Phase, PickPlan, Plan, Result, TargetSolut
 import { home, type Joints } from '../robot/ur10.ts';
 import type { ObjectName, TrayName } from '../sim/scene.ts';
 import type { Outcome, Simulation } from '../sim/simulation.ts';
-import { failureText, objectText, trayText } from './text.ts';
+import type { Words } from './text.ts';
 
 export type Mode = 'joint' | 'ik' | 'pick';
 export type Activity = 'idle' | 'planning' | 'manual' | 'demo';
@@ -10,17 +10,17 @@ export type Tone = 'info' | 'success' | 'error';
 
 export interface Message {
   tone: Tone;
-  text: string;
+  say: (words: Words) => string;
 }
 
 const longestCatchUp = 0.05;
 const cancelled = Symbol('cancelled');
 
 export class Session {
-  mode: Mode = 'joint';
+  mode: Mode = 'pick';
   activity: Activity = 'idle';
   paused = false;
-  message: Message = { tone: 'info', text: '슬라이더로 목표 자세를 정하고 실행을 누르세요.' };
+  message: Message = this.guide();
   target: number[];
   goal: Goal;
   failure: Failure | null = null;
@@ -92,16 +92,16 @@ export class Session {
     this.syncTarget();
     if (!demo) {
       this.message = outcome === 'finished'
-        ? { tone: 'success', text: '목표 자세에 도착했습니다.' }
-        : { tone: 'info', text: '정지했습니다. 현재 자세를 유지합니다.' };
+        ? { tone: 'success', say: (words) => words.arrived }
+        : { tone: 'info', say: (words) => words.stopped };
       return;
     }
-    const name = objectText[demo.plan.target];
-    if (demo.lost) this.message = { tone: 'error', text: `파지 실패: ${name}이(가) 손가락 사이에 없습니다.` };
-    else if (outcome === 'stopped') this.message = { tone: 'info', text: '데모를 중지했습니다. 현재 자세를 유지합니다.' };
-    else if (this.simulation.trayOf(demo.plan.target) === demo.tray && this.simulation.touch().held === null)
-      this.message = { tone: 'success', text: `${name} → ${trayText[demo.tray]} 배치 완료` };
-    else this.message = { tone: 'error', text: `배치 실패: ${name}이(가) ${trayText[demo.tray]} 안에 없습니다.` };
+    const { plan: { target }, tray, lost } = demo;
+    if (lost) this.message = { tone: 'error', say: (words) => words.lost(target) };
+    else if (outcome === 'stopped') this.message = { tone: 'info', say: (words) => words.demoStopped };
+    else if (this.simulation.trayOf(target) === tray && this.simulation.touch().held === null)
+      this.message = { tone: 'success', say: (words) => words.delivered(target, tray) };
+    else this.message = { tone: 'error', say: (words) => words.missed(target, tray) };
   }
 
   private refreshScene() {
@@ -117,19 +117,17 @@ export class Session {
     this.failure = null;
   }
 
+  guide(): Message {
+    const { mode } = this;
+    return { tone: 'info', say: (words) => words.guide[mode] };
+  }
+
   setMode(mode: Mode) {
     if (this.busy || mode === this.mode) return;
     this.mode = mode;
     this.selected = null;
     this.syncTarget();
-    this.message = {
-      tone: 'info',
-      text: {
-        joint: '슬라이더로 목표 자세를 정하고 실행을 누르세요.',
-        ik: '3D 핸들을 끌거나 좌표를 입력해 목표를 정하세요.',
-        pick: '옮길 물체를 고르고 상자를 선택하세요.',
-      }[mode],
-    };
+    this.message = this.guide();
   }
 
   setJoint(joint: number, value: number) {
@@ -156,20 +154,21 @@ export class Session {
   goalToCurrent() {
     if (this.busy) return;
     this.syncTarget();
-    this.message = { tone: 'info', text: '목표를 현재 TCP로 되돌렸습니다.' };
+    this.message = { tone: 'info', say: (words) => words.targetReset };
   }
 
   private describeTarget() {
-    this.message = this.failure
-      ? { tone: 'error', text: failureText(this.failure) }
-      : { tone: 'info', text: '목표에 갈 수 있습니다. 실행을 누르세요.' };
+    const { failure } = this;
+    this.message = failure
+      ? { tone: 'error', say: (words) => words.failure(failure) }
+      : { tone: 'info', say: (words) => words.targetFree };
   }
 
   setGripper(width: number): boolean {
     if (this.busy) return false;
     this.refreshScene();
     if (this.planner.checkTarget(this.simulation.commandedJoints, width)?.reason === 'low') {
-      this.message = { tone: 'error', text: '이 폭에서는 손끝이 작업대에 닿습니다.' };
+      this.message = { tone: 'error', say: (words) => words.fingersLow };
       return false;
     }
     this.simulation.setGripper(width);
@@ -184,7 +183,7 @@ export class Session {
     if (this.busy || this.paused) return;
     this.syncTarget();
     if (home.every((value, joint) => Math.abs(value - this.target[joint]) < 1e-6)) {
-      this.message = { tone: 'info', text: '이미 Home 자세입니다.' };
+      this.message = { tone: 'info', say: (words) => words.alreadyHome };
       return;
     }
     this.moveTo(home);
@@ -194,39 +193,39 @@ export class Session {
     this.refreshScene();
     const result = this.planner.planMove(this.simulation.commandedJoints, joints, this.simulation.gripperGoal);
     if (!result.ok) {
-      this.failure = result.failure;
-      this.message = { tone: 'error', text: `실행하지 않았습니다. ${failureText(result.failure)}` };
+      const { failure } = result;
+      this.failure = failure;
+      this.message = { tone: 'error', say: (words) => words.refused(failure) };
       return;
     }
     this.target = [...joints];
     this.plan = result.value;
     this.activity = 'manual';
-    this.message = { tone: 'info', text: '충돌 검사를 통과한 경로로 이동합니다.' };
+    this.message = { tone: 'info', say: (words) => words.moving };
     this.simulation.start(result.value);
   }
 
   selectObject(name: ObjectName | null) {
     if (this.busy || this.mode !== 'pick') return;
-    this.selected = this.selected === name ? null : name;
-    this.message = this.selected
-      ? { tone: 'info', text: `${objectText[this.selected]}을(를) 놓을 상자를 선택하세요.` }
-      : { tone: 'info', text: '옮길 물체를 고르고 상자를 선택하세요.' };
+    const selected = this.selected === name ? null : name;
+    this.selected = selected;
+    this.message = selected ? { tone: 'info', say: (words) => words.chooseTray(selected) } : this.guide();
   }
 
   async deliver(tray: TrayName) {
     const target = this.selected;
     if (this.busy || this.paused || this.mode !== 'pick') return;
     if (!target) {
-      this.message = { tone: 'info', text: '먼저 옮길 물체를 고르세요.' };
+      this.message = { tone: 'info', say: (words) => words.pickFirst };
       return;
     }
     if (this.simulation.touch().held) {
-      this.message = { tone: 'error', text: '그리퍼가 물체를 잡고 있습니다. Joint 모드에서 그리퍼를 먼저 여세요.' };
+      this.message = { tone: 'error', say: (words) => words.handsFull };
       return;
     }
     const generation = ++this.generation;
     this.activity = 'planning';
-    this.message = { tone: 'info', text: '충돌 없는 경로를 찾는 중입니다.' };
+    this.message = { tone: 'info', say: (words) => words.searching };
     const breathe = async () => {
       await new Promise<void>((resolve) => setTimeout(resolve));
       if (generation !== this.generation) throw cancelled;
@@ -244,13 +243,14 @@ export class Session {
     this.activity = 'idle';
     this.selected = null;
     if (!result.ok) {
-      this.message = { tone: 'error', text: `실행하지 않았습니다. ${failureText(result.failure)}` };
+      const { failure } = result;
+      this.message = { tone: 'error', say: (words) => words.refused(failure) };
       return;
     }
     this.plan = result.value;
     this.demo = { plan: result.value, tray, lost: false };
     this.activity = 'demo';
-    this.message = { tone: 'info', text: `${objectText[target]} → ${trayText[tray]}` };
+    this.message = { tone: 'info', say: (words) => words.delivering(target, tray) };
     this.simulation.start(result.value);
   }
 
@@ -258,7 +258,7 @@ export class Session {
     if (this.activity === 'planning') {
       ++this.generation;
       this.activity = 'idle';
-      this.message = { tone: 'info', text: '경로 계획을 취소했습니다.' };
+      this.message = { tone: 'info', say: (words) => words.planCancelled };
     }
     this.simulation.stop();
     this.paused = false;
@@ -278,7 +278,7 @@ export class Session {
     this.setPaused(false);
     this.simulation.reset();
     this.syncTarget();
-    this.message = { tone: 'info', text: '초기 상태로 되돌렸습니다.' };
+    this.message = { tone: 'info', say: (words) => words.restored };
   }
 
   get phase(): Phase | null {
