@@ -119,5 +119,65 @@
       <geom class="core" type="box" pos="0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
       <geom class="core" type="box" pos="-0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
     </body>
+    <body name="cube_2" gravcomp="1" sleep="never" pos="10 10 5" euler="0 0 0.25">
+      <freejoint/>
+      <geom name="cube_2" class="object" type="box" size="0.0225 0.0225 0.0225" mass="0.09" material="cube"/>
+    </body>
+    <body name="cube_3" gravcomp="1" sleep="never" pos="10.5 10 5" euler="0 0 0.25">
+      <freejoint/>
+      <geom name="cube_3" class="object" type="box" size="0.0225 0.0225 0.0225" mass="0.09" material="cube"/>
+    </body>
+    <body name="cylinder_2" gravcomp="1" sleep="never" pos="11 10 5">
+      <freejoint/>
+      <geom name="cylinder_2" class="object" type="cylinder" size="0.022 0.03" mass="0.09" material="cylinder"/>
+    </body>
+    <body name="cylinder_3" gravcomp="1" sleep="never" pos="11.5 10 5">
+      <freejoint/>
+      <geom name="cylinder_3" class="object" type="cylinder" size="0.022 0.03" mass="0.09" material="cylinder"/>
+    </body>
+    <body name="block_2" gravcomp="1" sleep="never" pos="12 10 5" euler="0 0 0.6">
+      <freejoint/>
+      <geom name="block_2" class="object" type="box" size="0.04 0.0175 0.02" mass="0.11" material="block"/>
+    </body>
+    <body name="block_3" gravcomp="1" sleep="never" pos="12.5 10 5" euler="0 0 0.6">
+      <freejoint/>
+      <geom name="block_3" class="object" type="box" size="0.04 0.0175 0.02" mass="0.11" material="block"/>
+    </body>
+    <body name="bear_brown_2" gravcomp="1" sleep="never" pos="13 10 5" euler="0 0 -0.75">
+      <freejoint/>
+      <geom name="bear_brown_2" type="box" contype="0" conaffinity="0" group="2" size="0.0318 0.03 0.075" mass="0"/>
+      <geom class="core" type="box" pos="0 0 0.02" size="0.023 0.018 0.0165" mass="0.018"/>
+      <geom class="core" type="cylinder" pos="0 0 0.043" size="0.014 0.008" mass="0.002"/>
+      <geom class="core" type="ellipsoid" pos="0 0 -0.03" size="0.021 0.018 0.026" mass="0.014"/>
+      <geom class="core" type="box" pos="0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
+      <geom class="core" type="box" pos="-0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
+    </body>
+    <body name="bear_brown_3" gravcomp="1" sleep="never" pos="13.5 10 5" euler="0 0 -0.75">
+      <freejoint/>
+      <geom name="bear_brown_3" type="box" contype="0" conaffinity="0" group="2" size="0.0318 0.03 0.075" mass="0"/>
+      <geom class="core" type="box" pos="0 0 0.02" size="0.023 0.018 0.0165" mass="0.018"/>
+      <geom class="core" type="cylinder" pos="0 0 0.043" size="0.014 0.008" mass="0.002"/>
+      <geom class="core" type="ellipsoid" pos="0 0 -0.03" size="0.021 0.018 0.026" mass="0.014"/>
+      <geom class="core" type="box" pos="0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
+      <geom class="core" type="box" pos="-0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
+    </body>
+    <body name="bear_white_2" gravcomp="1" sleep="never" pos="14 10 5" euler="0 0 -0.75">
+      <freejoint/>
+      <geom name="bear_white_2" type="box" contype="0" conaffinity="0" group="2" size="0.0318 0.03 0.075" mass="0"/>
+      <geom class="core" type="box" pos="0 0 0.02" size="0.023 0.018 0.0165" mass="0.018"/>
+      <geom class="core" type="cylinder" pos="0 0 0.043" size="0.014 0.008" mass="0.002"/>
+      <geom class="core" type="ellipsoid" pos="0 0 -0.03" size="0.021 0.018 0.026" mass="0.014"/>
+      <geom class="core" type="box" pos="0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
+      <geom class="core" type="box" pos="-0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
+    </body>
+    <body name="bear_white_3" gravcomp="1" sleep="never" pos="14.5 10 5" euler="0 0 -0.75">
+      <freejoint/>
+      <geom name="bear_white_3" type="box" contype="0" conaffinity="0" group="2" size="0.0318 0.03 0.075" mass="0"/>
+      <geom class="core" type="box" pos="0 0 0.02" size="0.023 0.018 0.0165" mass="0.018"/>
+      <geom class="core" type="cylinder" pos="0 0 0.043" size="0.014 0.008" mass="0.002"/>
+      <geom class="core" type="ellipsoid" pos="0 0 -0.03" size="0.021 0.018 0.026" mass="0.014"/>
+      <geom class="core" type="box" pos="0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
+      <geom class="core" type="box" pos="-0.0105 -0.002 -0.064" size="0.009 0.013 0.011" mass="0.008"/>
+    </body>
   </worldbody>
 </mujoco>

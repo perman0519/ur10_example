@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { BearName } from '../sim/scene.ts';
+import { objectKind, type BearKind, type BearName } from '../sim/scene.ts';
 import { addShells, beadMaterial, furMaterial, knitMaterial } from './fabric.ts';
 import type { Pinch } from './pinch.ts';
 
@@ -10,7 +10,7 @@ type Paint = (point: THREE.Vector3) => THREE.Color;
 const middle = 75;
 const colour = (hex: number) => new THREE.Color(hex);
 const [cream, white] = [colour(0xe9dac8), colour(0xeee8df)];
-const looks: Record<BearName, { coat: THREE.Color; muzzle: THREE.Color; lean: number }> = {
+const looks: Record<BearKind, { coat: THREE.Color; muzzle: THREE.Color; lean: number }> = {
   bear_brown: { coat: colour(0xc0906a), muzzle: cream, lean: 1 },
   bear_white: { coat: colour(0xc9bfb2), muzzle: colour(0xcdb08c), lean: -1 },
 };
@@ -45,7 +45,7 @@ const tails: Point[][] = [
 ];
 const hatTip = (lean: number): Point => [4 * lean, 6, 142.4];
 
-function fur(name: BearName): THREE.BufferGeometry {
+function fur(name: BearKind): THREE.BufferGeometry {
   const { coat, muzzle, lean } = looks[name];
   const plain = (shade: THREE.Color): Paint => () => shade;
   const both = (make: (side: number) => THREE.BufferGeometry) => [1, -1].map(make);
@@ -163,7 +163,8 @@ function beads(): THREE.BufferGeometry {
 }
 
 export function buildBear(name: BearName, pinch: Pinch): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] {
-  const body = new THREE.Mesh(fur(name), furMaterial(pinch));
+  const kind = objectKind(name) as BearKind;
+  const body = new THREE.Mesh(fur(kind), furMaterial(pinch));
   addShells(body);
-  return [body, new THREE.Mesh(mergeGeometries([...scarf(), ...hat(looks[name].lean)]), knitMaterial(pinch)), new THREE.Mesh(beads(), beadMaterial(pinch))];
+  return [body, new THREE.Mesh(mergeGeometries([...scarf(), ...hat(looks[kind].lean)]), knitMaterial(pinch)), new THREE.Mesh(beads(), beadMaterial(pinch))];
 }

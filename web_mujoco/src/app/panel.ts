@@ -1,6 +1,6 @@
 import { matrixFromRpy, rpyFromMatrix, type Vec3 } from '../robot/math.ts';
 import { degrees, jointLabels, radians } from '../robot/ur10.ts';
-import { accepts, isCrate, isPlate, kindOf, liesOnPedestal, lyingDisc, objects, places, plates, type ObjectName, type PlaceName, type PlateKind } from '../sim/scene.ts';
+import { accepts, isCrate, isObject, isPlate, kindOf, liesOnPedestal, lyingDisc, objectKind, objectKinds, objects, places, plates, type ObjectKind, type ObjectName, type PlaceName, type PlateKind } from '../sim/scene.ts';
 import type { Mode, Session } from './session.ts';
 import { phaseSteps, type PageText, type Words } from './text.ts';
 
@@ -10,7 +10,7 @@ const setText = (node: HTMLElement, text: string) => {
 };
 const plateKinds: readonly PlateKind[] = ['ring', 'disc'];
 type Choice = ObjectName | PlateKind | typeof lyingDisc | PlaceName;
-const swatches: Record<Choice, string> = {
+const swatches: Record<Exclude<Choice, ObjectName> | ObjectKind, string> = {
   cube: '#e34a33', cylinder: '#f2b329', block: '#855ccc', bear_brown: '#cf9f78', bear_white: '#f3ede2', ring: '#45474f', disc: '#78828f', disc_3: '#78828f',
   tray_green: '#2e9e6b', tray_blue: '#336bc7', crate_1: '#1a3ddb', crate_2: '#1a3ddb',
 };
@@ -28,6 +28,7 @@ export class Panel {
   private readonly poseInputs: HTMLInputElement[] = [];
   private readonly width = element<HTMLInputElement>('width');
   private readonly choices = new Map<Choice, HTMLButtonElement>();
+  private readonly adders = new Map<ObjectKind, HTMLButtonElement>();
   private readonly tabs = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
 
   constructor(session: Session, words: Words, onGizmoMode: (mode: 'translate' | 'rotate') => void) {
@@ -64,7 +65,8 @@ export class Panel {
     [...element('steps').children].forEach((item, index) => (item.textContent = words.steps[index]));
     this.sliders.forEach(({ number }, joint) => (number.ariaLabel = words.jointAngle(`J${joint + 1} ${jointLabels[joint]}`)));
     this.poseInputs.forEach((input, index) => (input.ariaLabel = words.goalField(poseNames[index])));
-    for (const name of objects) setText(this.choices.get(name)!.querySelector('span')!, words.objects[name]);
+    for (const name of objects) setText(this.choices.get(name)!.querySelector('span')!, words.objectName(name));
+    for (const kind of objectKinds) setText(this.adders.get(kind)!.querySelector('span')!, `+ ${words.objects[kind]}`);
     for (const kind of plateKinds) setText(this.choices.get(kind)!.querySelector('span')!, words.plates[kind]);
     setText(this.choices.get(lyingDisc)!.querySelector('span')!, words.objects[lyingDisc]);
     for (const name of places) setText(this.choices.get(name)!.querySelector('span')!, words.trays[name]);
@@ -120,7 +122,7 @@ export class Panel {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.name = name;
-      button.innerHTML = `<i style="--swatch:${swatches[name]}"></i><span></span><small></small>`;
+      button.innerHTML = `<i style="--swatch:${swatches[isObject(name) ? objectKind(name) : name]}"></i><span></span><small></small>`;
       button.addEventListener('click', () => this.change(action));
       element(parent).append(button);
       this.choices.set(name, button);
@@ -129,6 +131,16 @@ export class Panel {
     for (const kind of plateKinds) add(kind, 'objects', () => this.session.selectObject(this.session.nextPlate(kind)));
     add(lyingDisc, 'objects', () => this.session.selectObject(lyingDisc));
     for (const name of places) add(name, 'trays', () => void this.session.deliver(name));
+    for (const kind of objectKinds) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.add = kind;
+      button.innerHTML = `<i style="--swatch:${swatches[kind]}"></i><span></span>`;
+      button.addEventListener('click', () => this.change(() => this.session.addObject(kind)));
+      element('adders').append(button);
+      this.adders.set(kind, button);
+    }
+    element('remove').addEventListener('click', () => this.change(() => this.session.removeSelected()));
   }
 
   update() {
@@ -176,11 +188,15 @@ export class Panel {
 
     for (const name of objects) {
       const button = this.choices.get(name)!;
+      button.hidden = !simulation.isPresent(name);
       button.setAttribute('aria-pressed', String(session.selected === name));
       const tray = simulation.trayOf(name);
       setText(button.querySelector('small')!, tray ? words.trays[tray] : simulation.objectBox(name).position[2] > -0.1 ? words.onTable : words.onFloor);
     }
+    for (const kind of objectKinds)
+      this.adders.get(kind)!.disabled = !session.canArrange || objects.every((name) => objectKind(name) !== kind || simulation.isPresent(name));
     const { selected } = session;
+    element<HTMLButtonElement>('remove').disabled = !session.canArrange || !selected || !isObject(selected);
     const flat = this.choices.get(lyingDisc)!;
     flat.setAttribute('aria-pressed', String(selected === lyingDisc));
     const crate = simulation.slotOf(lyingDisc)?.crate;

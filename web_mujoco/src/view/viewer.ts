@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Goal } from '../planning/planner.ts';
 import type { Vec3 } from '../robot/math.ts';
 import type { MjData, MjModel, Mujoco } from '../sim/mujoco.ts';
-import { isItem, isPlace, type BearName, type ItemName, type PlaceName } from '../sim/scene.ts';
+import { bears, isItem, isPlace, type BearName, type ItemName, type PlaceName } from '../sim/scene.ts';
 import type { Display } from './display.ts';
 import { FurShells } from './fabric.ts';
 import { buildGeoms, setPose, type GeomView } from './meshes.ts';
@@ -63,6 +63,10 @@ export class Viewer {
   private hovered: Pickable | null = null;
   private pressed: { x: number; y: number } | null = null;
   canPick: () => boolean = () => false;
+  canMove: (name: Pickable) => boolean = () => false;
+  onMove: (name: Pickable, x: number, y: number) => void = () => {};
+  isShown: (body: string) => boolean = () => true;
+  private drag: { name: Pickable; pointer: number; plane: THREE.Plane; offset: THREE.Vector3; x: number; y: number; moved: boolean } | null = null;
   private size = { width: 1, height: 1 };
   private covered = 0;
   private sink = 0;
@@ -89,7 +93,7 @@ export class Viewer {
     this.addLights();
     this.addFloor();
 
-    this.pinches = { bear_brown: new Pinch(mujoco, model, 'bear_brown'), bear_white: new Pinch(mujoco, model, 'bear_white') };
+    this.pinches = Object.fromEntries(bears.map((name) => [name, new Pinch(mujoco, model, name)])) as Record<BearName, Pinch>;
     this.geoms = buildGeoms(mujoco, model, display, this.pinches);
     for (const { mesh, body } of this.geoms) {
       mesh.userData.name = body;
@@ -122,6 +126,10 @@ export class Viewer {
     this.scene.add(this.gizmo.getHelper());
     this.showGoal(null);
 
+    this.canvas.addEventListener('pointerdown', (event) => this.grab(event), { capture: true });
+    this.canvas.addEventListener('pointermove', (event) => this.pull(event));
+    for (const type of ['pointerup', 'pointercancel'] as const)
+      this.canvas.addEventListener(type, (event) => this.drop(event));
     this.canvas.addEventListener('pointerdown', (event) => (this.pressed = { x: event.clientX, y: event.clientY }));
     this.canvas.addEventListener('pointerup', (event) => {
       const moved = this.pressed ? Math.hypot(event.clientX - this.pressed.x, event.clientY - this.pressed.y) : Infinity;
@@ -134,6 +142,35 @@ export class Viewer {
     });
     new ResizeObserver(() => this.resize(container)).observe(container);
     this.resize(container);
+  }
+
+  private grab(event: PointerEvent) {
+    if (this.drag || !event.isPrimary || event.button !== 0 || !this.canPick()) return;
+    const hit = this.hit(event);
+    const name = hit?.object.userData.name;
+    if (!hit || !name || !this.canMove(name)) return;
+    const geom = this.geoms.find(({ mesh }) => mesh === hit.object)!;
+    const offset = new THREE.Vector3().setFromMatrixPosition(geom.mesh.matrix).sub(hit.point);
+    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -hit.point.z);
+    this.drag = { name, pointer: event.pointerId, plane, offset, x: event.clientX, y: event.clientY, moved: false };
+    this.orbit.enabled = false;
+    this.canvas.setPointerCapture(event.pointerId);
+  }
+
+  private pull(event: PointerEvent) {
+    const { drag } = this;
+    if (!drag || event.pointerId !== drag.pointer) return;
+    drag.moved ||= Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >= 6;
+    if (!drag.moved) return;
+    this.cast(event);
+    const point = this.raycaster.ray.intersectPlane(drag.plane, new THREE.Vector3());
+    if (point) this.onMove(drag.name, point.x + drag.offset.x, point.y + drag.offset.y);
+  }
+
+  private drop(event: PointerEvent) {
+    if (event.pointerId !== this.drag?.pointer) return;
+    this.drag = null;
+    this.orbit.enabled = true;
   }
 
   private addLights() {
@@ -230,13 +267,20 @@ export class Viewer {
     };
   }
 
-  pickAt({ clientX, clientY }: { clientX: number; clientY: number }): Pickable | null {
+  private cast({ clientX, clientY }: { clientX: number; clientY: number }) {
     const bounds = this.canvas.getBoundingClientRect();
     const point = new THREE.Vector2(
       ((clientX - bounds.left) / bounds.width) * 2 - 1, -((clientY - bounds.top) / bounds.height) * 2 + 1);
     this.raycaster.setFromCamera(point, this.camera);
-    const [hit] = this.raycaster.intersectObjects(this.geoms.map(({ mesh }) => mesh), false);
-    const name = hit?.object.userData.name;
+  }
+
+  private hit(event: { clientX: number; clientY: number }) {
+    this.cast(event);
+    return this.raycaster.intersectObjects(this.geoms.flatMap(({ mesh }) => (mesh.visible ? [mesh] : [])), false)[0];
+  }
+
+  pickAt(event: { clientX: number; clientY: number }): Pickable | null {
+    const name = this.hit(event)?.object.userData.name;
     return name && isPickable(name) ? name : null;
   }
 
@@ -327,7 +371,8 @@ export class Viewer {
 
   render(data: MjData) {
     const { xpos, xmat } = data;
-    for (const { id, local, mesh } of this.geoms) {
+    for (const { id, body, local, mesh } of this.geoms) {
+      mesh.visible = this.isShown(body);
       setPose(mesh.matrix, xpos, 3 * id, xmat, 9 * id);
       mesh.matrix.multiply(local);
       mesh.matrixWorldNeedsUpdate = true;

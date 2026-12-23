@@ -12,7 +12,7 @@ import { PlanningRobot } from './planning/planning-robot.ts';
 import { interpolate } from './planning/spline.ts';
 import { loadArmIk } from './robot/arm-ik.ts';
 import { download, unpackAssets } from './sim/assets.ts';
-import { accepts, isItem, isPlace, items, mountMeshes, physicsModel, places, planningModel } from './sim/scene.ts';
+import { accepts, isItem, isObject, isPlace, items, mountMeshes, physicsModel, places, planningModel } from './sim/scene.ts';
 import { Simulation } from './sim/simulation.ts';
 import { Tour } from './tour/tour.ts';
 import { isFirstVisit } from './tour/visits.ts';
@@ -73,6 +73,12 @@ async function start() {
   let wanted: Goal | null = null;
   viewer.onGoal = (goal) => (wanted = goal);
   viewer.canPick = () => session.mode === 'pick' && !session.locked;
+  viewer.canMove = (name) => isObject(name) && session.canArrange && simulation.isPresent(name);
+  viewer.onMove = (name, x, y) => {
+    if (isObject(name)) session.moveObject(name, x, y);
+    panel.update();
+  };
+  viewer.isShown = (body) => !isObject(body) || simulation.isPresent(body);
   viewer.onPick = (name) => {
     if (name && isItem(name)) session.selectObject(name);
     else if (name && isPlace(name)) void session.deliver(name);
@@ -83,8 +89,11 @@ async function start() {
   let frames = 0;
   let counted = performance.now();
   let refreshed = 0;
+  let due = 0;
   const frame = (now: number) => {
     requestAnimationFrame(frame);
+    if (now < due - 2) return;
+    due = Math.max(due + 1000 / 60, now);
     if (wanted) {
       session.setGoal(wanted);
       wanted = null;
