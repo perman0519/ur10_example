@@ -1,0 +1,3 @@
+.block h2 { margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+.block .check + .check { margin-top: 8px; }
+.credits { display: grid; gap: 8px; margin-top: auto; color: var(--muted); font-size: 11.5px; line-height: 1.45; }

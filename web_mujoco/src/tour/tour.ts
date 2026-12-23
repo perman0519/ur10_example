@@ -1,7 +1,8 @@
 import type { Drawer } from '../app/drawer.ts';
 import type { SavedSession, Session } from '../app/session.ts';
 import type { Language, Words } from '../app/text.ts';
-import type { CameraPose, Viewer } from '../view/viewer.ts';
+import type { CameraPose } from '../view/stage.ts';
+import type { Viewer } from '../view/viewer.ts';
 import { around, grow, intersect, type Box } from './boxes.ts';
 import { Overlay, type Content, type Spot } from './overlay.ts';
 import { steps, type Scene, type Step, type Target, type View } from './steps.ts';

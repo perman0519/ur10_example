@@ -3,8 +3,9 @@ import { Planner } from '../../src/planning/planner.ts';
 import { PlanningRobot } from '../../src/planning/planning-robot.ts';
 import { loadArmIk } from '../../src/robot/arm-ik.ts';
 import { loadForNode } from './load.ts';
-import { mountMeshes, physicsModel, planningModel } from '../../src/sim/scene.ts';
+import { physicsModel, planningModel } from '../../src/sim/scene.ts';
 import { Simulation } from '../../src/sim/simulation.ts';
+import { mountMeshes } from '../../src/sim/spec.ts';
 
 export async function createCell() {
   const { mujoco, files, armIk } = await loadForNode();

@@ -1,0 +1,132 @@
+<!--
+  MiR250. Meshes and joint positions: mir_description in github.com/DFKI-NI/mir_robot (BSD-3-Clause), see assets/mir250/LICENSE.
+  Origin = floor point under the middle of the drive axle, x = forward. Mass 94 kg (data sheet), placed low and slightly to the back as in the URDF.
+  Wheels, lamps and light strips are primitives. The treads touch the floor as spheres, so that a turning wheel rolls about one point. Visual geoms: group 2. Collision geoms: group 3.
+-->
+<mujoco model="mir250">
+  <compiler angle="radian" eulerseq="XYZ" autolimits="true" meshdir="assets/mir250"/>
+
+  <default>
+    <default class="visual">
+      <geom contype="0" conaffinity="0" group="2" mass="0"/>
+    </default>
+    <default class="collision">
+      <geom group="3" mass="0" rgba="0.9 0.3 0.3 0.4"/>
+    </default>
+    <default class="wheel">
+      <joint axis="0 1 0" armature="0.02" damping="0.05"/>
+    </default>
+    <default class="swivel">
+      <joint axis="0 0 1" armature="0.002" damping="0.05"/>
+    </default>
+  </default>
+
+  <asset>
+    <material name="mir_cover" rgba="0.165 0.172 0.186 1" specular="0.35"/>
+    <material name="mir_bumper" rgba="0.07 0.07 0.08 1" specular="0.1"/>
+    <material name="mir_plate" rgba="0.30 0.31 0.33 1" specular="0.5"/>
+    <material name="mir_core" rgba="0.05 0.05 0.055 1" specular="0.1"/>
+    <material name="mir_marker" rgba="0.92 0.93 0.94 1" specular="0.3"/>
+    <material name="mir_light" rgba="0.02 0.16 0.9 1" specular="0.2"/>
+    <material name="tyre" rgba="0.045 0.045 0.05 1" specular="0.1"/>
+    <material name="hub" rgba="0.62 0.64 0.67 1" specular="0.6"/>
+    <mesh name="cover" file="visual/cover.obj" inertia="shell"/>
+    <mesh name="bumper" file="visual/bumper.obj" inertia="shell"/>
+    <mesh name="plate" file="visual/plate.obj" inertia="shell"/>
+    <mesh name="marker" file="visual/marker.obj" inertia="shell"/>
+    <mesh name="core" file="visual/core.obj" inertia="shell"/>
+    <mesh name="caster" file="visual/caster.obj" inertia="shell"/>
+    <mesh name="scanner" file="visual/scanner.obj" inertia="shell"/>
+  </asset>
+
+  <worldbody>
+    <frame name="robot">
+    <body name="mir">
+      <inertial pos="-0.054485 0 0.15" mass="86.76" diaginertia="0.9399 2.0967 2.4582"/>
+      <geom class="visual" type="mesh" mesh="cover" material="mir_cover" pos="-0.004485 0 0"/>
+      <geom class="visual" type="mesh" mesh="bumper" material="mir_bumper" pos="-0.004485 0 0"/>
+      <geom class="visual" type="mesh" mesh="plate" material="mir_plate" pos="-0.004485 0 0"/>
+      <geom class="visual" type="mesh" mesh="marker" material="mir_marker" pos="-0.004485 0 0"/>
+      <geom class="visual" type="mesh" mesh="core" material="mir_core" pos="-0.004485 0 0"/>
+      <geom class="visual" type="mesh" mesh="scanner" material="mir_bumper" pos="0.310515 0.205 0.1914" euler="3.14159265 0 0.78539816"/>
+      <geom class="visual" type="mesh" mesh="scanner" material="mir_bumper" pos="-0.319485 -0.205 0.1914" euler="3.14159265 0 -2.35619449"/>
+      <geom class="visual" type="box" material="mir_light" pos="-0.004485 0.256 0.1805" size="0.205 0.004 0.0045"/>
+      <geom class="visual" type="box" material="mir_light" pos="-0.004485 -0.256 0.1805" size="0.205 0.004 0.0045"/>
+      <geom class="visual" type="box" material="mir_light" pos="0.360 0 0.2165" size="0.004 0.13 0.0045"/>
+      <geom class="visual" type="box" material="mir_light" pos="-0.364 0 0.1805" size="0.004 0.13 0.0045"/>
+      <geom name="hull" class="collision" type="box" pos="-0.004485 0 0.170" size="0.4 0.29 0.133"/>
+
+      <body name="left_wheel" pos="0 0.2015 0.1" childclass="wheel">
+        <inertial pos="0 0 0" mass="1" diaginertia="0.00262 0.005 0.00262"/>
+        <joint name="left_wheel"/>
+        <geom name="left_tread" class="collision" type="sphere" size="0.1"/>
+        <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.1 0.019" material="tyre"/>
+        <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.062 0.0205" material="hub"/>
+        <geom class="visual" type="box" size="0.052 0.0215 0.007" material="tyre"/>
+        <geom class="visual" type="box" size="0.007 0.0215 0.052" material="tyre"/>
+      </body>
+      <body name="right_wheel" pos="0 -0.2015 0.1" childclass="wheel">
+        <inertial pos="0 0 0" mass="1" diaginertia="0.00262 0.005 0.00262"/>
+        <joint name="right_wheel"/>
+        <geom name="right_tread" class="collision" type="sphere" size="0.1"/>
+        <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.1 0.019" material="tyre"/>
+        <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.062 0.0205" material="hub"/>
+        <geom class="visual" type="box" size="0.052 0.0215 0.007" material="tyre"/>
+        <geom class="visual" type="box" size="0.007 0.0215 0.052" material="tyre"/>
+      </body>
+      <body name="fl_caster" pos="0.299215 0.188 0.1565" childclass="swivel">
+        <inertial pos="0 0 -0.0425" mass="0.31" diaginertia="0.00058 0.00053 0.00018"/>
+        <joint name="fl_swivel"/>
+        <geom class="visual" type="mesh" mesh="caster" material="mir_bumper"/>
+        <body name="fl_wheel" pos="-0.0382 0 -0.094" childclass="wheel">
+          <inertial pos="0 0 0" mass="1" diaginertia="0.00106 0.00195 0.00106"/>
+          <joint name="fl_wheel"/>
+          <geom name="fl_tread" class="collision" type="sphere" size="0.0625"/>
+          <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.0625 0.016" material="tyre"/>
+          <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.036 0.0168" material="hub"/>
+          <geom class="visual" type="box" size="0.03 0.0174 0.005" material="tyre"/>
+        </body>
+      </body>
+      <body name="fr_caster" pos="0.299215 -0.188 0.1565" childclass="swivel">
+        <inertial pos="0 0 -0.0425" mass="0.31" diaginertia="0.00058 0.00053 0.00018"/>
+        <joint name="fr_swivel"/>
+        <geom class="visual" type="mesh" mesh="caster" material="mir_bumper"/>
+        <body name="fr_wheel" pos="-0.0382 0 -0.094" childclass="wheel">
+          <inertial pos="0 0 0" mass="1" diaginertia="0.00106 0.00195 0.00106"/>
+          <joint name="fr_wheel"/>
+          <geom name="fr_tread" class="collision" type="sphere" size="0.0625"/>
+          <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.0625 0.016" material="tyre"/>
+          <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.036 0.0168" material="hub"/>
+          <geom class="visual" type="box" size="0.03 0.0174 0.005" material="tyre"/>
+        </body>
+      </body>
+      <body name="bl_caster" pos="-0.300485 0.188 0.1565" childclass="swivel">
+        <inertial pos="0 0 -0.0425" mass="0.31" diaginertia="0.00058 0.00053 0.00018"/>
+        <joint name="bl_swivel"/>
+        <geom class="visual" type="mesh" mesh="caster" material="mir_bumper"/>
+        <body name="bl_wheel" pos="-0.0382 0 -0.094" childclass="wheel">
+          <inertial pos="0 0 0" mass="1" diaginertia="0.00106 0.00195 0.00106"/>
+          <joint name="bl_wheel"/>
+          <geom name="bl_tread" class="collision" type="sphere" size="0.0625"/>
+          <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.0625 0.016" material="tyre"/>
+          <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.036 0.0168" material="hub"/>
+          <geom class="visual" type="box" size="0.03 0.0174 0.005" material="tyre"/>
+        </body>
+      </body>
+      <body name="br_caster" pos="-0.300485 -0.188 0.1565" childclass="swivel">
+        <inertial pos="0 0 -0.0425" mass="0.31" diaginertia="0.00058 0.00053 0.00018"/>
+        <joint name="br_swivel"/>
+        <geom class="visual" type="mesh" mesh="caster" material="mir_bumper"/>
+        <body name="br_wheel" pos="-0.0382 0 -0.094" childclass="wheel">
+          <inertial pos="0 0 0" mass="1" diaginertia="0.00106 0.00195 0.00106"/>
+          <joint name="br_wheel"/>
+          <geom name="br_tread" class="collision" type="sphere" size="0.0625"/>
+          <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.0625 0.016" material="tyre"/>
+          <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.036 0.0168" material="hub"/>
+          <geom class="visual" type="box" size="0.03 0.0174 0.005" material="tyre"/>
+        </body>
+      </body>
+    </body>
+    </frame>
+  </worldbody>
+</mujoco>

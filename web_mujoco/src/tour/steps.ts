@@ -1,7 +1,8 @@
 import type { Session } from '../app/session.ts';
 import type { Words } from '../app/text.ts';
 import { radians } from '../robot/ur10.ts';
-import type { CameraPose, Viewer } from '../view/viewer.ts';
+import type { CameraPose } from '../view/stage.ts';
+import type { Viewer } from '../view/viewer.ts';
 import type { Point } from './overlay.ts';
 import { gestures, type StepName, type TourWords } from './text.ts';
 

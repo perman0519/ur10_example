@@ -1,7 +1,5 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Goal } from '../planning/planner.ts';
 import type { Vec3 } from '../robot/math.ts';
 import type { MjData, MjModel, Mujoco } from '../sim/mujoco.ts';
@@ -10,6 +8,7 @@ import type { Display } from './display.ts';
 import { FurShells } from './fabric.ts';
 import { buildGeoms, setPose, type GeomView } from './meshes.ts';
 import { Pinch } from './pinch.ts';
+import { Stage } from './stage.ts';
 
 export type Pickable = ItemName | PlaceName;
 type BodyPoses = Map<string, { position: Vec3; rotation: number[] }>;
@@ -18,9 +17,6 @@ const backdrop = 0xdfe5e8;
 const ghostFree = new THREE.Color(0x1fa566);
 const ghostBlocked = new THREE.Color(0xd63a2f);
 const highlight = new THREE.Color(0xffffff);
-const tallestView = 38;
-const narrowestView = 46;
-const coverMargin = 40;
 const viewpoints = {
   start: { position: new THREE.Vector3(-2.93, -1.8, 1.85), target: new THREE.Vector3(0.01, -0.15, 0.64) },
   top: { position: new THREE.Vector3(-0.253, 0.12, 3), target: new THREE.Vector3(-0.25, 0.12, 0) },
@@ -29,25 +25,11 @@ const viewpoints = {
 };
 export type ViewName = keyof typeof viewpoints;
 
-export interface CameraPose {
-  position: THREE.Vector3;
-  target: THREE.Vector3;
-  azimuth: number;
-  polar: number;
-  distance: number;
-  jumps: number;
-}
-
 const isPickable = (name: string): name is Pickable => isItem(name) || isPlace(name);
 
-export class Viewer {
-  readonly canvas: HTMLCanvasElement;
+export class Viewer extends Stage<ViewName> {
   onPick: (name: Pickable | null) => void = () => {};
   onGoal: (goal: Goal) => void = () => {};
-  private readonly renderer: THREE.WebGLRenderer;
-  private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(38, 1, 0.02, 30);
-  private readonly orbit: OrbitControls;
   private readonly gizmo: TransformControls;
   private readonly handle = new THREE.Object3D();
   private readonly geoms: GeomView[];
@@ -67,30 +49,12 @@ export class Viewer {
   onMove: (name: Pickable, x: number, y: number) => void = () => {};
   isShown: (body: string) => boolean = () => true;
   private drag: { name: Pickable; pointer: number; plane: THREE.Plane; offset: THREE.Vector3; x: number; y: number; moved: boolean } | null = null;
-  private size = { width: 1, height: 1 };
-  private covered = 0;
-  private sink = 0;
-  private jumps = 0;
 
   constructor(container: HTMLElement, mujoco: Mujoco, model: MjModel, display: Display) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
-    this.canvas = this.renderer.domElement;
-    this.canvas.setAttribute('role', 'img');
-    this.canvas.dataset.label = 'view';
-    container.append(this.canvas);
-
-    this.scene.background = new THREE.Color(backdrop);
-    this.scene.fog = new THREE.Fog(backdrop, 4, 9);
-    const environment = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = environment.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.55;
-    environment.dispose();
-    this.addLights();
+    super(container, {
+      views: viewpoints, start: 'start', backdrop, fog: [4, 9], far: 30, distance: [0.4, 5],
+      sun: { position: [-1.6, -1.4, 3.2], target: [-0.25, 0, 0], reach: 1.6, far: 7 }, fill: [1.5, 2, 1.5],
+    });
     this.addFloor();
 
     this.pinches = Object.fromEntries(bears.map((name) => [name, new Pinch(mujoco, model, name)])) as Record<BearName, Pinch>;
@@ -108,15 +72,6 @@ export class Viewer {
     this.trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x1b6ca8, transparent: true, opacity: 0.85 }));
     this.trail.frustumCulled = false;
     this.scene.add(this.trail);
-
-    this.camera.up.set(0, 0, 1);
-    this.orbit = new OrbitControls(this.camera, this.canvas);
-    this.orbit.enableDamping = true;
-    this.orbit.dampingFactor = 0.12;
-    this.orbit.minDistance = 0.4;
-    this.orbit.maxDistance = 5;
-    this.orbit.maxPolarAngle = Math.PI * 0.62;
-    this.look('start');
 
     this.scene.add(this.handle);
     this.gizmo = new TransformControls(this.camera, this.canvas);
@@ -140,8 +95,6 @@ export class Viewer {
       if (event.pointerType !== 'touch') this.hovered = this.canPick() && !this.pressed ? this.pickAt(event) : null;
       this.canvas.style.cursor = this.hovered ? 'pointer' : 'grab';
     });
-    new ResizeObserver(() => this.resize(container)).observe(container);
-    this.resize(container);
   }
 
   private grab(event: PointerEvent) {
@@ -171,20 +124,6 @@ export class Viewer {
     if (event.pointerId !== this.drag?.pointer) return;
     this.drag = null;
     this.orbit.enabled = true;
-  }
-
-  private addLights() {
-    const sun = new THREE.DirectionalLight(0xffffff, 2.1);
-    sun.position.set(-1.6, -1.4, 3.2);
-    sun.target.position.set(-0.25, 0, 0);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: 0.5, far: 7 });
-    sun.shadow.bias = -0.0002;
-    sun.shadow.normalBias = 0.004;
-    const fill = new THREE.DirectionalLight(0xcfe0ee, 0.7);
-    fill.position.set(1.5, 2, 1.5);
-    this.scene.add(sun, sun.target, fill);
   }
 
   private addFloor() {
@@ -217,56 +156,6 @@ export class Viewer {
     }
   }
 
-  private resize(container: HTMLElement) {
-    const { clientWidth: width, clientHeight: height } = container;
-    if (!width || !height) return;
-    this.renderer.setSize(width, height);
-    this.size = { width, height };
-    this.sink = parseFloat(getComputedStyle(container).getPropertyValue('--sink')) || 0;
-    this.frameView();
-  }
-
-  cover(panel: DOMRect) {
-    const { left, right, bottom } = this.canvas.getBoundingClientRect();
-    const covered = panel.left < right - 1 && panel.right > left + 1 ? Math.max(0, bottom - panel.top) : 0;
-    if (covered === this.covered) return;
-    this.covered = covered;
-    this.frameView();
-  }
-
-  private frameView() {
-    const { width, height } = this.size;
-    const visible = Math.max(1, height - this.covered);
-    const fitWidth = 2 * Math.atan((Math.tan(THREE.MathUtils.degToRad(narrowestView) / 2) * visible) / width);
-    this.camera.fov = Math.max(tallestView, THREE.MathUtils.radToDeg(fitWidth));
-    this.camera.setViewOffset(width, visible, 0, -this.sink, width, height);
-    this.renderer.setScissorTest(this.covered > 0);
-    const hidden = THREE.MathUtils.clamp(this.covered - coverMargin, 0, height);
-    this.renderer.setScissor(0, hidden, width, height - hidden);
-  }
-
-  look(view: ViewName) {
-    this.aim(viewpoints[view]);
-  }
-
-  aim({ position, target }: Pick<CameraPose, 'position' | 'target'>) {
-    ++this.jumps;
-    this.orbit.enableDamping = false;
-    this.orbit.update();
-    this.orbit.enableDamping = true;
-    this.camera.position.copy(position);
-    this.orbit.target.copy(target);
-    this.orbit.update();
-  }
-
-  pose(): CameraPose {
-    const { orbit, camera, jumps } = this;
-    return {
-      position: camera.position.clone(), target: orbit.target.clone(),
-      azimuth: orbit.getAzimuthalAngle(), polar: orbit.getPolarAngle(), distance: orbit.getDistance(), jumps,
-    };
-  }
-
   private cast({ clientX, clientY }: { clientX: number; clientY: number }) {
     const bounds = this.canvas.getBoundingClientRect();
     const point = new THREE.Vector2(
@@ -282,13 +171,6 @@ export class Viewer {
   pickAt(event: { clientX: number; clientY: number }): Pickable | null {
     const name = this.hit(event)?.object.userData.name;
     return name && isPickable(name) ? name : null;
-  }
-
-  screenPosition(position: ArrayLike<number>): { x: number; y: number } {
-    const bounds = this.canvas.getBoundingClientRect();
-    this.camera.updateMatrixWorld();
-    const point = new THREE.Vector3(position[0], position[1], position[2]).project(this.camera);
-    return { x: bounds.left + ((point.x + 1) / 2) * bounds.width, y: bounds.top + ((1 - point.y) / 2) * bounds.height };
   }
 
   outline(bodies: readonly string[]): { left: number; top: number; right: number; bottom: number } | null {

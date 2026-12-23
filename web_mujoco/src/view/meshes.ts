@@ -14,7 +14,7 @@ export interface GeomView {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 }
 
-function material([r, g, b]: ArrayLike<number> & Iterable<number>, shine: number): THREE.MeshStandardMaterial {
+export function material([r, g, b]: ArrayLike<number> & Iterable<number>, shine: number): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     color: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace),
     metalness: shine > 0.45 ? 0.55 : 0.05,
@@ -22,21 +22,27 @@ function material([r, g, b]: ArrayLike<number> & Iterable<number>, shine: number
   });
 }
 
-function modelMaterial(model: MjModel, geom: number): THREE.MeshStandardMaterial {
+export function modelMaterial(model: MjModel, geom: number): THREE.MeshStandardMaterial {
   const id = model.geom_matid[geom];
   return id >= 0
     ? material(model.mat_rgba.subarray(4 * id, 4 * id + 4), model.mat_specular[id])
     : material(model.geom_rgba.subarray(4 * geom, 4 * geom + 4), 0.3);
 }
 
-const placed = ([px, py, pz]: Iterable<number>, [w, x, y, z]: Iterable<number>) =>
+export const placed = ([px, py, pz]: Iterable<number>, [w, x, y, z]: Iterable<number>) =>
   new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), new THREE.Quaternion(x, y, z, w), new THREE.Vector3(1, 1, 1));
+
+export function primitive(mujoco: Mujoco, model: MjModel, geom: number): THREE.BufferGeometry | null {
+  const { mjGEOM_BOX, mjGEOM_CYLINDER } = mujoco.mjtGeom;
+  const [a, b, c] = model.geom_size.subarray(3 * geom, 3 * geom + 3);
+  if (model.geom_type[geom] === mjGEOM_BOX.value) return new RoundedBoxGeometry(2 * a, 2 * b, 2 * c, 2, Math.min(0.0015, a / 2, b / 2, c / 2));
+  return model.geom_type[geom] === mjGEOM_CYLINDER.value ? new THREE.CylinderGeometry(a, a, 2 * b, 48).rotateX(Math.PI / 2) : null;
+}
 
 const tableBody = /^(table|shelf)_profile_table$/;
 const tableShade = 0.4;
 
 export function buildGeoms(mujoco: Mujoco, model: MjModel, display: Display, pinches: Record<BearName, Pinch>): GeomView[] {
-  const { mjGEOM_BOX, mjGEOM_CYLINDER } = mujoco.mjtGeom;
   const result: GeomView[] = [];
   const show = (view: GeomView) => {
     const { body, mesh } = view;
@@ -62,14 +68,8 @@ export function buildGeoms(mujoco: Mujoco, model: MjModel, display: Display, pin
       for (const mesh of buildBear(body, pinches[body])) show({ body, id, local, mesh });
       continue;
     }
-    const [a, b, c] = model.geom_size.subarray(3 * geom, 3 * geom + 3);
-    let geometry: THREE.BufferGeometry;
-    if (model.geom_type[geom] === mjGEOM_BOX.value) {
-      geometry = new RoundedBoxGeometry(2 * a, 2 * b, 2 * c, 2, Math.min(0.0015, a / 2, b / 2, c / 2));
-    } else if (model.geom_type[geom] === mjGEOM_CYLINDER.value) {
-      geometry = new THREE.CylinderGeometry(a, a, 2 * b, 48).rotateX(Math.PI / 2);
-    } else continue;
-    show({ body, id, local, mesh: new THREE.Mesh(geometry, modelMaterial(model, geom)) });
+    const geometry = primitive(mujoco, model, geom);
+    if (geometry) show({ body, id, local, mesh: new THREE.Mesh(geometry, modelMaterial(model, geom)) });
   }
   return result;
 }

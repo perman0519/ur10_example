@@ -8,7 +8,8 @@ import { loadArmIk, type ArmPoses } from '../../src/robot/arm-ik.ts';
 import { fingertipRise, gripperAngle, gripperWidth } from '../../src/robot/gripper.ts';
 import { nameToId } from '../../src/sim/mujoco.ts';
 import { loadForNode } from './load.ts';
-import { mountMeshes, places, planningModel } from '../../src/sim/scene.ts';
+import { places, planningModel } from '../../src/sim/scene.ts';
+import { mountMeshes } from '../../src/sim/spec.ts';
 
 const largest = (a: ArrayLike<number>, b: ArrayLike<number>) =>
   Math.max(...Array.from(a, (value, index) => Math.abs(value - b[index])));

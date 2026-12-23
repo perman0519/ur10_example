@@ -4,13 +4,6 @@ const finest = 1e-5;
 const largest = 0xffff;
 const normalScale = 255;
 const visualGroup = 2;
-const sources = {
-  'parts.xml': (body) => [body],
-  'profile_table.xml': (body) => [`table_${body}`, `shelf_${body}`],
-  'ur10_cb3.xml': (body) => [`ur_${body}`],
-  'rg2.xml': (body) => [`ur_rg2_${body}`],
-  'd435.xml': () => ['ur_rg2_base'],
-};
 
 const triple = (list, index) => [list[3 * index], list[3 * index + 1], list[3 * index + 2]];
 const rounded = (list) => Array.from(list, (value) => Number(value.toFixed(7)));
@@ -73,7 +66,7 @@ function encode(model, mesh) {
   };
 }
 
-export async function displayMeshes(files) {
+export async function displayMeshes(files, sources, { materials = false } = {}) {
   const mujoco = await loadMujoco();
   for (const [name, bytes] of files) {
     if (name.endsWith('.xml')) continue;
@@ -106,6 +99,7 @@ export async function displayMeshes(files) {
         quaternion: rounded(model.geom_quat.subarray(4 * geom, 4 * geom + 4)),
         colour: rounded(material < 0 ? model.geom_rgba.subarray(4 * geom, 4 * geom + 3) : model.mat_rgba.subarray(4 * material, 4 * material + 3)),
         shine: rounded([material < 0 ? 0.3 : model.mat_specular[material]])[0],
+        ...(materials && material >= 0 && { material: nameOf('mjOBJ_MATERIAL', material) }),
       };
       for (const body of bodiesOf(nameOf('mjOBJ_BODY', model.geom_bodyid[geom]))) geoms.push({ body, ...shared });
     }

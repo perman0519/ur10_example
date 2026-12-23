@@ -7,6 +7,7 @@ export interface DisplayGeom {
   quaternion: [number, number, number, number];
   colour: [number, number, number];
   shine: number;
+  material?: string;
 }
 
 interface Header {
