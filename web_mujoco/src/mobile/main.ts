@@ -89,8 +89,11 @@ async function start() {
   let frames = 0;
   let counted = performance.now();
   let updated = 0;
+  let due = 0;
   const frame = (now: number) => {
     requestAnimationFrame(frame);
+    if (now < due - 2) return;
+    due = Math.max(due + 1000 / 60, now);
     viewer.cover(element('panel').getBoundingClientRect());
     overlay.update();
     viewer.render(simulation.data);
