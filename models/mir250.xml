@@ -12,6 +12,9 @@
     </default>
     <default class="collision">
       <geom group="3" mass="0" rgba="0.9 0.3 0.3 0.4"/>
+      <default class="tread">
+        <geom priority="1" solref="0.005 1"/>
+      </default>
     </default>
     <default class="wheel">
       <joint axis="0 1 0" armature="0.02" damping="0.05"/>
@@ -59,7 +62,7 @@
       <body name="left_wheel" pos="0 0.2015 0.1" childclass="wheel">
         <inertial pos="0 0 0" mass="1" diaginertia="0.00262 0.005 0.00262"/>
         <joint name="left_wheel"/>
-        <geom name="left_tread" class="collision" type="sphere" size="0.1"/>
+        <geom name="left_tread" class="tread" type="sphere" size="0.1"/>
         <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.1 0.019" material="tyre"/>
         <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.062 0.0205" material="hub"/>
         <geom class="visual" type="box" size="0.052 0.0215 0.007" material="tyre"/>
@@ -68,7 +71,7 @@
       <body name="right_wheel" pos="0 -0.2015 0.1" childclass="wheel">
         <inertial pos="0 0 0" mass="1" diaginertia="0.00262 0.005 0.00262"/>
         <joint name="right_wheel"/>
-        <geom name="right_tread" class="collision" type="sphere" size="0.1"/>
+        <geom name="right_tread" class="tread" type="sphere" size="0.1"/>
         <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.1 0.019" material="tyre"/>
         <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.062 0.0205" material="hub"/>
         <geom class="visual" type="box" size="0.052 0.0215 0.007" material="tyre"/>
@@ -81,7 +84,7 @@
         <body name="fl_wheel" pos="-0.0382 0 -0.094" childclass="wheel">
           <inertial pos="0 0 0" mass="1" diaginertia="0.00106 0.00195 0.00106"/>
           <joint name="fl_wheel"/>
-          <geom name="fl_tread" class="collision" type="sphere" size="0.0625"/>
+          <geom name="fl_tread" class="tread" type="sphere" size="0.0625"/>
           <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.0625 0.016" material="tyre"/>
           <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.036 0.0168" material="hub"/>
           <geom class="visual" type="box" size="0.03 0.0174 0.005" material="tyre"/>
@@ -94,7 +97,7 @@
         <body name="fr_wheel" pos="-0.0382 0 -0.094" childclass="wheel">
           <inertial pos="0 0 0" mass="1" diaginertia="0.00106 0.00195 0.00106"/>
           <joint name="fr_wheel"/>
-          <geom name="fr_tread" class="collision" type="sphere" size="0.0625"/>
+          <geom name="fr_tread" class="tread" type="sphere" size="0.0625"/>
           <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.0625 0.016" material="tyre"/>
           <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.036 0.0168" material="hub"/>
           <geom class="visual" type="box" size="0.03 0.0174 0.005" material="tyre"/>
@@ -107,7 +110,7 @@
         <body name="bl_wheel" pos="-0.0382 0 -0.094" childclass="wheel">
           <inertial pos="0 0 0" mass="1" diaginertia="0.00106 0.00195 0.00106"/>
           <joint name="bl_wheel"/>
-          <geom name="bl_tread" class="collision" type="sphere" size="0.0625"/>
+          <geom name="bl_tread" class="tread" type="sphere" size="0.0625"/>
           <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.0625 0.016" material="tyre"/>
           <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.036 0.0168" material="hub"/>
           <geom class="visual" type="box" size="0.03 0.0174 0.005" material="tyre"/>
@@ -120,7 +123,7 @@
         <body name="br_wheel" pos="-0.0382 0 -0.094" childclass="wheel">
           <inertial pos="0 0 0" mass="1" diaginertia="0.00106 0.00195 0.00106"/>
           <joint name="br_wheel"/>
-          <geom name="br_tread" class="collision" type="sphere" size="0.0625"/>
+          <geom name="br_tread" class="tread" type="sphere" size="0.0625"/>
           <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.0625 0.016" material="tyre"/>
           <geom class="visual" type="cylinder" quat="1 1 0 0" size="0.036 0.0168" material="hub"/>
           <geom class="visual" type="box" size="0.03 0.0174 0.005" material="tyre"/>
