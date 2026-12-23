@@ -24,7 +24,7 @@
 
 **https://perman0519.github.io/ur10_example/**
 
-설치 없이 브라우저만으로 UR10과 RG2를 움직이고 물체를 옮겨 볼 수 있습니다. 실물 로봇에는 연결되지 않습니다. 구조와 제한은 [web_mujoco/README.md](web_mujoco/README.md)에 있습니다. 로컬에서 실행하려면:
+설치 없이 브라우저만으로 UR10과 RG2를 움직이고 물체를 옮겨 볼 수 있습니다. 실물 로봇에는 연결되지 않습니다. 구조와 제한은 [web_mujoco/README.md](web_mujoco/README.md)에 있습니다. MiR250에 UR7e 두 대를 올린 모바일 양팔 로봇의 자동 공정 시뮬레이션은 [web_mujoco/MOBILE.md](web_mujoco/MOBILE.md)에서 설명합니다. 로컬에서 실행하려면:
 
 ```bash
 cd web_mujoco && npm ci && npm run dev

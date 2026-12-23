@@ -19,6 +19,8 @@
           <p data-text="subtitle"></p>
         </header>
         <dl class="status">
+          <div><dt data-text="phase"></dt><dd id="phase"></dd></div>
+          <div><dt data-text="contact"></dt><dd id="contact" data-tone="ok"></dd></div>
           <div><dt>FPS</dt><dd id="fps">–</dd></div>
           <div><dt data-text="rate"></dt><dd id="rate">–</dd></div>
         </dl>
@@ -35,6 +37,32 @@
           </div>
           <button id="camera" type="button" data-view="start"><span data-text="camera"></span></button>
         </div>
+        <div class="readout" id="readout">
+          <table>
+            <caption>AMR</caption>
+            <tbody>
+              <tr><th scope="row">X</th><td id="amr-x"></td><th scope="row" data-text="velocity"></th><td id="amr-speed"></td></tr>
+              <tr><th scope="row">Y</th><td id="amr-y"></td><th scope="row" data-text="remaining"></th><td id="amr-remaining"></td></tr>
+              <tr><th scope="row" data-text="heading"></th><td id="amr-heading"></td><th scope="row" data-text="offset"></th><td id="amr-offset"></td></tr>
+            </tbody>
+          </table>
+          <table>
+            <caption data-text="left"></caption>
+            <tbody>
+              <tr><th scope="row">J1</th><td id="left-0"></td><th scope="row">J4</th><td id="left-3"></td></tr>
+              <tr><th scope="row">J2</th><td id="left-1"></td><th scope="row">J5</th><td id="left-4"></td></tr>
+              <tr><th scope="row">J3</th><td id="left-2"></td><th scope="row">J6</th><td id="left-5"></td></tr>
+            </tbody>
+          </table>
+          <table>
+            <caption data-text="right"></caption>
+            <tbody>
+              <tr><th scope="row">J1</th><td id="right-0"></td><th scope="row">J4</th><td id="right-3"></td></tr>
+              <tr><th scope="row">J2</th><td id="right-1"></td><th scope="row">J5</th><td id="right-4"></td></tr>
+              <tr><th scope="row">J3</th><td id="right-2"></td><th scope="row">J6</th><td id="right-5"></td></tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <aside class="panel" id="panel" data-label="panel">
@@ -42,8 +70,42 @@
         <div class="drawer" id="drawer">
           <div class="body">
             <section class="block">
+              <h2><span data-text="steps"></span> <code id="state"></code></h2>
+              <ol class="steps drive" id="drive-steps"></ol>
+              <ol class="steps handle" id="arm-steps"></ol>
+            </section>
+            <section class="block">
+              <h2 data-text="progress"></h2>
+              <dl class="counts">
+                <div><dt data-text="plates"></dt><dd id="plates"></dd></div>
+                <div><dt data-text="slots"></dt><dd id="slots"></dd></div>
+                <div><dt data-text="elapsed"></dt><dd id="elapsed"></dd></div>
+              </dl>
+            </section>
+            <section class="block">
+              <h2 data-text="arms"></h2>
+              <table class="arms">
+                <tr><th scope="row" data-text="left"></th><td id="left-state"></td><td id="left-width"></td><td id="left-held"></td></tr>
+                <tr><th scope="row" data-text="right"></th><td id="right-state"></td><td id="right-width"></td><td id="right-held"></td></tr>
+              </table>
+            </section>
+            <section class="block">
+              <h2 data-text="simulationSpeed"></h2>
+              <div class="segments" role="group" data-label="simulationSpeed">
+                <button type="button" data-factor="0.5"><span>0.5×</span></button>
+                <button type="button" data-factor="1"><span>1×</span></button>
+                <button type="button" data-factor="2"><span>2×</span></button>
+                <button type="button" data-factor="4"><span>4×</span></button>
+              </div>
+            </section>
+            <section class="block">
               <h2 data-text="viewOptions"></h2>
-              <label class="check"><input type="checkbox" id="inside" /> <span data-text="inside"></span></label>
+              <div class="checks">
+                <label class="check"><input type="checkbox" id="follow" checked /> <span data-text="follow"></span></label>
+                <label class="check"><input type="checkbox" id="route" checked /> <span data-text="route"></span></label>
+                <label class="check"><input type="checkbox" id="ghost" checked /> <span data-text="ghost"></span></label>
+                <label class="check"><input type="checkbox" id="inside" /> <span data-text="inside"></span></label>
+              </div>
             </section>
             <footer class="credits">
               <p lang="en">Control box: © 2023 Universal Robots A/S. Use hereof is subject to Universal Robots A/S’ Terms and Conditions for Use of Graphical Documentation.</p>
@@ -52,7 +114,10 @@
           </div>
         </div>
         <footer class="actions">
+          <p class="message" id="message" role="status" aria-live="polite" data-tone="info"></p>
+          <button type="button" class="primary" id="execute"><span data-text="start"></span></button>
           <button type="button" id="pause" aria-pressed="false"><span></span></button>
+          <button type="button" id="stop"><span data-text="stop"></span></button>
           <button type="button" id="reset"><span data-text="reset"></span></button>
         </footer>
       </aside>

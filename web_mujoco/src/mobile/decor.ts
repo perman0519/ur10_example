@@ -127,7 +127,7 @@ export function buildFactory(scene: THREE.Scene) {
   scene.add(label);
 
   const parts = [
-    machine(3.1, 2.7, 1.9, 1.1, 2.1), machine(3.1, 0.4, 1.4, 1.2, 2.0), machine(4.6, -1.9, 1.8, 1.0, 2.2), machine(0.6, 3.4, 1.7, 1.0, 2.0),
+    machine(3.1, 2.7, 1.9, 1.1, 2.1), machine(4.9, 0.5, 1.4, 1.2, 2.0), machine(4.6, -1.9, 1.8, 1.0, 2.2), machine(0.6, 3.4, 1.7, 1.0, 2.0),
     machine(-1.9, 3.5, 1.6, 1.0, 2.1), machine(-4.4, 3.4, 1.8, 1.1, 2.0), machine(-4.9, -6.3, 1.9, 1.0, 2.1), machine(-1.9, -6.4, 1.8, 1.0, 2.0), machine(1.2, -6.5, 1.9, 1.0, 2.2),
   ];
   const all = (kind: 'profile' | 'panels' | 'glass' | 'dark') => parts.flatMap((part) => part[kind]);

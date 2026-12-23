@@ -4,7 +4,16 @@ UR10 CB3 두 대에 OnRobot RG2를 하나씩 장착한 양팔 로봇과 프로�
 
 **바로 실행: https://perman0519.github.io/ur10_example/** (WebGL2를 지원하는 PC나 휴대폰 브라우저, 첫 접속 때 약 5 MB 다운로드)
 
-아래 이미지는 기존 단일 팔 버전의 화면입니다.
+페이지는 두 개이고, 화면 왼쪽 위의 버튼으로 오갑니다.
+
+| 페이지 | 내용 |
+|---|---|
+| 고정형 셀 (`index.html`) | 이 문서에서 설명하는 UR10 두 대와 작업대. 직접 조작합니다. |
+| 모바일 양팔 (`mobile.html`) | MiR250 위에 UR7e 두 대를 올린 로봇이 스스로 이동해 원형판을 상자에 옮깁니다. [MOBILE.md](MOBILE.md)에서 설명합니다. |
+
+![모바일 양팔 로봇이 원형판을 상자로 옮기는 장면](docs/mobile.jpg)
+
+아래 이미지는 고정형 셀의 기존 단일 팔 버전 화면입니다.
 
 ![링을 칸막이 상자의 빈칸에 넣는 장면](docs/ring.jpg)
 
@@ -184,6 +193,7 @@ SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 
 | `src/robot/arm-ik.ts`, `wasm/` | `mac/cpp/src/arm_ik.cpp`를 그대로 컴파일한 WASM |
 | `src/tour/` | 튜토리얼: 단계와 완료 조건(`steps.ts`), 진행과 장면 보관(`tour.ts`), 강조와 말풍선(`overlay.ts`, `boxes.ts`), 문구(`text.ts`), 방문 기록(`visits.ts`) |
 | `src/view/bear.ts`, `fabric.ts`, `pinch.ts` | 곰 인형의 모양, 털·뜨개질 재질, 손가락에 눌린 모양 |
+| `src/mobile/`, `mobile.html` | 모바일 양팔 페이지. [MOBILE.md](MOBILE.md) 참고 |
 | `src/view/`, `src/app/` | Three.js 화면, 상태 관리, 패널, 단축키, 한국어·영어 문구(`text.ts`) |
 
 물리는 `setInterval`에서 실제 시간만큼 고정 timestep으로 진행하고, 화면은 `requestAnimationFrame`에서 몸체 자세(`xpos`, `xmat`)를 읽기만 합니다.
@@ -312,7 +322,7 @@ fork한 저장소에서는 먼저 Settings → Pages → Source를 **GitHub Acti
 
 ## 라이선스
 
-빌드 결과의 `generated/licenses.txt`에 전문이 들어가고, 화면의 "오픈소스 라이선스"에서 열 수 있습니다.
+빌드 결과의 `generated/licenses.txt`에 전문이 들어가고, 화면의 "오픈소스 라이선스"에서 열 수 있습니다. 모바일 양팔 페이지의 모델(MiR250, UR7e, CB5 컨트롤러)은 [MODELS.md](MODELS.md)에 따로 정리했습니다.
 
 | 대상 | 라이선스 |
 |---|---|

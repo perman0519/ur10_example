@@ -23,7 +23,8 @@ const viewpoints = {
 export type MobileView = keyof typeof viewpoints;
 
 const atRobot = (view: MobileView) => view !== 'top';
-const accent = { route: 0x1b6ca8, dock: 0x137a49, ghost: 0x1fa566, target: 0xf0a020 } as const;
+const accent = { route: 0x1b6ca8, dock: 0x137a49, ghost: 0x1fa566, slot: 0x2ee08a, target: 0xf0a020 } as const;
+const lamps = { ready: [0x19e07a, 0x0070ff], paused: [0xffb000, 0xffa000], failed: [0xff2418, 0xff1a10] } as const;
 const arm = /^(left|right)_(base_link|shoulder|upper|forearm|wrist|rg2)/;
 const covering = ['shell', 'lid', 'dark', 'metal', 'guard', 'stop', 'lamp'];
 const shadowStep = 0.25;
@@ -31,9 +32,9 @@ const shadowStep = 0.25;
 export class MobileViewer extends Stage<MobileView> {
   following = true;
   private readonly solids: Solid[];
-  private readonly ghost = new Map<string, THREE.Group>();
+  private readonly ghost = new Map<string, { group: THREE.Group; id: number }>();
   private readonly ghostRoot = new THREE.Group();
-  private readonly route = new THREE.Group();
+  private readonly route = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: accent.route, transparent: true, opacity: 0.85 }));
   private readonly dock = new THREE.Group();
   private readonly slotGhost: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly slotRing: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -57,28 +58,26 @@ export class MobileViewer extends Stage<MobileView> {
     this.buildGhost();
     const plate = this.solids.find(({ body, material }) => body === 'plate_1' && material === 'disc')!.mesh.geometry;
     this.slotGhost = new THREE.Mesh(plate, new THREE.MeshStandardMaterial({ color: accent.ghost, transparent: true, opacity: 0.3, depthWrite: false }));
-    this.slotRing = new THREE.Mesh(new THREE.TorusGeometry(sizes.disc.outer / 2 + 0.003, 0.003, 8, 96), new THREE.MeshBasicMaterial({ color: accent.ghost, transparent: true, opacity: 0.9 }));
+    this.slotRing = new THREE.Mesh(new THREE.TorusGeometry(sizes.disc.outer / 2 + 0.003, 0.003, 8, 96), new THREE.MeshBasicMaterial({ color: accent.slot, transparent: true, opacity: 0.85, depthTest: false }));
     for (const mesh of [this.slotGhost, this.slotRing]) {
       mesh.matrixAutoUpdate = false;
       mesh.renderOrder = 2;
       mesh.visible = false;
     }
     this.buildDock();
+    this.route.position.z = 0.0035;
     this.scene.add(this.slotGhost, this.slotRing, this.route, this.dock, this.ghostRoot);
     this.showGhost(null);
   }
 
   private buildGhost() {
     const look = new THREE.MeshStandardMaterial({ color: accent.ghost, transparent: true, opacity: 0.26, depthWrite: false, roughness: 0.5 });
-    for (const { body, mesh } of this.solids) {
+    for (const { body, id, mesh } of this.solids) {
       if (!arm.test(body)) continue;
-      let group = this.ghost.get(body);
-      if (!group) {
-        group = new THREE.Group();
-        group.matrixAutoUpdate = false;
-        this.ghost.set(body, group);
-        this.ghostRoot.add(group);
-      }
+      if (!this.ghost.has(body)) this.ghost.set(body, { group: new THREE.Group(), id });
+      const { group } = this.ghost.get(body)!;
+      group.matrixAutoUpdate = false;
+      this.ghostRoot.add(group);
       const copy = new THREE.Mesh(mesh.geometry, look);
       copy.renderOrder = 2;
       group.add(copy);
@@ -97,35 +96,52 @@ export class MobileViewer extends Stage<MobileView> {
     this.dock.rotation.z = heading;
   }
 
-  showRoute(points: readonly Pose2[] | null) {
-    for (const old of this.route.children.splice(0)) (old as THREE.Mesh).geometry.dispose();
-    this.dock.visible = points !== null;
-    if (!points) return;
+  showRoute(points: readonly Pose2[]) {
     const width = 0.045;
-    const [positions, index]: number[][] = [[], []];
+    const positions: number[] = [];
+    const index: number[] = [];
     points.forEach(([x, y, heading], at) => {
-      const [dx, dy] = [-Math.sin(heading) * width / 2, Math.cos(heading) * width / 2];
+      const [dx, dy] = [(-Math.sin(heading) * width) / 2, (Math.cos(heading) * width) / 2];
       positions.push(x + dx, y + dy, 0, x - dx, y - dy, 0);
-      if (at % 6 < 4 && at < points.length - 1) index.push(2 * at, 2 * at + 1, 2 * at + 2, 2 * at + 1, 2 * at + 3, 2 * at + 2);
+      if (at === points.length - 1) return;
+      const drawn = at % 30 < 20;
+      index.push(...(drawn ? [2 * at, 2 * at + 1, 2 * at + 2, 2 * at + 1, 2 * at + 3, 2 * at + 2] : [0, 0, 0, 0, 0, 0]));
     });
     const ribbon = new THREE.BufferGeometry();
     ribbon.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     ribbon.setIndex(index);
-    const mesh = new THREE.Mesh(ribbon, new THREE.MeshBasicMaterial({ color: accent.route, transparent: true, opacity: 0.85 }));
-    mesh.position.z = 0.0035;
-    this.route.add(mesh);
+    this.route.geometry.dispose();
+    this.route.geometry = ribbon;
+    this.route.visible = true;
   }
 
-  showGhost(poses: BodyPoses | null, actual?: BodyPoses) {
+  passRoute(fraction: number) {
+    const parts = this.route.geometry.index!.count / 6;
+    this.route.geometry.setDrawRange(6 * Math.min(parts, Math.round(parts * fraction)), Infinity);
+  }
+
+  set planned(visible: boolean) {
+    this.route.visible = this.dock.visible = visible;
+  }
+
+  showGhost(poses: BodyPoses | null) {
     this.ghostRoot.visible = poses !== null;
-    if (!poses) return;
-    for (const [body, group] of this.ghost) {
-      const pose = poses.get(body)!;
-      const real = actual?.get(body);
-      group.visible = !real || pose.position.some((value, axis) => Math.abs(value - real.position[axis]) > 0.012) ||
-        pose.rotation.some((value, index) => Math.abs(value - real.rotation[index]) > 0.04);
+    for (const [body, { group }] of this.ghost) {
+      const pose = poses?.get(body);
+      if (!pose) continue;
       setPose(group.matrix, pose.position, 0, pose.rotation, 0);
       group.matrixWorldNeedsUpdate = true;
+    }
+  }
+
+  private fadeGhost({ xpos, xmat }: MjData) {
+    if (!this.ghostRoot.visible) return;
+    for (const { group, id } of this.ghost.values()) {
+      const goal = group.matrix.elements;
+      const away = Math.hypot(goal[12] - xpos[3 * id], goal[13] - xpos[3 * id + 1], goal[14] - xpos[3 * id + 2]);
+      let same = 0;
+      for (let row = 0; row < 3; ++row) for (let column = 0; column < 3; ++column) same += goal[4 * column + row] * xmat[9 * id + 3 * row + column];
+      group.visible = away > 0.012 || same < 2.997;
     }
   }
 
@@ -147,8 +163,14 @@ export class MobileViewer extends Stage<MobileView> {
     }
   }
 
-  setLamp(colour: number) {
-    for (const { material, mesh } of this.solids) if (material === 'lamp') mesh.material.emissive.setHex(colour);
+  setLamp(state: keyof typeof lamps) {
+    const [lamp, strip] = lamps[state];
+    for (const { material, mesh } of this.solids) {
+      const colour = material === 'lamp' ? lamp : material === 'mir_light' ? strip : null;
+      if (colour === null) continue;
+      mesh.material.emissive.setHex(colour);
+      mesh.material.color.setHex(colour);
+    }
   }
 
   showInside(open: boolean) {
@@ -186,6 +208,7 @@ export class MobileViewer extends Stage<MobileView> {
       setPose(mesh.matrix, xpos, 3 * id, xmat, 9 * id);
       mesh.matrixWorldNeedsUpdate = true;
     }
+    this.fadeGhost(data);
     const base = at(xpos[3 * this.base], xpos[3 * this.base + 1], 0);
     this.follow(base);
     const snapped = base.clone().add(at(0.25, 0.15, 0.4));

@@ -49,6 +49,7 @@ export class MobileSimulation {
   private readonly baseAddress: number;
   private readonly baseBody: number;
   private readonly jointAddress: Both<number[]>;
+  private readonly jointDof: Both<number[]>;
   private readonly fingerAddress: Both<number[]>;
   private readonly armControls: Both<number>;
   private readonly fingerControl: Both<number>;
@@ -83,6 +84,7 @@ export class MobileSimulation {
     this.baseAddress = address('mir');
     this.baseBody = id('BODY', 'mir');
     this.jointAddress = both((side) => jointNames.map((name) => address(prefixOf(side) + name)));
+    this.jointDof = both((side) => jointNames.map((name) => model.jnt_dofadr[id('JOINT', prefixOf(side) + name)] as number));
     this.fingerAddress = both((side) => fingerJoints.map((name) => address(`${prefixOf(side)}rg2_${name}`)));
     this.armControls = both((side) => id('ACTUATOR', prefixOf(side) + jointNames[0]));
     this.fingerControl = both((side) => id('ACTUATOR', `${prefixOf(side)}rg2_left_outer`));
@@ -227,6 +229,17 @@ export class MobileSimulation {
 
   basePose(): Pose {
     return this.body(this.baseBody);
+  }
+
+  baseSpeed(): number {
+    const { qvel } = this.data;
+    const heading = this.base()[2];
+    const dof = this.model.body_dofadr[this.baseBody];
+    return qvel[dof] * Math.cos(heading) + qvel[dof + 1] * Math.sin(heading);
+  }
+
+  jointSpeed(side: Side): number {
+    return Math.max(...this.jointDof[side].map((dof) => Math.abs(this.data.qvel[dof])));
   }
 
   wheelTurns(): number[] {

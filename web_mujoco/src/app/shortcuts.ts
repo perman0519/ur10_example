@@ -1,4 +1,20 @@
-const shortcuts: { key: string; label: string; target: string }[] = [
+type Shortcut = { key: string; label: string; target: string };
+
+const camera: Shortcut[] = [
+  { key: 'r', label: 'R', target: '#camera' },
+  { key: 'z', label: 'Z', target: '[data-view=top]' },
+  { key: 'x', label: 'X', target: '[data-view=front]' },
+  { key: 'c', label: 'C', target: '[data-view=side]' },
+  { key: 'l', label: 'L', target: '#language' },
+];
+const running: Shortcut[] = [
+  { key: 'enter', label: 'Enter', target: '#execute' },
+  { key: 'space', label: 'Space', target: '#pause' },
+  { key: 'escape', label: 'Esc', target: '#stop' },
+  { key: '0', label: '0', target: '#reset' },
+];
+export const missionShortcuts: readonly Shortcut[] = [...running, ...camera];
+const cellShortcuts: readonly Shortcut[] = [
   { key: '1', label: '1', target: '#tab-pick' },
   { key: '2', label: '2', target: '#tab-joint' },
   { key: '3', label: '3', target: '#tab-ik' },
@@ -16,16 +32,9 @@ const shortcuts: { key: string; label: string; target: string }[] = [
   { key: 'f', label: 'F', target: '[data-name=crate_2]' },
   { key: 'g', label: 'G', target: '[data-gizmo=translate]' },
   { key: 't', label: 'T', target: '[data-gizmo=rotate]' },
-  { key: 'enter', label: 'Enter', target: '#execute' },
-  { key: 'space', label: 'Space', target: '#pause' },
-  { key: 'escape', label: 'Esc', target: '#stop' },
   { key: 'h', label: 'H', target: '#home' },
-  { key: '0', label: '0', target: '#reset' },
-  { key: 'r', label: 'R', target: '#camera' },
-  { key: 'z', label: 'Z', target: '[data-view=top]' },
-  { key: 'x', label: 'X', target: '[data-view=front]' },
-  { key: 'c', label: 'C', target: '[data-view=side]' },
-  { key: 'l', label: 'L', target: '#language' },
+  ...running,
+  ...camera,
 ];
 
 function pressedKey({ key, code }: KeyboardEvent): string {
@@ -34,7 +43,7 @@ function pressedKey({ key, code }: KeyboardEvent): string {
   return code.replace(/^(Key|Digit|Numpad)/, '').toLowerCase();
 }
 
-export function registerShortcuts() {
+export function registerShortcuts(shortcuts: readonly Shortcut[] = cellShortcuts) {
   const buttons = new Map<string, HTMLButtonElement>();
   for (const { key, label, target } of shortcuts) {
     const button = document.querySelector<HTMLButtonElement>(target)!;
