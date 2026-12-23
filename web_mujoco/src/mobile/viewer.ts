@@ -103,14 +103,15 @@ export class MobileViewer extends Stage<MobileView> {
     this.dock.rotation.z = heading;
   }
 
-  showRoute(points: readonly Pose2[]) {
+  showRoute(legs: readonly (readonly Pose2[])[]) {
     const width = 0.045;
     const positions: number[] = [];
     const index: number[] = [];
-    points.forEach(([x, y, heading], at) => {
+    const ends = legs.map((_, leg) => legs.slice(0, leg + 1).flat().length - 1);
+    legs.flat().forEach(([x, y, heading], at) => {
       const [dx, dy] = [(-Math.sin(heading) * width) / 2, (Math.cos(heading) * width) / 2];
       positions.push(x + dx, y + dy, 0, x - dx, y - dy, 0);
-      if (at === points.length - 1) return;
+      if (ends.includes(at)) return;
       const drawn = at % 30 < 20;
       index.push(...(drawn ? [2 * at, 2 * at + 1, 2 * at + 2, 2 * at + 1, 2 * at + 3, 2 * at + 2] : [0, 0, 0, 0, 0, 0]));
     });
@@ -208,12 +209,21 @@ export class MobileViewer extends Stage<MobileView> {
     return this.screenPosition(data.xpos.subarray(3 * this.base, 3 * this.base + 3));
   }
 
-  render(data: MjData) {
-    const { xpos, xmat } = data;
+  private arrange({ xpos, xmat }: MjData) {
     for (const { id, mesh } of this.solids) {
       setPose(mesh.matrix, xpos, 3 * id, xmat, 9 * id);
       mesh.matrixWorldNeedsUpdate = true;
     }
+  }
+
+  shoot(data: MjData) {
+    this.arrange(data);
+    return this.cameras.shoot(data);
+  }
+
+  render(data: MjData) {
+    const { xpos } = data;
+    this.arrange(data);
     this.fadeGhost(data);
     const base = at(xpos[3 * this.base], xpos[3 * this.base + 1], 0);
     this.follow(base);

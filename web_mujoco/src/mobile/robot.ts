@@ -21,4 +21,8 @@ const mirrored = (left: readonly number[]): Both<Joints> => {
   return { left: left.map(radians), right: [180 - pan, -180 - lift, -elbow, -180 - tilt, -turn, 180 - spin].map(radians) };
 };
 export const readyPose = mirrored([137, -53, 122, -39, -53, 0]);
-export const travelPose = mirrored([130, -24, 142, -16, -45, 0]);
+export const travelPose: Both<Joints> = {
+  left: [115, 1, 91, -49, -59, 0].map(radians),
+  right: [145, -182, -92, -184, 82, 180].map(radians),
+};
+export const viewPose = mirrored([109.7, -78.5, 76.2, 2.3, -70.3, 0]);

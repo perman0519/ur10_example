@@ -1,11 +1,13 @@
+import sizes from '../../mjcf/parts.json' with { type: 'json' };
 import type { Clock } from './clock.ts';
 import type { Mission, MissionState } from './mission.ts';
 import { dockError } from './navigator.ts';
 import { kindOf, kinds, plates, type Kind, type Plate } from './plates.ts';
 import { sides } from './robot.ts';
+import { routeLength } from './route.ts';
 import type { PageText, Words } from './text.ts';
 
-const driving: MissionState[][] = [['PREPARE_TRAVEL'], ['NAVIGATE_TO_WORKSTATION'], ['ALIGN_AND_DOCK']];
+const driving: MissionState[][] = [['PREPARE_TRAVEL'], ['NAVIGATE_TO_WORKSTATION'], ['ALIGN_AND_DOCK'], ['SCAN_BOXES']];
 const handling: MissionState[][] = [
   ['PLAN_DUAL_ARM_PATH', 'DETECT_TARGET'], ['APPROACH'], ['GRASP'], ['LIFT'], ['TRANSFER_TO_LEFT_BOX', 'TRANSFER_TO_RIGHT_BOX'], ['ALIGN_SLOT'], ['INSERT'], ['RELEASE'], ['RETRACT'], ['CHECK_REMAINING_OBJECTS'],
 ];
@@ -13,6 +15,7 @@ const all = [...driving, ...handling];
 const element = <Type extends HTMLElement>(id: string) => document.getElementById(id) as Type;
 const numberOf = (name: string) => Number(name.split('_').at(-1));
 const clockText = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+const millimetres = (metres: number) => (metres * 1000).toFixed(1);
 const countOf = (names: readonly Plate[]) => Object.fromEntries(kinds.map((kind) => [kind, names.filter((name) => kindOf(name) === kind).length])) as Record<Kind, number>;
 const total = countOf(plates);
 const set = (id: string, text: string) => {
@@ -31,6 +34,7 @@ export class MissionPanel {
     this.words = words;
     element('drive-steps').append(...driving.map(() => document.createElement('li')));
     element('arm-steps').append(...handling.map(() => document.createElement('li')));
+    for (const side of sides) element(`${side}-slots`).append(...Array.from({ length: sizes.crate.slots }, () => document.createElement('i')));
     this.speak(words);
   }
 
@@ -55,6 +59,7 @@ export class MissionPanel {
       case 'PREPARE_TRAVEL': return ['info', words.folding];
       case 'NAVIGATE_TO_WORKSTATION': return ['info', words.driving((navigator?.remaining ?? 0).toFixed(1))];
       case 'ALIGN_AND_DOCK': return ['info', navigator?.retries ? words.dockingAgain : words.docking];
+      case 'SCAN_BOXES': return ['info', words.scanning];
       case 'DETECT_TARGET': case 'CHECK_REMAINING_OBJECTS': return ['info', words.checking];
       case 'PLAN_DUAL_ARM_PATH': return ['info', words.planning(target!)];
       case 'COMPLETE': return ['success', words.complete(countOf(mission.transfers.map((transfer) => transfer.target)), countOf(plates.filter((name) => !mission.stored.includes(name))))];
@@ -62,6 +67,17 @@ export class MissionPanel {
       case 'FAILED': return ['error', words.failed(words.failures[failure!.kind](failure!.detail))];
       default: return ['info', words.working(target!, slot!.box, numberOf(slot!.name))];
     }
+  }
+
+  private sight() {
+    const { mission: { sight, accuracy }, words } = this;
+    set('rack-sight', sight.looked ? words.counted(countOf(sight.onRack().map(({ name }) => name))) : words.unseen);
+    for (const side of sides) {
+      const slots = sight.boxes[side]?.slots;
+      [...element(`${side}-slots`).children].forEach((cell, index) => ((cell as HTMLElement).dataset.slot = slots?.[index] ?? 'unknown'));
+      set(`${side}-sight`, slots ? words.emptySlots(slots.filter((state) => state === 'free').length) : words.unseen);
+    }
+    set('sight-miss', accuracy ? words.miss(accuracy.plates === null ? '–' : millimetres(accuracy.plates), millimetres(accuracy.slots)) : '');
   }
 
   private steps() {
@@ -90,7 +106,8 @@ export class MissionPanel {
 
     const done = countOf(mission.stored);
     for (const kind of kinds) set(`${kind}s`, `${done[kind]} / ${total[kind]}`);
-    set('slots', `${mission.freeSlots} / ${mission.slotCount}`);
+    set('slots', `${mission.freeSlots ?? '–'} / ${mission.slotCount}`);
+    this.sight();
     set('elapsed', clockText(mission.elapsed));
     for (const side of sides) {
       const held = contacts.held[side];
@@ -106,7 +123,7 @@ export class MissionPanel {
     set('amr-y', `${y.toFixed(3)} m`);
     set('amr-heading', `${((heading * 180) / Math.PI).toFixed(1)}°`);
     set('amr-speed', `${(clock.paused ? 0 : simulation.baseSpeed()).toFixed(2).replace('-0.00', '0.00')} m/s`);
-    set('amr-remaining', `${(mission.stage === 'IDLE' || mission.stage === 'PREPARE_TRAVEL' ? mission.route.length : mission.navigator?.remaining ?? (away < 0.05 ? 0 : away)).toFixed(2)} m`);
+    set('amr-remaining', `${(mission.stage === 'IDLE' || mission.stage === 'PREPARE_TRAVEL' ? routeLength : mission.navigator?.remaining ?? (away < 0.05 ? 0 : away)).toFixed(2)} m`);
     set('amr-offset', away < 0.05 ? `${(away * 1000).toFixed(1)} mm` : '–');
 
     element<HTMLButtonElement>('execute').disabled = !mission.canStart || clock.paused;

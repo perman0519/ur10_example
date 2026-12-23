@@ -32,8 +32,12 @@ test('one click drives the robot to the box and moves the first plate with both 
   await expect(page.locator('#discs')).toHaveText('1 / 5');
   await expect(page.locator('#rings')).toHaveText('0 / 4');
   await expect(page.locator('#slots')).toHaveText('7 / 8');
+  await expect(page.locator('#rack-sight')).toHaveText('원형판 4개 · 링 4개');
+  await expect(page.locator('#left-slots i[data-slot=free]')).toHaveCount(3);
+  await expect(page.locator('#right-slots i[data-slot=free]')).toHaveCount(4);
+  await expect(page.locator('#sight-miss')).toHaveText('실제와 차이 판 0.1 · 칸 0.2 mm');
   await expect(page.locator('#contact')).toHaveText('없음');
-  expect(await page.evaluate(() => window.states.slice(0, 4))).toEqual(['IDLE', 'PREPARE_TRAVEL', 'NAVIGATE_TO_WORKSTATION', 'ALIGN_AND_DOCK']);
+  expect(await page.evaluate(() => window.states.slice(0, 5))).toEqual(['IDLE', 'PREPARE_TRAVEL', 'NAVIGATE_TO_WORKSTATION', 'ALIGN_AND_DOCK', 'SCAN_BOXES']);
 });
 
 test('pause freezes, stop halts, a collision is reported and reset starts over', async ({ page }) => {
