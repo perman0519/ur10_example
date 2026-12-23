@@ -59,6 +59,12 @@ SITE_URL=https://perman0519.github.io/ur10_example/ npm run test:e2e   # 배포�
 SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 렌더링으로 시험
 ```
 
+브라우저 테스트의 화면은 데스크톱(1360×820)과 iPhone 15 세로(393×659) 두 가지입니다. 튜토리얼 시험은 2026-12-23부터 꺼 두었습니다. 다시 켜려면 `tests/e2e/tour.spec.ts`의 주석을 풀고 `tests/unit/tour.test.ts`의 `describe.skip`을 `describe`로 바꾸세요.
+
+```bash
+sed -i.bak -E 's|^// ?||' tests/e2e/tour.spec.ts && rm tests/e2e/tour.spec.ts.bak
+```
+
 `npm run dev`, `build`, `test`는 먼저 `scripts/pack-assets.mjs`를 실행합니다. 이 스크립트는 `../models`의 MJCF와 충돌 메시, 화면용 메시를 `generated/models.bin`(gzip, 1.5 MB) 하나로 묶습니다. 칸막이 상자, 랙, 받침, 링, 원형판은 `scripts/parts.mjs`가 `mjcf/parts.json`의 치수로 이때 만듭니다. 브라우저는 이 파일을 풀어 충돌 메시만 WASM 가상 파일시스템에 씁니다.
 
 ### 로딩과 그리기 최적화
