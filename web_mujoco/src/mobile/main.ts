@@ -7,6 +7,7 @@ import { preferredWords, rememberLanguage } from '../app/text.ts';
 import { download, unpackAssets } from '../sim/assets.ts';
 import { mountMeshes } from '../sim/spec.ts';
 import { readDisplay } from '../view/display.ts';
+import { CameraPanel } from './camera-panel.ts';
 import { Clock } from './clock.ts';
 import { Mission } from './mission.ts';
 import { Overlay } from './overlay.ts';
@@ -47,6 +48,7 @@ async function start() {
   const viewer = new MobileViewer(element('view'), mujoco, model, readDisplay(files.get('display.bin')!));
   const clock = new Clock();
   const overlay = new Overlay(mission, viewer, clock);
+  const cameras = new CameraPanel(element('cameras'), viewer.cameras, element('stage'), element('camera-block'));
   const panel = new MissionPanel(mission, clock, words);
 
   const grip = element<HTMLButtonElement>('grip');
@@ -83,6 +85,7 @@ async function start() {
   toggle('route', (on) => (overlay.route = on));
   toggle('ghost', (on) => (overlay.ghost = on));
   toggle('inside', (on) => viewer.showInside(on));
+  toggle('feeds', (on) => (cameras.open = on));
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-view]')) button.addEventListener('click', () => viewer.look(button.dataset.view as MobileView));
   registerShortcuts(missionShortcuts);
 
@@ -101,6 +104,7 @@ async function start() {
     if (now - updated > 80) {
       updated = now;
       panel.update();
+      cameras.update();
     }
     if (now - counted < 500) return;
     element('fps').textContent = ((frames * 1000) / (now - counted)).toFixed(0);

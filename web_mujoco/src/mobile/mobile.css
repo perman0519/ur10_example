@@ -18,8 +18,31 @@
 .readout { gap: 14px; }
 .readout td { min-width: 62px; }
 
-@media (max-width: 1180px) {
+#camera-block:not(:has(.cameras:not([hidden]))) { display: none; }
+.cameras { position: absolute; top: 72px; right: 20px; display: grid; gap: 8px; width: min(224px, 17vw, (100dvh - 260px) * 0.58); }
+.cameras button { min-height: 30px; font-size: 13px; }
+.cameras figure { margin: 0; overflow: hidden; border-radius: 6px; background: rgb(247 249 250 / 0.92); }
+.cameras figure div { position: relative; }
+.cameras canvas { display: block; width: 100%; aspect-ratio: 424 / 240; background: #000; }
+.cameras figcaption { display: flex; justify-content: space-between; padding: 2px 8px 3px; font-size: 12px; font-weight: 600; }
+.cameras .range { font: 12px/1.5 var(--mono); font-variant-numeric: tabular-nums; }
+.cameras[data-shows='depth'] figure div::after { content: ''; position: absolute; top: 50%; left: 50%; width: 9px; height: 9px; translate: -50% -50%; border: 1px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5); }
+.scale { padding: 7px 22px 6px 14px; border-radius: 6px; background: rgb(247 249 250 / 0.92); font: 11px/1 var(--mono); }
+.scale div { position: relative; height: 19px; }
+.scale div::before { content: ''; display: block; height: 7px; border-radius: 2px; background: var(--shades); }
+.scale span { position: absolute; top: 10px; translate: -50% 0; }
+.scale span:last-child::after { content: ' m'; position: absolute; left: 100%; white-space: pre; }
+.cameras[data-shows='color'] :is(.scale, .range) { display: none; }
+
+@media (max-width: 1250px) {
   .readout table + table { display: none; }
+}
+@media (max-width: 1080px) {
+  .cameras { top: 112px; width: min(17vw, (100dvh - 310px) * 0.58); }
+}
+@media (max-width: 860px), (max-height: 520px) {
+  .cameras { position: static; grid-template-columns: 1fr 1fr; width: auto; }
+  .cameras .segments, .cameras figure:nth-of-type(1), .scale { grid-column: 1 / -1; }
 }
 @media (max-width: 860px) {
   .readout table:first-child { display: table; }

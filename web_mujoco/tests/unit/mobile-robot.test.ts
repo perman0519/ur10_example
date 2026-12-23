@@ -1,10 +1,11 @@
 import { beforeAll, beforeEach, expect, it } from 'vitest';
 import type { Mat3, Vec3 } from '../../src/robot/math.ts';
 import { ur7e, urPoses } from '../../src/robot/ur-ik.ts';
-import { idToName } from '../../src/sim/mujoco.ts';
+import { idToName, nameToId } from '../../src/sim/mujoco.ts';
 import { PlanningArms } from '../../src/mobile/planning-arms.ts';
 import { both, readyPose, sides } from '../../src/mobile/robot.ts';
 import { mobilePhysics, mobilePlanning } from '../../src/mobile/scene.ts';
+import { cameraId, type CameraName } from '../../src/mobile/sensors.ts';
 import { MobileSimulation } from '../../src/mobile/simulation.ts';
 import { loadMobile } from './load.ts';
 
@@ -89,6 +90,26 @@ it('takes every mounted part along without shifting it', () => {
   expect(Math.hypot(simulation.base()[0] + 3.6, simulation.base()[1] + 1.5)).toBeGreaterThan(0.4);
   expect(shift).toBeLessThan(1e-9);
   expect(swing).toBeLessThan(0.03);
+});
+
+it('points the head camera at the floor ahead and the wrist cameras at the grippers', () => {
+  const { model, data } = simulation;
+  const seen = (name: CameraName, point: ArrayLike<number>) => {
+    const id = nameToId(world.mujoco, model, 'CAMERA', cameraId(name));
+    const away = [0, 1, 2].map((axis) => point[axis] - data.cam_xpos[3 * id + axis]);
+    return [0, 1, 2].map((axis) => away.reduce((sum, value, row) => sum + value * data.cam_xmat[9 * id + 3 * row + axis], 0));
+  };
+  const [x, y] = simulation.base();
+  const [across, up, back] = seen('head', [x + 1.72, y, 0]);
+  expect(Math.abs(across)).toBeLessThan(0.01);
+  expect(Math.abs(up)).toBeLessThan(0.05);
+  expect(back).toBeCloseTo(-2.03, 1);
+  for (const side of sides) {
+    const [sideways, above, behind] = seen(side, simulation.tool(side).position);
+    expect(Math.abs(sideways)).toBeLessThan(0.02);
+    expect(above).toBeCloseTo(-0.044, 2);
+    expect(behind).toBeLessThan(-0.08);
+  }
 });
 
 it('moves every joint of both arms on its own', () => {

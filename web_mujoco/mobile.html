@@ -12,7 +12,7 @@
   </head>
   <body>
     <main class="app" id="app" data-ready="false">
-      <section class="stage" data-label="stage">
+      <section class="stage" id="stage" data-label="stage">
         <div class="view" id="view"></div>
         <header class="title">
           <h1 data-text="title"></h1>
@@ -63,6 +63,25 @@
             </tbody>
           </table>
         </div>
+        <section class="cameras" id="cameras" data-label="feeds">
+          <div class="segments" role="group" data-label="cameraMode">
+            <button type="button" data-mode="depth"><span data-text="depth"></span></button>
+            <button type="button" data-mode="color"><span data-text="color"></span></button>
+          </div>
+          <figure>
+            <div><canvas data-feed="head"></canvas></div>
+            <figcaption><span data-text="headCamera"></span><span class="range" id="head-range">–</span></figcaption>
+          </figure>
+          <figure>
+            <div><canvas data-feed="left"></canvas></div>
+            <figcaption><span data-text="leftCamera"></span><span class="range" id="left-range">–</span></figcaption>
+          </figure>
+          <figure>
+            <div><canvas data-feed="right"></canvas></div>
+            <figcaption><span data-text="rightCamera"></span><span class="range" id="right-range">–</span></figcaption>
+          </figure>
+          <div class="scale" aria-hidden="true"><div></div></div>
+        </section>
       </section>
 
       <aside class="panel" id="panel" data-label="panel">
@@ -83,6 +102,7 @@
                 <div><dt data-text="elapsed"></dt><dd id="elapsed"></dd></div>
               </dl>
             </section>
+            <div class="block" id="camera-block"></div>
             <section class="block">
               <h2 data-text="arms"></h2>
               <table class="arms">
@@ -106,6 +126,7 @@
                 <label class="check"><input type="checkbox" id="route" checked /> <span data-text="route"></span></label>
                 <label class="check"><input type="checkbox" id="ghost" checked /> <span data-text="ghost"></span></label>
                 <label class="check"><input type="checkbox" id="inside" /> <span data-text="inside"></span></label>
+                <label class="check"><input type="checkbox" id="feeds" checked /> <span data-text="feeds"></span></label>
               </div>
             </section>
             <footer class="credits">

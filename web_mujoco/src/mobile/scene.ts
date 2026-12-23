@@ -4,6 +4,7 @@ import type { MjModel, MjsGeom, MjSpec, Mujoco } from '../sim/mujoco.ts';
 import { addBox, addPads, addServo, attach, attachFrame, collisionGroup, compile, coupleFingers, elementsOf, geomsOf, parse, setBits } from '../sim/spec.ts';
 import { jointNames } from '../robot/ur10.ts';
 import { kindFor, plates } from './plates.ts';
+import { cameraId, cameraNames, depthCamera, mounts, mountTurn } from './sensors.ts';
 import { armServo, maxTorque, prefixOf, sides, wheel, wheels, type Side } from './robot.ts';
 
 export const bit = { fixture: 1, body: 2, left: 4, right: 8, leftHand: 16, rightHand: 32, plate: 64, wheel: 128 } as const;
@@ -49,6 +50,20 @@ function factory(mujoco: Mujoco, files: Files, purpose: 'physics' | 'planning'):
   return spec;
 }
 
+function addCameras(mujoco: Mujoco, scene: MjSpec) {
+  const { mjCAMOUT_RGB, mjCAMOUT_DEPTH } = mujoco.mjtCamOutBit;
+  for (const name of cameraNames) {
+    const { body, position } = mounts[name];
+    const camera = mujoco.mjs_addCamera(mujoco.mjs_findBody(scene, body)!, mujoco.mjs_getSpecDefault(scene)!)!;
+    mujoco.mjs_setName(camera.element, cameraId(name));
+    camera.pos.set(position);
+    camera.quat.set(mountTurn);
+    camera.fovy = depthCamera.depthFov;
+    camera.resolution.set([depthCamera.width, depthCamera.height]);
+    camera.output = mjCAMOUT_RGB.value | mjCAMOUT_DEPTH.value;
+  }
+}
+
 const bodyOf = (mujoco: Mujoco, geom: MjsGeom) => mujoco.mjs_getName(mujoco.mjs_getParent(geom.element)!.element);
 
 export function mobilePhysics(mujoco: Mujoco, files: Files): MjModel {
@@ -66,6 +81,7 @@ export function mobilePhysics(mujoco: Mujoco, files: Files): MjModel {
   for (const element of elementsOf(mujoco, scene, mujoco.mjtObj.mjOBJ_BODY))
     if (/^(left|right)_(shoulder|upper|forearm|wrist|rg2)/.test(mujoco.mjs_getName(element))) mujoco.mjs_asBody(element)!.gravcomp = 1;
   coupleFingers(mujoco, scene);
+  addCameras(mujoco, scene);
   return compile(mujoco, scene);
 }
 

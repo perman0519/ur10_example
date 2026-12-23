@@ -6,11 +6,12 @@ import type { Viewer } from '../../src/view/viewer.ts';
 import type { Clock } from '../../src/mobile/clock.ts';
 import type { Mission, MissionState } from '../../src/mobile/mission.ts';
 import type { MobileSimulation } from '../../src/mobile/simulation.ts';
+import type { MobileViewer } from '../../src/mobile/viewer.ts';
 
 declare global {
   interface Window {
     ur10: { session: Session; simulation: Simulation; planner: Planner; viewer: Viewer };
-    mobile: { mission: Mission; simulation: MobileSimulation; clock: Clock };
+    mobile: { mission: Mission; simulation: MobileSimulation; clock: Clock; viewer: MobileViewer };
     states: MissionState[];
     record: { phases: string[]; carried: (string | null)[]; highest: number };
   }

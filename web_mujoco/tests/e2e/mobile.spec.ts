@@ -8,6 +8,7 @@ const reaches = (page: Page, wanted: string) =>
   page.waitForFunction((name) => window.mobile.mission.state === name || window.mobile.mission.failure !== null, wanted, { timeout: slow }).then(async () => expect(await state(page)).toBe(wanted));
 
 test('one click drives the robot to the box and moves the first plate with both arms', async ({ page }) => {
+  await expect(page.locator('#head-range')).toHaveText('2.03 m');
   await page.evaluate(() => {
     const { mission, clock } = window.mobile;
     const stops = [() => mission.state === 'TRANSFER_TO_LEFT_BOX', () => mission.transfers.length === 1];

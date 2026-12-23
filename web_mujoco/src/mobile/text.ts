@@ -12,6 +12,7 @@ const pages = {
     arms: '양팔과 그리퍼', arm: '팔', state: '상태', gripper: '그리퍼', left: '왼팔', right: '오른팔',
     heading: '방향', velocity: '속도', remaining: '남은 거리', offset: '정차 오차',
     simulationSpeed: '시뮬레이션 속도', viewOptions: '화면 표시', follow: '로봇 따라가기', route: '예정 경로', ghost: '팔 목표 자세', inside: '전장함 내부',
+    feeds: '뎁스카메라', cameraMode: '카메라 영상 종류', depth: '뎁스', color: '컬러', headCamera: '머리 D435i', leftCamera: '왼손 D435', rightCamera: '오른손 D435',
     start: 'Start Mission', stop: 'Stop', reset: 'Reset', pause: '일시정지', resume: '재개', licenses: '오픈소스 라이선스',
   },
   en: {
@@ -22,6 +23,7 @@ const pages = {
     arms: 'Arms and grippers', arm: 'Arm', state: 'State', gripper: 'Gripper', left: 'Left arm', right: 'Right arm',
     heading: 'Heading', velocity: 'Speed', remaining: 'To go', offset: 'Dock error',
     simulationSpeed: 'Simulation speed', viewOptions: 'Display', follow: 'Follow the robot', route: 'Planned route', ghost: 'Arm target pose', inside: 'Inside the control box',
+    feeds: 'Depth cameras', cameraMode: 'Kind of camera picture', depth: 'Depth', color: 'Colour', headCamera: 'Head D435i', leftCamera: 'Left D435', rightCamera: 'Right D435',
     start: 'Start Mission', stop: 'Stop', reset: 'Reset', pause: 'Pause', resume: 'Resume', licenses: 'Open-source licenses',
   },
 };

@@ -4,6 +4,7 @@ import type { MjData, MjModel, Mujoco } from '../sim/mujoco.ts';
 import type { Display } from '../view/display.ts';
 import { setPose } from '../view/meshes.ts';
 import { Stage } from '../view/stage.ts';
+import { DepthCameras } from './cameras.ts';
 import { buildFactory, dashedOutline } from './decor.ts';
 import { dockPose, startPose, type Pose2 } from './route.ts';
 import { kindOf, kinds, plates, radiusOf, type Kind, type Plate } from './plates.ts';
@@ -26,9 +27,11 @@ const lamps = { ready: [0x19e07a, 0x0070ff], paused: [0xffb000, 0xffa000], faile
 const arm = /^(left|right)_(base_link|shoulder|upper|forearm|wrist|rg2)/;
 const covering = ['shell', 'lid', 'dark', 'metal', 'guard', 'stop', 'lamp'];
 const shadowStep = 0.25;
+const overlayLayer = 1;
 
 export class MobileViewer extends Stage<MobileView> {
   following = true;
+  readonly cameras: DepthCameras;
   private readonly solids: Solid[];
   private readonly ghost = new Map<string, { group: THREE.Group; id: number }>();
   private readonly ghostRoot = new THREE.Group();
@@ -68,7 +71,10 @@ export class MobileViewer extends Stage<MobileView> {
     this.buildDock();
     this.route.position.z = 0.0035;
     this.scene.add(this.route, this.dock, this.ghostRoot);
+    for (const overlay of [this.route, this.dock, this.ghostRoot, ...Object.values(this.seats).flat()]) overlay.traverse((part) => part.layers.set(overlayLayer));
+    this.camera.layers.enable(overlayLayer);
     this.showGhost(null);
+    this.cameras = new DepthCameras(this.renderer, this.scene, mujoco, model, this.solids.filter(({ body }) => plates.some((name) => name === body)).map(({ mesh }) => mesh.material));
   }
 
   private buildGhost() {
@@ -217,5 +223,6 @@ export class MobileViewer extends Stage<MobileView> {
     this.sun.position.copy(snapped).add(at(-1.7, -1.9, 4.6));
     this.orbit.update();
     this.renderer.render(this.scene, this.camera);
+    this.cameras.update(data);
   }
 }
