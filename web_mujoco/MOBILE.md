@@ -27,15 +27,13 @@ The page consists of static files only, so it runs on GitHub Pages without a ser
 
 | Button | Shortcut | Action |
 |---|---|---|
-| Start Mission | Enter | Runs automatically from start to end |
-| Pause / Resume | Space | Also stops the physics |
-| Stop | Esc | Brings the wheels and both arms to a smooth stop within 0.4 s. A held plate is not released |
+| Start Mission / Pause / Resume | Space | One button. Start Mission runs automatically from start to end. While the mission runs the button pauses and resumes it, which also stops the physics |
 | Reset | 0 | Puts the robot and the plates back in the initial layout |
 | 0.5× 1× 2× 4× | | Simulation speed |
 | Viewpoint | R Z X C | Initial view, top view (straight above the robot), front, side. The mouse and fingers also rotate, zoom and move the view |
 | Depth / Colour | | Kind of picture shown for the three depth cameras |
 
-`Display` switches these on and off: following the robot, the planned route, the arm target pose, the inside of the control box and the depth cameras. The robot's blue light turns yellow when paused and red after a stop or a failure. The page draws at most 60 frames per second, even on a monitor with a higher refresh rate.
+`Display` switches these on and off: following the robot, the planned route, the arm target pose, the inside of the control box and the depth cameras. The robot's blue light turns yellow when paused and red after a failure. The page draws at most 60 frames per second, even on a monitor with a higher refresh rate.
 
 The colours on the screen mean the following.
 
@@ -167,7 +165,7 @@ Environment: M1 Pro, macOS, Node.js 26, Chromium, MuJoCo 4.0.1.
 | Driving test with the wheels only | Forward 1.60 m, backward 1.60 m (commanded 1.6 m), turn on the spot 1.60 rad (commanded 1.6 rad) |
 | Path planning | All 36 combinations succeeded: 5 discs with the left slots and 4 rings with the right slots. 0.2–0.3 s per combination. Only the 8 that occur in the mission were actually carried out |
 
-Failure handling was tested by creating the situations on purpose: an object appearing in front of an arm during the transfer, a slot out of reach of the arms (IK failure), a plate vanishing just before the grasp, both boxes already full (seen by depth), and a push of 20 mm at every docking. Each one led to `FAILED` with the matching reason and the robot stopped. With 3 plates put into a box beforehand, the robot avoided those slots and used only the empty ones. Pressing Stop during a transfer stopped the robot with the plate still held, and after Reset it started over from the beginning.
+Failure handling was tested by creating the situations on purpose: an object appearing in front of an arm during the transfer, a slot out of reach of the arms (IK failure), a plate vanishing just before the grasp, both boxes already full (seen by depth), and a push of 20 mm at every docking. Each one led to `FAILED` with the matching reason and the robot stopped. With 3 plates put into a box beforehand, the robot avoided those slots and used only the empty ones. Stopping the mission during a transfer (`mission.stop()`) stopped the robot with the plate still held, and after Reset it started over from the beginning.
 
 ## Known limits
 
@@ -179,6 +177,6 @@ Failure handling was tested by creating the situations on purpose: an object app
 - There is no SLAM and no driving around obstacles. The cameras only find plates and empty slots in the given rack and boxes. If the robot touches something unexpected while driving, it stops instead of avoiding it.
 - Protective stops of the robot, bending of the frame and the control box, and cable motion are not simulated. The dividers in the boxes do not bend.
 - The wheels are computed as spheres that touch the floor at one point. Tyre deformation and slip differ from reality.
-- After a stop or a failure the mission cannot be continued and starts from the beginning after Reset.
+- After a failure the mission cannot be continued and starts from the beginning after Reset.
 - **A path that passes in the simulation is not proven safe on the real robot.** There is no function for connecting to real hardware.
 - Tested in Chromium only. Safari, Firefox and real phones were not checked, and the phone screen is the result of device emulation.

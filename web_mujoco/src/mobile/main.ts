@@ -63,11 +63,9 @@ async function start() {
     rememberLanguage(words.language);
     panel.speak(words);
   });
-  press('execute', () => mission.start());
-  press('pause', () => (clock.paused = !clock.paused));
-  press('stop', () => {
-    mission.stop();
-    clock.paused = false;
+  press('execute', () => {
+    if (mission.running) clock.paused = !clock.paused;
+    else mission.start();
   });
   press('reset', () => {
     clock.reset();
