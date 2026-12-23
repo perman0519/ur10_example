@@ -53,6 +53,22 @@ describe('contact based pick and place', () => {
     expect(four.map((name) => cell.simulation.trayOf(name))).toEqual(['tray_green', 'tray_blue', 'tray_green', 'tray_green']);
   });
 
+  it.each([['cube', 'tray_green'], ['ring_1', 'crate_1'], ['disc_2', 'crate_2']] as const)('moves the %s without stopping between the grasp and the release', async (name, place) => {
+    const { session, simulation, finish } = cell;
+    session.selectObject(name);
+    await session.deliver(place);
+    let before = simulation.tool().position;
+    const speeds: number[] = [];
+    finish(() => {
+      const { position } = simulation.tool();
+      if (['lift', 'transfer', 'lower'].includes(session.phase!)) speeds.push(distance(position, before) / 0.01);
+      before = position;
+    });
+    const moving = speeds.slice(speeds.findIndex((speed) => speed > 0.05), speeds.findLastIndex((speed) => speed > 0.05));
+    expect(moving.length).toBeGreaterThan(200);
+    expect(Math.min(...moving)).toBeGreaterThan(0.03);
+  });
+
   it('notices that an object slipped out instead of claiming success', async () => {
     const { mujoco, model, session, simulation, finish } = cell;
     const pads = ['pad_left', 'pad_right'].map((name) => nameToId(mujoco, model, 'GEOM', name));

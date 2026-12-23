@@ -1,6 +1,6 @@
 import { matrixFromRpy, rpyFromMatrix, type Vec3 } from '../robot/math.ts';
 import { degrees, jointLabels, radians } from '../robot/ur10.ts';
-import { accepts, isCrate, isPlate, kindOf, objects, places, plates, type ObjectName, type PlaceName, type PlateKind } from '../sim/scene.ts';
+import { accepts, isCrate, isPlate, kindOf, liesOnPedestal, lyingDisc, objects, places, plates, type ObjectName, type PlaceName, type PlateKind } from '../sim/scene.ts';
 import type { Mode, Session } from './session.ts';
 import { phaseSteps, type PageText, type Words } from './text.ts';
 
@@ -9,9 +9,9 @@ const setText = (node: HTMLElement, text: string) => {
   if (node.textContent !== text) node.textContent = text;
 };
 const plateKinds: readonly PlateKind[] = ['ring', 'disc'];
-type Choice = ObjectName | PlateKind | PlaceName;
+type Choice = ObjectName | PlateKind | typeof lyingDisc | PlaceName;
 const swatches: Record<Choice, string> = {
-  cube: '#e34a33', cylinder: '#f2b329', block: '#855ccc', bear_brown: '#cf9f78', bear_white: '#f3ede2', ring: '#45474f', disc: '#78828f',
+  cube: '#e34a33', cylinder: '#f2b329', block: '#855ccc', bear_brown: '#cf9f78', bear_white: '#f3ede2', ring: '#45474f', disc: '#78828f', disc_3: '#78828f',
   tray_green: '#2e9e6b', tray_blue: '#336bc7', crate_1: '#1a3ddb', crate_2: '#1a3ddb',
 };
 const poseFields = [['X', 'mm'], ['Roll', '°'], ['Y', 'mm'], ['Pitch', '°'], ['Z', 'mm'], ['Yaw', '°']] as const;
@@ -66,6 +66,7 @@ export class Panel {
     this.poseInputs.forEach((input, index) => (input.ariaLabel = words.goalField(poseNames[index])));
     for (const name of objects) setText(this.choices.get(name)!.querySelector('span')!, words.objects[name]);
     for (const kind of plateKinds) setText(this.choices.get(kind)!.querySelector('span')!, words.plates[kind]);
+    setText(this.choices.get(lyingDisc)!.querySelector('span')!, words.objects[lyingDisc]);
     for (const name of places) setText(this.choices.get(name)!.querySelector('span')!, words.trays[name]);
     this.update();
   }
@@ -126,6 +127,7 @@ export class Panel {
     };
     for (const name of objects) add(name, 'objects', () => this.session.selectObject(name));
     for (const kind of plateKinds) add(kind, 'objects', () => this.session.selectObject(this.session.nextPlate(kind)));
+    add(lyingDisc, 'objects', () => this.session.selectObject(lyingDisc));
     for (const name of places) add(name, 'trays', () => void this.session.deliver(name));
   }
 
@@ -136,17 +138,17 @@ export class Panel {
     for (const tab of this.tabs) {
       const selected = tab.dataset.mode === mode;
       tab.setAttribute('aria-selected', String(selected));
-      tab.disabled = session.busy && !selected;
+      tab.disabled = session.locked && !selected;
       element(`mode-${tab.dataset.mode}`).hidden = !selected;
-      element<HTMLFieldSetElement>(`mode-${tab.dataset.mode}`).disabled = session.busy;
+      element<HTMLFieldSetElement>(`mode-${tab.dataset.mode}`).disabled = session.locked;
     }
     element('gripper').hidden = !manual;
-    element<HTMLFieldSetElement>('gripper').disabled = session.busy;
+    element<HTMLFieldSetElement>('gripper').disabled = session.locked;
     element('ghost-row').hidden = !manual;
     element('execute').hidden = !manual;
     element<HTMLButtonElement>('execute').disabled = !session.canExecute;
     element<HTMLButtonElement>('stop').disabled = !session.busy;
-    element<HTMLButtonElement>('home').disabled = session.busy || paused;
+    element<HTMLButtonElement>('home').disabled = session.locked || paused;
     const pause = element('pause');
     pause.setAttribute('aria-pressed', String(paused));
     setText(pause.querySelector('span')!, paused ? words.page.resume : words.page.pause);
@@ -179,7 +181,11 @@ export class Panel {
       setText(button.querySelector('small')!, tray ? words.trays[tray] : simulation.objectBox(name).position[2] > -0.1 ? words.onTable : words.onFloor);
     }
     const { selected } = session;
-    const kind = selected && isPlate(selected) ? kindOf(selected) : undefined;
+    const flat = this.choices.get(lyingDisc)!;
+    flat.setAttribute('aria-pressed', String(selected === lyingDisc));
+    const crate = simulation.slotOf(lyingDisc)?.crate;
+    setText(flat.querySelector('small')!, crate ? words.trays[crate] : liesOnPedestal(simulation.objectBox(lyingDisc)) ? words.onPedestal : words.onTable);
+    const kind = selected && isPlate(selected) && selected !== lyingDisc ? kindOf(selected) : undefined;
     for (const each of plateKinds) {
       const button = this.choices.get(each)!;
       button.setAttribute('aria-pressed', String(each === kind));
@@ -187,7 +193,7 @@ export class Panel {
     }
     for (const name of places) {
       const button = this.choices.get(name)!;
-      button.disabled = !selected || !accepts(name, selected) || session.busy || paused;
+      button.disabled = !selected || !accepts(name, selected) || session.locked || paused;
       if (isCrate(name)) setText(button.querySelector('small')!, words.freeSlots(simulation.freeSlots(name).length));
     }
 
@@ -203,10 +209,11 @@ export class Panel {
       (item as HTMLElement).dataset.state = current < 0 ? '' : index < current ? 'done' : index === current ? 'now' : '';
     });
 
-    const { held, touching } = simulation.touch();
+    const { held, assisted, touching } = simulation.touch();
     const contact = element('contact');
     contact.dataset.tone = touching.length ? 'alert' : 'ok';
-    setText(contact, touching.length ? words.collision(touching) : held ? words.holding(held) : words.noContact);
+    const item = held ?? assisted;
+    setText(contact, touching.length ? words.collision(touching) : item ? words.holding(item, held === assisted) : words.noContact);
 
     const { position, rotation } = simulation.tool();
     const rpy = rpyFromMatrix(rotation).map(degrees);

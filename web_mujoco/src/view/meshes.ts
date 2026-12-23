@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assistPrefix } from '../robot/ur10.ts';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { idToName, nameToId, type MjModel, type Mujoco } from '../sim/mujoco.ts';
 import { isBear, type BearName } from '../sim/scene.ts';
@@ -44,11 +45,14 @@ export function buildGeoms(mujoco: Mujoco, model: MjModel, display: Display, pin
     mesh.matrixAutoUpdate = false;
     result.push(view);
   };
-  for (const { body, mesh, position, quaternion, colour, shine } of display.geoms)
-    show({
+  for (const geom of display.geoms) {
+    const { mesh, position, quaternion, colour, shine } = geom;
+    const bodies = geom.body.startsWith('ur_') ? [geom.body, assistPrefix + geom.body.slice(3)] : [geom.body];
+    for (const body of bodies) show({
       body, id: nameToId(mujoco, model, 'BODY', body), local: placed(position, quaternion),
       mesh: new THREE.Mesh(display.geometries[mesh], material(colour, shine)),
     });
+  }
   for (let geom = 0; geom < model.ngeom; ++geom) {
     if (model.geom_group[geom] !== 2) continue;
     const id = model.geom_bodyid[geom];

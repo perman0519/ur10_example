@@ -1,6 +1,6 @@
 import type { Destination, Planner, Goal, Failure, Phase, PickPlan, Plan, Result, TargetSolution } from '../planning/planner.ts';
 import { home, type Joints } from '../robot/ur10.ts';
-import { accepts, isCrate, kindOf, plates, type ItemName, type PlaceName, type PlateKind, type PlateName } from '../sim/scene.ts';
+import { accepts, isCrate, kindOf, lyingDisc, plates, type ItemName, type PlaceName, type PlateKind, type PlateName } from '../sim/scene.ts';
 import type { Outcome, SavedSimulation, Simulation } from '../sim/simulation.ts';
 import type { Words } from './text.ts';
 
@@ -67,7 +67,7 @@ export class Session {
   }
 
   get canExecute(): boolean {
-    return !this.busy && !this.paused && this.mode !== 'pick' && !this.failure && !this.reached;
+    return !this.locked && !this.paused && this.mode !== 'pick' && !this.failure && !this.reached;
   }
 
   tick(now: number) {
@@ -92,7 +92,7 @@ export class Session {
 
   private watchGrasp() {
     const { demo } = this;
-    if (!demo || demo.lost || this.simulation.progress?.phase !== 'transfer') return;
+    if (!demo || demo.plan.pair || demo.lost || this.simulation.progress?.phase !== 'transfer') return;
     if (this.simulation.touch().held === demo.plan.target) return;
     demo.lost = true;
     this.simulation.stop();
@@ -111,12 +111,21 @@ export class Session {
       return;
     }
     const { plan: { target }, place, lost } = demo;
+    if (this.simulation.needsReset) {
+      this.message = { tone: outcome === 'lost' ? 'error' : 'info', say: (words) => words.pairStopped(outcome === 'lost') };
+      return;
+    }
+    const { held, assisted } = this.simulation.touch();
     if (lost) this.message = { tone: 'error', say: (words) => words.lost(target) };
     else if (outcome === 'stopped') this.message = { tone: 'info', say: (words) => words.demoStopped };
-    else if (this.simulation.placeOf(target) === place && this.simulation.touch().held === null) {
+    else if (this.simulation.placeOf(target) === place && !held && !assisted) {
       ++this.deliveries;
       this.message = { tone: 'success', say: (words) => words.delivered(target, place) };
     } else this.message = { tone: 'error', say: (words) => words.missed(target, place) };
+  }
+
+  get locked(): boolean {
+    return this.busy || this.simulation.needsReset;
   }
 
   private refreshScene() {
@@ -138,7 +147,7 @@ export class Session {
   }
 
   setMode(mode: Mode) {
-    if (this.busy || mode === this.mode) return;
+    if (this.locked || mode === this.mode) return;
     this.mode = mode;
     this.selected = null;
     this.syncTarget();
@@ -146,7 +155,7 @@ export class Session {
   }
 
   setJoint(joint: number, value: number) {
-    if (this.busy) return;
+    if (this.locked) return;
     this.target = this.target.map((old, index) => (index === joint ? value : old));
     this.refreshScene();
     this.failure = this.planner.checkTarget(this.target, this.simulation.gripperGoal);
@@ -156,7 +165,7 @@ export class Session {
   }
 
   setGoal(goal: Goal): TargetSolution['state'] | null {
-    if (this.busy) return null;
+    if (this.locked) return null;
     this.goal = goal;
     this.refreshScene();
     const solution = this.planner.solveTarget(goal, this.target, this.simulation.gripperGoal);
@@ -167,7 +176,7 @@ export class Session {
   }
 
   goalToCurrent() {
-    if (this.busy) return;
+    if (this.locked) return;
     this.syncTarget();
     this.message = { tone: 'info', say: (words) => words.targetReset };
   }
@@ -180,7 +189,7 @@ export class Session {
   }
 
   setGripper(width: number): boolean {
-    if (this.busy) return false;
+    if (this.locked) return false;
     this.refreshScene();
     if (this.planner.checkTarget(this.simulation.commandedJoints, width)?.reason === 'low') {
       this.message = { tone: 'error', say: (words) => words.fingersLow };
@@ -195,7 +204,7 @@ export class Session {
   }
 
   goHome() {
-    if (this.busy || this.paused) return;
+    if (this.locked || this.paused) return;
     this.syncTarget();
     if (home.every((value, joint) => Math.abs(value - this.target[joint]) < 1e-6)) {
       this.message = { tone: 'info', say: (words) => words.alreadyHome };
@@ -221,12 +230,12 @@ export class Session {
   }
 
   nextPlate(kind: PlateKind): PlateName {
-    const same = plates.filter((name) => kindOf(name) === kind);
+    const same = plates.filter((name) => kindOf(name) === kind && name !== lyingDisc);
     return same.find((name) => name === this.selected) ?? same.find((name) => this.simulation.onRack(name)) ?? same[0];
   }
 
   selectObject(name: ItemName | null) {
-    if (this.busy || this.mode !== 'pick') return;
+    if (this.locked || this.mode !== 'pick') return;
     const selected = this.selected === name ? null : name;
     this.selected = selected;
     this.message = selected ? { tone: 'info', say: (words) => words.choosePlace(selected) } : this.guide();
@@ -240,7 +249,7 @@ export class Session {
 
   async deliver(place: PlaceName) {
     const target = this.selected;
-    if (this.busy || this.paused || this.mode !== 'pick') return;
+    if (this.locked || this.paused || this.mode !== 'pick') return;
     if (!target) {
       this.message = { tone: 'info', say: (words) => words.pickFirst };
       return;
@@ -249,7 +258,8 @@ export class Session {
       this.message = { tone: 'info', say: (words) => words.choosePlace(target) };
       return;
     }
-    if (this.simulation.touch().held) {
+    const { held, assisted } = this.simulation.touch();
+    if (held || assisted) {
       this.message = { tone: 'error', say: (words) => words.handsFull };
       return;
     }

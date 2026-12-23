@@ -2,13 +2,14 @@ import type { Files } from './assets.ts';
 import type { MjModel, MjSpec, MjsElement, MjsGeom, Mujoco } from './mujoco.ts';
 import partSizes from '../../mjcf/parts.json' with { type: 'json' };
 import { gripperAngle, pad, widestGrip } from '../robot/gripper.ts';
-import { jointNames, maxTorque } from '../robot/ur10.ts';
+import { assistPrefix, jointNames, maxTorque } from '../robot/ur10.ts';
 
 export const bears = ['bear_brown', 'bear_white'] as const;
 export const objects = ['cube', 'cylinder', 'block', ...bears] as const;
 export const trays = ['tray_green', 'tray_blue'] as const;
 export const rings = ['ring_1', 'ring_2', 'ring_3', 'ring_4', 'ring_5'] as const;
-export const discs = ['disc_1', 'disc_2'] as const;
+export const discs = ['disc_1', 'disc_2', 'disc_3'] as const;
+export const lyingDisc = 'disc_3';
 export const crates = ['crate_1', 'crate_2'] as const;
 export type BearName = (typeof bears)[number];
 export type ObjectName = (typeof objects)[number];
@@ -57,13 +58,21 @@ export const rackSize = {
   x: { centre: rackPosition[0], half: rackLength / 2 }, y: { centre: rackPosition[1], half: rackWidth / 2 }, top: rackPosition[2],
 } as const;
 
+const { position: [pedestalX, pedestalY, pedestalFoot], height: pedestalHeight, turn: pedestalTurn, length: pedestalLength } = partSizes.pedestal;
+export const pedestalSize = {
+  centre: [pedestalX, pedestalY], top: pedestalFoot + pedestalHeight, half: pedestalLength / 2, yaw: (pedestalTurn * Math.PI) / 180,
+} as const;
+export const liesOnPedestal = (
+  { position: [x, y, z], rotation, halfSize: [, , half] }: { position: readonly number[]; rotation: ArrayLike<number>; halfSize: readonly number[] },
+) => Math.hypot(x - pedestalSize.centre[0], y - pedestalSize.centre[1]) < 0.02 && Math.abs(z - half - pedestalSize.top) < 0.005 && Math.abs(rotation[8]) > Math.cos(Math.PI / 90);
+
 export const servo = {
   stiffness: [12000, 12000, 8000, 2500, 2000, 1000],
   damping: [900, 900, 500, 120, 90, 45],
 } as const;
 export const gripperServo = { stiffness: 60, damping: 1.5, torque: 3.3 } as const;
 const linkage = { solref: [0.004, 1], solimp: [0.99, 0.999, 0.0001] } as const;
-const padContact = { solref: [0.004, 1], solimp: [0.95, 0.99, 0.0005] } as const;
+const padContact = { solref: [0.004, 1], solimp: [0.8, 0.95, 0.001] } as const;
 
 export const planLimits = {
   tableClearance: 0.03,
@@ -139,21 +148,35 @@ function attach(mujoco: Mujoco, scene: MjSpec, site: string, part: MjSpec, body:
     throw new Error(`cannot attach ${body} to ${site}: ${mujoco.mjs_getError(scene)}`);
 }
 
-function assemble(mujoco: Mujoco, files: Files, purpose: 'physics' | 'planning'): MjSpec {
+function assemble(mujoco: Mujoco, files: Files, purpose: 'physics' | 'planning', reference = false): MjSpec {
   const scene = parse(mujoco, files, 'cell.xml');
+  attachParts(mujoco, scene, parse(mujoco, files, 'parts.xml'));
+  attach(mujoco, scene, 'table_mount', table(mujoco, files, purpose, purpose === 'physics'), 'profile_table', 'table_');
+  attach(mujoco, scene, 'shelf_mount', table(mujoco, files, purpose, false), 'profile_table', 'shelf_');
+  if (reference) {
+    mujoco.mjs_delete(scene, mujoco.mjs_findBody(scene, 'stand')!.element);
+    attachArm(mujoco, files, scene, 'robot_mount', 'ur_', 4, 3);
+  } else {
+    for (const side of ['left', 'right']) {
+      const [bit, mask] = side === 'left' ? [4, 3 | 16] : [16, 3 | 4 | (purpose === 'physics' ? 8 : 0)];
+      const id = side === 'left' ? 'ur_' : assistPrefix;
+      attachArm(mujoco, files, scene, side + '_mount', id, bit, mask);
+      if (purpose === 'physics') actuate(mujoco, scene, id, side === 'left' ? 'pad_' : 'assist_pad_', bit, mask);
+    }
+  }
+  return scene;
+}
+
+function attachArm(mujoco: Mujoco, files: Files, scene: MjSpec, mount: string, id: string, bit: number, mask: number) {
   const arm = parse(mujoco, files, 'ur10_cb3.xml');
   const gripper = parse(mujoco, files, 'rg2.xml');
 
   for (const geom of geomsOf(mujoco, arm)) if (geom.group === collisionGroup) setBits(geom, 1, 3, 0);
-  for (const geom of geomsOf(mujoco, gripper)) if (geom.group === collisionGroup) setBits(geom, 4, 3, 0);
+  for (const geom of geomsOf(mujoco, gripper)) if (geom.group === collisionGroup) setBits(geom, bit, mask, 0);
   mujoco.mjs_delete(gripper, mujoco.mjs_findElement(gripper, mujoco.mjtObj.mjOBJ_GEOM, 'camera')!);
 
-  attachParts(mujoco, scene, parse(mujoco, files, 'parts.xml'));
-  attach(mujoco, scene, 'table_mount', table(mujoco, files, purpose, purpose === 'physics'), 'profile_table', 'table_');
-  attach(mujoco, scene, 'shelf_mount', table(mujoco, files, purpose, false), 'profile_table', 'shelf_');
-  attach(mujoco, scene, 'robot_mount', arm, 'base_link_inertia', 'ur_');
-  attach(mujoco, scene, 'ur_tool0', gripper, 'base', 'ur_rg2_');
-  return scene;
+  attach(mujoco, scene, mount, arm, 'base_link_inertia', id);
+  attach(mujoco, scene, id + 'tool0', gripper, 'base', id + 'rg2_');
 }
 
 function addBox(mujoco: Mujoco, scene: MjSpec, body: string, name: string, position: readonly number[], size: readonly number[]) {
@@ -199,10 +222,14 @@ export function mountMeshes(mujoco: Mujoco, files: Files) {
 
 export function physicsModel(mujoco: Mujoco, files: Files): MjModel {
   const scene = assemble(mujoco, files, 'physics');
-  const rubber = 'ur_rg2_rubber';
+  return finishPhysics(mujoco, scene);
+}
+
+function actuate(mujoco: Mujoco, scene: MjSpec, id: string, padPrefix: string, bit: number, mask: number) {
+  const rubber = id + 'rg2_rubber';
   for (const side of ['left', 'right']) {
-    const geom = addBox(mujoco, scene, `ur_rg2_${side}_finger`, `pad_${side}`, pad.position, pad.halfSize);
-    setBits(geom, 4, 3, 0);
+    const geom = addBox(mujoco, scene, `${id}rg2_${side}_finger`, padPrefix + side, pad.position, pad.halfSize);
+    setBits(geom, bit, mask, 0);
     geom.group = visualGroup;
     geom.material = rubber;
     geom.condim = 6;
@@ -212,26 +239,29 @@ export function physicsModel(mujoco: Mujoco, files: Files): MjModel {
     geom.solref.set(padContact.solref);
     geom.solimp.set(padContact.solimp);
   }
+  jointNames.forEach((name, joint) =>
+    addServo(mujoco, scene, id + name, servo.stiffness[joint], servo.damping[joint], maxTorque[joint]));
+  addServo(mujoco, scene, id + 'rg2_left_outer', gripperServo.stiffness, gripperServo.damping, gripperServo.torque);
+}
+
+function finishPhysics(mujoco: Mujoco, scene: MjSpec) {
   for (const element of elementsOf(mujoco, scene, mujoco.mjtObj.mjOBJ_BODY))
     if (mujoco.mjs_getName(element).startsWith('ur_')) mujoco.mjs_asBody(element)!.gravcomp = 1;
   for (const element of elementsOf(mujoco, scene, mujoco.mjtObj.mjOBJ_JOINT))
-    if (mujoco.mjs_getName(element).startsWith('ur_rg2_')) mujoco.mjs_asJoint(element)!.range[0] = gripperAngle(widestGrip);
+    if (mujoco.mjs_getName(element).includes('_rg2_')) mujoco.mjs_asJoint(element)!.range[0] = gripperAngle(widestGrip);
   for (const element of elementsOf(mujoco, scene, mujoco.mjtObj.mjOBJ_EQUALITY)) {
     const equality = mujoco.mjs_asEquality(element)!;
     equality.solref.set(linkage.solref);
     equality.solimp.set(linkage.solimp);
   }
-  jointNames.forEach((name, joint) =>
-    addServo(mujoco, scene, `ur_${name}`, servo.stiffness[joint], servo.damping[joint], maxTorque[joint]));
-  addServo(mujoco, scene, 'ur_rg2_left_outer', gripperServo.stiffness, gripperServo.damping, gripperServo.torque);
   return compile(mujoco, scene);
 }
 
-export function planningModel(mujoco: Mujoco, files: Files): MjModel {
-  const scene = assemble(mujoco, files, 'planning');
+export function planningModel(mujoco: Mujoco, files: Files, reference = false): MjModel {
+  const scene = assemble(mujoco, files, 'planning', reference);
   scene.compiler.discardvisual = true;
   const bodyOf = (geom: MjsGeom) => mujoco.mjs_getName(mujoco.mjs_getParent(geom.element)!.element);
-  const fixed: readonly string[] = [...places, 'rack'];
+  const fixed: readonly string[] = [...places, 'rack', 'pedestal'];
   const all = geomsOf(mujoco, scene);
   for (const geom of all)
     if (geom.contype && fixed.includes(bodyOf(geom))) setBits(geom, 2, 2, planLimits.fixtureClearance);

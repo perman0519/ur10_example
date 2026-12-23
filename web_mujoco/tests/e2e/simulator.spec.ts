@@ -24,7 +24,8 @@ const recordDemo = (page: Page, item: string) => page.evaluate((name) => {
     const { phase } = session;
     if (phase && phase !== record.phases.at(-1)) record.phases.push(phase);
     if (phase === 'transfer') {
-      const { held } = simulation.touch();
+      const { held, assisted } = simulation.touch();
+      if (name.startsWith('ring') && assisted !== name) throw new Error('Support grip lost during transfer');
       if (!record.carried.includes(held)) record.carried.push(held);
     }
     record.highest = Math.max(record.highest, simulation.objectBox(name as 'cube').position[2]);
@@ -91,9 +92,9 @@ test('joint mode moves the robot and the gripper', async ({ page }) => {
   await page.click('#tab-joint');
   await expect(page.locator('#execute')).toBeDisabled();
   await page.locator('#slider-0').fill('10');
-  await enter(page, '#value-4', -75);
+  await enter(page, '#value-4', 115);
   await expect(message(page)).toHaveText('목표에 갈 수 있습니다. 실행을 누르세요.');
-  expect((await joints(page))[0]).toBeCloseTo(-20, 1);
+  expect((await joints(page))[0]).toBeCloseTo(-36.43, 1);
   await page.click('#execute');
   await expect(page.locator('#phase')).toHaveText('이동');
   await expect(page.locator('#tab-ik')).toBeDisabled();
@@ -101,11 +102,11 @@ test('joint mode moves the robot and the gripper', async ({ page }) => {
   await page.waitForTimeout(300);
   const reached = await joints(page);
   expect(reached[0]).toBeCloseTo(10, 1);
-  expect(reached[4]).toBeCloseTo(-75, 1);
+  expect(reached[4]).toBeCloseTo(115, 1);
   await page.locator('#width').fill('30');
   await expect(page.locator('#width-now')).toHaveText(/^(29\.\d|30\.\d) mm$/);
   await page.click('#home');
-  await expect.poll(async () => (await joints(page))[0]).toBeCloseTo(-20, 1);
+  await expect.poll(async () => (await joints(page))[0]).toBeCloseTo(-36.43, 1);
 });
 
 test('joint limits are refused', async ({ page }) => {
@@ -166,7 +167,7 @@ test('unreachable and colliding ik targets are refused', async ({ page }) => {
   await expect(message(page)).toHaveText(/작업대/);
   await expect(page.locator('#execute')).toBeDisabled();
   await page.click('#goal-reset');
-  await enter(page, '#goal-0', -120);
+  await enter(page, '#goal-0', 340);
   await enter(page, '#goal-1', 0);
   await enter(page, '#goal-2', 150);
   await expect(message(page)).toHaveAttribute('data-tone', 'error');
@@ -185,14 +186,14 @@ test('pause freezes and reset restores immediately', async ({ page }) => {
     return true;
   }, null, { polling: 5 });
   const frozen = await joints(page);
-  expect(frozen[0]).toBeGreaterThan(-20);
+  expect(frozen[0]).toBeGreaterThan(-36.43);
   expect(frozen[0]).toBeLessThan(50);
   await page.waitForTimeout(500);
   expect(await joints(page)).toEqual(frozen);
   await page.click('#pause');
   await expect.poll(async () => (await joints(page))[0]).toBeGreaterThan(frozen[0] + 1);
   await page.click('#reset');
-  expect((await joints(page))[0]).toBeCloseTo(-20, 2);
+  expect((await joints(page))[0]).toBeCloseTo(-36.43, 2);
   await expect(page.locator('#phase')).toHaveText('대기');
 });
 
@@ -246,12 +247,29 @@ test('a ring goes from the rack into a free slot of a crate', async ({ page }) =
   await page.mouse.click(crate.x, crate.y);
   const { phases, carried, highest } = await demoRecord(page);
   await expect(message(page)).toHaveText('3번 링 → 칸막이 상자 2 빈칸에 삽입 완료');
-  expect(phases).toEqual(['rise', ...demoPhases]);
+  expect(phases).toEqual(demoPhases);
   expect(carried).toEqual(['ring_3']);
   expect(highest).toBeGreaterThan(0.55);
   await expect(count('ring')).toHaveText('랙에 4개');
   await expect(count('crate_1')).toHaveText('빈칸 3개');
   await expect(count('crate_2')).toHaveText('빈칸 3개');
+});
+
+test('the lying disc is stood up and goes into a crate', async ({ page }) => {
+  const status = page.locator('[data-name=disc_3] small');
+  await expect(status).toHaveText('받침 위');
+  const disc = await place(page, 'disc_3');
+  await page.mouse.click(disc.x, disc.y);
+  await expect(message(page)).toHaveText('눕힌 원형판을(를) 놓을 칸막이 상자를 선택하세요.');
+  await expect(page.locator('[data-name=disc_3]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-name=disc]')).toHaveAttribute('aria-pressed', 'false');
+  await recordDemo(page, 'disc_3');
+  await page.keyboard.press('d');
+  const { phases } = await demoRecord(page);
+  await expect(message(page)).toHaveText('눕힌 원형판 → 칸막이 상자 1 빈칸에 삽입 완료');
+  expect(phases).toContain('raise');
+  await expect(status).toHaveText('칸막이 상자 1');
+  await expect(page.locator('[data-name=crate_1] small')).toHaveText('빈칸 2개');
 });
 
 test('small objects, rings and discs offer only the places that fit', async ({ page }) => {
@@ -293,7 +311,7 @@ test('the phone layout fits and works @phone', async ({ page }) => {
   await page.tap('#tab-joint');
   for (const id of ['execute', 'pause', 'stop', 'home', 'reset']) await expect(page.locator(`#${id}`)).toBeInViewport({ ratio: 1 });
   await page.tap('#tab-pick');
-  for (const name of ['cube', 'cylinder', 'block', 'bear_brown', 'bear_white', 'ring', 'disc', 'tray_green', 'tray_blue', 'crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeInViewport({ ratio: 1 });
+  for (const name of ['cube', 'cylinder', 'block', 'bear_brown', 'bear_white', 'ring', 'disc', 'disc_3', 'tray_green', 'tray_blue', 'crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeInViewport({ ratio: 1 });
   await page.tap('[data-name=cylinder]');
   await page.tap('[data-name=tray_green]');
   await expect(message(page)).toHaveText('노란 원기둥 → 초록 상자 배치 완료', { timeout: process.env.CI ? 200_000 : 30_000 });
@@ -301,17 +319,15 @@ test('the phone layout fits and works @phone', async ({ page }) => {
 
 for (const tag of ['', ' @phone'])
   test(`the first view is close and hides no part of the robot${tag}`, async ({ page }) => {
-    const { robot, left, right, width } = await page.evaluate(() => {
+    const { robot, width } = await page.evaluate(() => {
       const { simulation, viewer } = window.ur10;
       const { data, model } = simulation;
-      const hinges = Array.from(model.jnt_type as Int32Array).flatMap((type, joint) => (type === 3 ? [joint] : [])).slice(0, 6);
+      const hinges = Array.from(model.jnt_type as Int32Array).flatMap((type, joint) => (type === 3 ? [joint] : [])).filter((_, i) => i % 12 < 6);
       if (simulation.joints().some((value, index) => value !== data.qpos[model.jnt_qposadr[hinges[index]]])) throw new Error('not the arm');
       const canvas = viewer.canvas.getBoundingClientRect();
       return {
         robot: [...hinges.map((joint) => Array.from(data.xanchor.slice(3 * joint, 3 * joint + 3) as Float64Array)), simulation.tool().position]
           .map((point) => viewer.screenPosition(point)),
-        left: viewer.screenPosition(simulation.crate('crate_1').slots[0].position).x,
-        right: viewer.screenPosition(simulation.objectBox('ring_1').position).x,
         width: canvas.width,
       };
     });
@@ -322,7 +338,9 @@ for (const tag of ['', ' @phone'])
       expect(y).toBeGreaterThan(0);
       expect(covers.filter((box) => x > box.left && x < box.right && y > box.top && y < box.bottom)).toEqual([]);
     }
-    expect((right - left) / width).toBeGreaterThan(0.45);
+    expect(robot).toHaveLength(13);
+    const xs = robot.map(({ x }) => x);
+    expect((Math.max(...xs) - Math.min(...xs)) / width).toBeGreaterThan(0.45);
   });
 
 test('the drawer slides down on a phone and leaves the 3D view usable @phone', async ({ page }) => {
@@ -426,7 +444,7 @@ test('typing numbers does not trigger shortcuts', async ({ page }) => {
   await expect(page.locator('#tab-joint')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
   await expect(message(page)).toHaveText('목표에 갈 수 있습니다. 실행을 누르세요.');
-  expect((await joints(page))[0]).toBeCloseTo(-20, 1);
+  expect((await joints(page))[0]).toBeCloseTo(-36.43, 1);
   await page.keyboard.press('Enter');
   await expect(message(page)).toHaveText('목표 자세에 도착했습니다.');
   await expect.poll(async () => (await joints(page))[0]).toBeCloseTo(10, 1);

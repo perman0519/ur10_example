@@ -9,6 +9,7 @@ const shortcuts: { key: string; label: string; target: string }[] = [
   { key: 'n', label: 'N', target: '[data-name=bear_white]' },
   { key: 'o', label: 'O', target: '[data-name=ring]' },
   { key: 'p', label: 'P', target: '[data-name=disc]' },
+  { key: 'i', label: 'I', target: '[data-name=disc_3]' },
   { key: 'a', label: 'A', target: '[data-name=tray_green]' },
   { key: 's', label: 'S', target: '[data-name=tray_blue]' },
   { key: 'd', label: 'D', target: '[data-name=crate_1]' },

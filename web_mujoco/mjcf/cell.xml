@@ -1,10 +1,17 @@
 <mujoco model="ur10_web_cell">
   <compiler angle="radian" autolimits="true"/>
-  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="10" iterations="50">
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="30" iterations="50">
     <flag sleep="enable"/>
   </option>
 
   <default>
+    <default class="frame">
+      <geom type="box" contype="2" conaffinity="0" group="2" material="alloy"/>
+      <default class="trim">
+        <geom contype="0" material="groove"/>
+      </default>
+    </default>
+
     <default class="tray">
       <geom type="box" contype="2" conaffinity="0" condim="4" friction="0.8 0.01 0.001" group="2"/>
     </default>
@@ -17,6 +24,10 @@
   </default>
 
   <asset>
+    <material name="alloy" rgba=".76 .79 .82 1" specular=".68" shininess=".5"/>
+    <material name="groove" rgba=".23 .27 .31 1"/>
+    <material name="bracket" rgba=".51 .55 .59 1" specular=".55"/>
+
     <material name="tray_green" rgba="0.18 0.62 0.42 1" specular="0.3" shininess="0.3"/>
     <material name="tray_blue" rgba="0.20 0.42 0.78 1" specular="0.3" shininess="0.3"/>
     <material name="cube" rgba="0.89 0.29 0.20 1" specular="0.3" shininess="0.4"/>
@@ -28,6 +39,40 @@
     <site name="table_mount" group="4"/>
     <site name="shelf_mount" pos="0 0.768 0" group="4"/>
     <site name="robot_mount" group="4"/>
+    <body name="stand" pos=".34 -.02 .05" childclass="frame">
+      <geom name="foot" pos="0 0 -.8315" size=".146 .24 .015"/>
+      <geom name="post" pos="0 0 .17" size=".068 .079 .99"/>
+      <geom name="beam" pos="0 0 1.207" size=".07 .19 .068"/>
+      <geom class="trim" pos="-.069 0 .15" size=".002 .007 .95"/>
+      <geom class="trim" material="bracket" pos="-.076 0 1.135" size=".006 .078 .14"/>
+      <geom class="trim" pos="-.069 -0.05 .1" size=".002 .007 .9"/>
+      <geom class="trim" pos="0 -0.08 .15" size=".006 .002 .95"/>
+      <geom class="trim" pos="-.071 0 1.173" size=".002 .19 .006"/>
+      <geom name="flange_right" material="bracket" pos="0 -0.194 1.161" size=".105 .104 .02" euler="-0.95993 0 0"/>
+      <geom class="trim" type="cylinder" pos="-.084 -0.046 1.028" size=".009 .005" euler="0 1.5708 0"/>
+      <geom class="trim" type="cylinder" pos="-.084 -0.046 1.1" size=".009 .005" euler="0 1.5708 0"/>
+      <geom class="trim" type="cylinder" pos="-.084 -0.046 1.172" size=".009 .005" euler="0 1.5708 0"/>
+      <geom class="trim" type="cylinder" pos="-.084 -0.046 1.244" size=".009 .005" euler="0 1.5708 0"/>
+      <geom class="trim" type="cylinder" pos="-0.105 -0.18 -.813" size=".01 .004"/>
+      <geom class="trim" type="cylinder" pos="0.105 -0.18 -.813" size=".01 .004"/>
+      <geom class="trim" pos="-.069 0.05 .1" size=".002 .007 .9"/>
+      <geom class="trim" pos="0 0.08 .15" size=".006 .002 .95"/>
+      <geom class="trim" pos="-.071 0 1.241" size=".002 .19 .006"/>
+      <geom name="flange_left" material="bracket" pos="0 0.194 1.161" size=".105 .104 .02" euler="0.95993 0 0"/>
+      <geom class="trim" type="cylinder" pos="-.084 0.046 1.028" size=".009 .005" euler="0 1.5708 0"/>
+      <geom class="trim" type="cylinder" pos="-.084 0.046 1.1" size=".009 .005" euler="0 1.5708 0"/>
+      <geom class="trim" type="cylinder" pos="-.084 0.046 1.172" size=".009 .005" euler="0 1.5708 0"/>
+      <geom class="trim" type="cylinder" pos="-.084 0.046 1.244" size=".009 .005" euler="0 1.5708 0"/>
+      <geom class="trim" type="cylinder" pos="-0.105 0.18 -.813" size=".01 .004"/>
+      <geom class="trim" type="cylinder" pos="0.105 0.18 -.813" size=".01 .004"/>
+      <geom name="camera_support" size=".014 .014 .14" pos="0 0 1.415"/>
+      <geom name="camera_bar" size=".038 .113 .036" pos="-.025 0 1.56" euler="0 -.4 0"/>
+      <geom class="trim" size=".006 .104 .028" pos="-.063 0 1.544" euler="0 -.4 0"/>
+      <geom class="trim" type="cylinder" material="bracket" size=".013 .005" pos="-.07 .074 1.541" euler="0 1.1708 0"/>
+      <geom class="trim" type="cylinder" material="bracket" size=".013 .005" pos="-.07 -.074 1.541" euler="0 1.1708 0"/>
+      <site name="left_mount" pos="0 .21 1.15" euler="-2.181661565 0 0" group="4"/>
+      <site name="right_mount" pos="0 -.21 1.15" euler="2.181661565 0 0" group="4"/>
+    </body>
 
     <body name="tray_green" pos="-0.47 0.205 -0.0065">
       <geom name="tray_green_floor" class="tray" material="tray_green" pos="0 0 0.002" size="0.114 0.094 0.002"/>

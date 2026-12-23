@@ -1,13 +1,15 @@
 import type { ArmPoses } from '../robot/arm-ik.ts';
 import { fingertipRise, pad, widestGrip } from '../robot/gripper.ts';
 import { add, axes, column, dot, multiply, norm, rotate, rotateBack, scale, subtract, transpose, type Mat3, type Vec3 } from '../robot/math.ts';
-import type { Joints } from '../robot/ur10.ts';
-import { items, type ItemName } from '../sim/scene.ts';
+import { assistHome, type Joints } from '../robot/ur10.ts';
+import { isPlate, liesOnPedestal, rackSize, items, type ItemName } from '../sim/scene.ts';
 import type { Motion } from '../sim/simulation.ts';
 import { plannerIk, type BoxPose, type PlanningRobot, type Problem } from './planning-robot.ts';
+import { cooperativePick } from './dual.ts';
+import { biggestTurn, easeTime, join, sweep, turn } from './smooth.ts';
 import type { Path } from './spline.ts';
 
-export type Phase = 'rise' | 'approach' | 'descend' | 'grasp' | 'lift' | 'transfer' | 'lower' | 'release' | 'retreat' | 'return' | 'move';
+export type Phase = 'rise' | 'approach' | 'descend' | 'grasp' | 'raise' | 'lift' | 'transfer' | 'lower' | 'release' | 'retreat' | 'return' | 'move';
 type Load = 'waiting' | 'between' | 'carriedLow' | 'carried' | 'placed';
 
 export interface Plan extends Motion<Phase> {
@@ -41,7 +43,8 @@ export type TargetSolution =
   | { state: 'blocked'; joints: number[]; failure: Failure }
   | { state: 'unreachable'; joints: number[]; failure: Failure };
 
-const planStep = 0.4;
+const planStep = 0.05;
+const blended = 0.5;
 const toolLength = 0.2312;
 const reachTolerance = 1e-3;
 const turnTolerance = 5e-3;
@@ -53,14 +56,14 @@ const rimClearances = [0.02, 0.035];
 const plateGrip = 0.033;
 const plateSpread = 0.02;
 const slotCost = 0.5;
-const turnedAwayCost = 0.8;
+const turnedAwayCost = 4;
 const tipClearance = 0.005;
 const releaseClearance = 0.002;
 const notchClearance = 0.01;
 const squeeze = 0.01;
 const spread = 0.03;
 const sideMargin = 0.005;
-const gripPause = 1.2;
+const pause = { grasp: 0.6, release: 0.4 } as const;
 const upright = Math.cos((5 * Math.PI) / 180);
 const lean = Math.sin((5 * Math.PI) / 180);
 const down: Vec3 = [0, 0, -1];
@@ -74,15 +77,6 @@ const seenFrom = (tool: Goal, box: BoxPose): BoxPose => ({
   rotation: multiply(transpose(tool.rotation), box.rotation), halfSize: box.halfSize,
 });
 const standing = ([x, y]: Vec3): Mat3 => [x, 0, y, y, 0, -x, 0, 1, 0];
-const biggestTurn = (from: Joints, to: Joints) => Math.max(...from.map((value, joint) => Math.abs(to[joint] - value)));
-
-function profile(seconds: number): number[] {
-  const count = Math.max(2, Math.ceil(seconds / planStep));
-  return Array.from({ length: count }, (_, index) => {
-    const x = (index + 1) / count;
-    return x * x * (3 - 2 * x);
-  });
-}
 
 function nearest(joints: Joints, to: Joints): number[] {
   return joints.map((value, joint) =>
@@ -110,7 +104,7 @@ interface Task {
 }
 
 export class Planner {
-  maxVelocity = 1.0;
+  maxVelocity = 1.1;
   linearSpeed = 0.25;
   readonly robot: PlanningRobot;
   private readonly armPoses: ArmPoses;
@@ -121,8 +115,7 @@ export class Planner {
   }
 
   private jointMove(from: Joints, to: Joints): Path {
-    return profile(Math.max(0.8, (1.5 * biggestTurn(from, to)) / this.maxVelocity))
-      .map((x) => from.map((value, joint) => value + (to[joint] - value) * x));
+    return turn(from, to, easeTime(biggestTurn(from, to), this.maxVelocity, 0.8), planStep);
   }
 
   private vertical(from: Joints, height: number): Path | null {
@@ -131,7 +124,7 @@ export class Planner {
     const rotation = this.robot.toolRotation();
     const path: Path = [];
     let joints = [...from];
-    for (const x of profile(Math.max(0.8, (1.5 * Math.abs(height)) / this.linearSpeed))) {
+    for (const x of sweep(easeTime(Math.abs(height), this.linearSpeed, 0.8), planStep)) {
       const result = this.robot.solve(joints, add(position, [0, 0, height * x]), rotation, { iterations: 60, ...plannerIk });
       if (result.error > reachTolerance) return null;
       joints = result.joints;
@@ -143,7 +136,8 @@ export class Planner {
   private solutions(goal: Goal): number[][] {
     const approach: Vec3 = [goal.rotation[2], goal.rotation[5], goal.rotation[8]];
     const flange = subtract(goal.position, approach.map((value) => value * toolLength));
-    return this.armPoses(flange, goal.rotation)
+    const base = this.robot.toBase(flange, goal.rotation);
+    return this.armPoses(base.position, base.rotation)
       .map((seed) => this.robot.solve(seed, goal.position, goal.rotation, { iterations: 100, ...plannerIk }))
       .filter(({ error, turn }) => error <= reachTolerance && turn <= turnTolerance)
       .map(({ joints }) => joints);
@@ -206,24 +200,33 @@ export class Planner {
     if (problem) return fail(failureOf(problem));
     const turnFirst = [goal[0], ...start.slice(1)];
     const foldFirst = [start[0], ...goal.slice(1)];
-    const routes = [
-      () => this.jointMove(start, goal),
-      () => [...this.jointMove(start, turnFirst), ...this.jointMove(turnFirst, goal)],
-      () => [...this.jointMove(start, foldFirst), ...this.jointMove(foldFirst, goal)],
+    const routes: (() => Path[] | null)[] = [
+      () => [this.jointMove(start, goal)],
+      () => [this.jointMove(start, turnFirst), this.jointMove(turnFirst, goal)],
+      () => [this.jointMove(start, foldFirst), this.jointMove(foldFirst, goal)],
       ...[0.08, 0.16].map((height) => () => {
         const up = this.vertical(start, height);
-        return up && [...up, ...this.jointMove(up.at(-1)!, goal)];
+        return up && [up, this.jointMove(up.at(-1)!, goal)];
+      }),
+      ...[0.12, 0.24].map((height) => () => {
+        const up = this.vertical(start, height);
+        const over = this.vertical(goal, height);
+        if (!up || !over) return null;
+        return [up, this.jointMove(up.at(-1)!, over.at(-1)!), [...over.slice(0, -1).reverse(), [...goal]]];
       }),
     ];
     let first: Problem | null = null;
     for (const route of routes) {
-      const rest = route();
-      if (!rest) continue;
-      const path = [[...start], ...rest];
-      const widths = path.map(() => width);
-      const blocked = this.robot.checkPath(path, planStep, widths);
-      if (!blocked) return { ok: true, value: { path, step: planStep, widths, phases: path.map(() => 'move' as const), grips: [] } };
-      first ??= blocked;
+      const parts = route();
+      if (!parts) continue;
+      for (const share of parts.length > 1 ? [blended, 0] : [0]) {
+        const path: Path = [[...start]];
+        parts.forEach((part, index) => join(path, part, index ? Math.floor(share * Math.min(parts[index - 1].length, part.length)) : 0));
+        const widths = path.map(() => width);
+        const blocked = this.robot.checkPath(path, planStep, widths);
+        if (!blocked) return { ok: true, value: { path, step: planStep, widths, phases: path.map(() => 'move' as const), grips: [] } };
+        first ??= blocked;
+      }
     }
     return fail(failureOf(first!, 'move'));
   }
@@ -310,7 +313,7 @@ export class Planner {
     return {
       ok: true,
       value: {
-        grips: grips.value, heights: transits.map((transit) => destination.pose.position[2] + transit),
+        grips: grips.value, heights: (target.grasps ? [...transits].reverse() : transits).map((transit) => destination.pose.position[2] + transit),
         places: (grip) => this.places(grip, target, destination.pose, others),
       },
     };
@@ -336,14 +339,17 @@ export class Planner {
       const halfZ = extent(turned, box.halfSize, 2);
       const limit = tray.x - tray.wallGap - halfX;
       if (limit < 0 || tray.y - tray.wallGap - halfY < 0) continue;
+      const y = box.grasps && !neighbours.length && destination.position[1] > 0
+        ? -Math.min(0.032, tray.y - tray.wallGap - halfY) : 0;
       let found = 0;
-      for (let x = -limit; x <= limit && found < 2; x += tray.grid) {
+      for (let dx = 0; dx <= 2 * limit && found < 2; dx += tray.grid) {
+        const x = destination.position[1] < 0 || (box.grasps && neighbours.length) ? limit - dx : dx - limit;
         const clear = neighbours.every((other) =>
           Math.abs(x - other.x) >= halfX + other.halfX + tray.neighbourGap ||
-          Math.abs(other.y) >= halfY + other.halfY + tray.neighbourGap);
+          Math.abs(y - other.y) >= halfY + other.halfY + tray.neighbourGap);
         if (!clear) continue;
         ++found;
-        const middle: Vec3 = [x, 0, tray.floor + releaseClearance + halfZ];
+        const middle: Vec3 = [x, y, tray.floor + releaseClearance + halfZ];
         const rotation = multiply(destination.rotation, local);
         const position = add(destination.position, rotate(destination.rotation, middle));
         const placed = { position, rotation: multiply(rotation, grip.held.rotation), halfSize: box.halfSize };
@@ -359,11 +365,28 @@ export class Planner {
 
   async planPick(start: Joints, startWidth: number, target: ItemName, destination: Destination, scene: Scene, breathe: () => Promise<void>): Promise<Result<PickPlan>> {
     const others = Object.fromEntries(items.filter((name) => name !== target).map((name) => [name, scene[name]])) as Partial<Scene>;
+    let reason: Failure | null = null;
+    if (destination.kind === 'crate' && isPlate(target) && (liesOnPedestal(scene[target]) ||
+        Math.abs(scene[target].position[1] - rackSize.y.centre) < rackSize.y.half)) {
+      if (!destination.slots.length) return fail({ reason: 'full' });
+      try {
+        for (const slot of destination.slots) {
+          await breathe();
+          const result = cooperativePick(this.robot, start, target, scene[target], slot, destination, startWidth);
+          if (!result) continue;
+          const { plan, tool } = result;
+          const problem = this.checkPick(plan, seenFrom(tool, scene[target]), scene, others);
+          if (!problem) return { ok: true, value: plan };
+          reason ??= failureOf(problem, plan.phases[problem.point]);
+        }
+        return fail(reason ?? { reason: 'unreachable' });
+      } finally {
+        this.robot.assist?.place(assistHome, widestGrip);
+      }
+    }
     const task = this.task(scene[target], Object.values(others), destination);
     if (!task.ok) return task;
     const { grips, heights, places: placesFor } = task.value;
-
-    let reason: Failure | null = null;
     for (const height of heights) {
       const options: { cost: number; grip: Grip; place: Place; above: number[]; over: number[] }[] = [];
       let placesFound = false;
@@ -376,9 +399,17 @@ export class Planner {
         const places = placesFor(grip);
         placesFound ||= places.length > 0;
         this.robot.setObstacles(others);
+        const feasible = above.filter((joints) => {
+          const down = this.vertical(joints, grip.goal.position[2] - height);
+          if (!down) return false;
+          const problem = this.robot.checkPath([joints, ...down], planStep, [joints, ...down].map(() => grip.open));
+          if (problem) reason ??= failureOf(problem, 'descend');
+          return !problem;
+        });
+        if (!feasible.length) continue;
         for (const place of places) {
           const over = this.solutions({ ...place.goal, position: [place.goal.position[0], place.goal.position[1], height] });
-          for (const first of above)
+          for (const first of feasible)
             for (const second of this.poses(over, first, grip.width))
               options.push({ cost: biggestTurn(start, first) + biggestTurn(first, second) + grip.cost + place.cost, grip, place, above: first, over: second });
         }
@@ -386,39 +417,45 @@ export class Planner {
       if (!placesFound) return fail({ reason: 'full' });
       options.sort((a, b) => a.cost - b.cost);
       for (const option of options.slice(0, mostPaths)) {
-        for (const back of ['direct', 'via'] as const) {
-          await breathe();
-          const plan = this.assemble(start, startWidth, target, option, height, back);
-          if (!plan) {
-            reason ??= { reason: 'unreachable' };
-            break;
+        for (const share of [blended, 0])
+          for (const back of ['direct', 'via'] as const) {
+            await breathe();
+            const plan = this.assemble(start, startWidth, target, option, height, back, share);
+            if (!plan) {
+              reason ??= { reason: 'unreachable' };
+              break;
+            }
+            const problem = this.checkPick(plan, option.grip.held, scene, others);
+            if (!problem) return { ok: true, value: plan };
+            reason ??= failureOf(problem, plan.phases[problem.point]);
+            if (plan.phases[problem.point] !== 'return') break;
           }
-          const problem = this.checkPick(plan, option.grip, scene, others);
-          if (!problem) return { ok: true, value: plan };
-          reason ??= failureOf(problem, plan.phases[problem.point]);
-          if (plan.phases[problem.point] !== 'return') break;
-        }
       }
     }
     return fail(reason ?? { reason: 'unreachable' });
   }
 
-  private assemble(start: Joints, startWidth: number, target: ItemName, option: { grip: Grip; place: Place; above: number[]; over: number[] }, height: number, back: 'direct' | 'via'): PickPlan | null {
+  private assemble(start: Joints, startWidth: number, target: ItemName, option: { grip: Grip; place: Place; above: number[]; over: number[] }, height: number, back: 'direct' | 'via', share: number): PickPlan | null {
     const { grip, place, above, over } = option;
     const plan: PickPlan = { path: [[...start]], step: planStep, widths: [startWidth], phases: ['approach'], grips: [], target, placed: place.placed };
     let width = startWidth;
+    let moving = 0;
     const append = (path: Path, phase: Phase) => {
-      for (const joints of path) {
-        plan.path.push(joints);
-        plan.widths.push(width);
-        plan.phases.push(phase);
-      }
+      const overlap = Math.floor(share * Math.min(moving, path.length));
+      join(plan.path, path, overlap);
+      moving = path.length;
+      const from = plan.phases.length - Math.floor(overlap / 2);
+      plan.phases.length = from;
+      while (plan.phases.length < plan.path.length) plan.phases.push(phase);
+      while (plan.widths.length < plan.path.length) plan.widths.push(width);
     };
     const last = () => plan.path.at(-1)!;
-    const hold = (command: number, reached: number, phase: Phase) => {
+    const hold = (command: number, reached: number, phase: 'grasp' | 'release') => {
       plan.grips.push({ point: plan.path.length, width: command });
       width = reached;
-      append(Array.from({ length: Math.round(gripPause / planStep) }, () => [...last()]), phase);
+      moving = 0;
+      append(Array.from({ length: Math.round(pause[phase] / planStep) }, () => [...last()]), phase);
+      moving = 0;
     };
     const straight = (distance: number, phase: Phase) => {
       const path = this.vertical(last(), distance);
@@ -440,13 +477,12 @@ export class Planner {
     if (!straight(height - place.goal.position[2], 'retreat')) return null;
     if (back === 'via') append(this.jointMove(last(), above), 'return');
     append(this.jointMove(last(), start), 'return');
-    append([[...start]], 'return');
     return plan;
   }
 
-  private checkPick(plan: PickPlan, grip: Grip, scene: Scene, others: Partial<Scene>) {
+  private checkPick(plan: PickPlan, held: BoxPose, scene: Scene, others: Partial<Scene>) {
     const loads: Record<Phase, Load> = {
-      move: 'waiting', rise: 'waiting', approach: 'waiting', descend: 'between', grasp: 'between', lift: 'carriedLow',
+      move: 'waiting', rise: 'waiting', approach: 'waiting', descend: 'between', grasp: 'between', raise: 'carriedLow', lift: 'carriedLow',
       transfer: 'carried', lower: 'carriedLow', release: 'between', retreat: 'between', return: 'placed',
     };
     let current: Load | null = null;
@@ -456,8 +492,8 @@ export class Planner {
       current = load;
       const carried = load === 'carried' || load === 'carriedLow';
       this.robot.setObstacles(load === 'waiting' ? scene : load === 'placed' ? { ...others, [plan.target]: plan.placed } : others);
-      this.robot.setCarried(carried ? { name: plan.target, pose: grip.held, allowance: load === 'carried' ? 0.01 : -0.001 } : null);
+      this.robot.setCarried(carried ? { name: plan.target, pose: held, allowance: load === 'carried' ? 0.01 : -0.001 } : null);
     };
-    return this.robot.checkPath(plan.path, plan.step, plan.widths, enter);
+    return this.robot.checkPath(plan.path, plan.step, plan.widths, enter, plan.pair);
   }
 }

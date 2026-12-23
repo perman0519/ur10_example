@@ -19,8 +19,8 @@ let armPoses: ArmPoses;
 beforeAll(async () => {
   const { mujoco, files, armIk } = await loadForNode();
   mountMeshes(mujoco, files);
-  const model = planningModel(mujoco, files);
-  for (const added of [...places, 'rack', 'shelf_profile_table']) {
+  const model = planningModel(mujoco, files, true);
+  for (const added of [...places, 'rack', 'pedestal', 'shelf_profile_table']) {
     const body = nameToId(mujoco, model, 'BODY', added);
     model.body_contype[body] = model.body_conaffinity[body] = 0;
     for (let geom = 0; geom < model.ngeom; ++geom)

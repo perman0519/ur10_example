@@ -22,7 +22,7 @@ const tallestView = 38;
 const narrowestView = 46;
 const coverMargin = 40;
 const viewpoints = {
-  start: { position: new THREE.Vector3(-1.74, -1.25, 0.975), target: new THREE.Vector3(-0.215, 0.01, 0.28) },
+  start: { position: new THREE.Vector3(-2.93, -1.8, 1.85), target: new THREE.Vector3(0.01, -0.15, 0.64) },
   top: { position: new THREE.Vector3(-0.253, 0.12, 3), target: new THREE.Vector3(-0.25, 0.12, 0) },
   front: { position: new THREE.Vector3(-3.15, 0.12, 0.4), target: new THREE.Vector3(-0.24, 0.12, 0.4) },
   side: { position: new THREE.Vector3(-0.25, -2.9, 0.4), target: new THREE.Vector3(-0.25, 0, 0.4) },
@@ -163,7 +163,7 @@ export class Viewer {
 
   private buildGhost() {
     for (const { local, body, mesh } of this.geoms) {
-      if (!body.startsWith('ur_')) continue;
+      if (!body.startsWith('ur_') || body.startsWith('ur_right_')) continue;
       const name = body.replace(/^ur_/, '');
       let group = this.ghost.get(name);
       if (!group) {

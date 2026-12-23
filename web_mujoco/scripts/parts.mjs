@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-const { ring, disc, edge, crate, notch, rim, slot: gap, foam, crates, rack } = JSON.parse(readFileSync(new URL('../mjcf/parts.json', import.meta.url), 'utf8'));
+const { ring, disc, edge, crate, notch, rim, slot: gap, foam, crates, rack, pedestal } = JSON.parse(readFileSync(new URL('../mjcf/parts.json', import.meta.url), 'utf8'));
 
 const inside = crate.length / 2 - crate.wall;
 const pitch = (crate.width - 2 * crate.wall) / crate.slots;
@@ -273,6 +273,19 @@ function rackBody() {
     </body>`;
 }
 
+const pedestalTop = pedestal.position[2] + pedestal.height;
+
+function pedestalBody() {
+  const { position: [x, y], turn, height, length, width, plate: thickness, column, foot } = pedestal;
+  return `<body name="pedestal" pos="${row([x, y, pedestalTop])}" euler="0 0 ${((turn * Math.PI) / 180).toFixed(6)}">
+      ${[
+        bothBox('foam')([[0, 0, -thickness / 2], [length, width, thickness]]),
+        bothBox('steel')([[0, 0, -height / 2], [column, column, height - 2 * thickness]]),
+        bothBox('steel')([[0, 0, thickness / 2 - height], [foot, foot, thickness]]),
+      ].flat().join('\n      ')}
+    </body>`;
+}
+
 function plateBoxes({ outer, inner, thickness }) {
   const angle = (2 * Math.PI) / edge.sectors;
   const middle = inner ? (outer + inner) / 4 : 0;
@@ -289,13 +302,18 @@ function inertial({ outer, inner, thickness, mass }) {
   return `<inertial pos="0 0 0" mass="${mass}" diaginertia="${row([tumble, tumble, spin], 7)}"/>`;
 }
 
-const plateBodies = stored.map(({ kind, name, offset }) => {
-  const [x, y, z] = rack.position;
-  return `<body name="${name}" pos="${row([x + offset, y, z + kinds[kind].outer / 2])}" quat="0.5 0.5 0.5 0.5">
+const plateBody = (kind, name, position, turn) => `<body name="${name}" pos="${row(position)}" quat="${turn}">
       <freejoint/>
       ${[inertial(kinds[kind]), visual(kind, kind), ...plateBoxes(kinds[kind])].join('\n      ')}
     </body>`;
-});
+const [rackX, rackY, rackTop] = rack.position;
+const [pedestalX, pedestalY] = pedestal.position;
+const lyingTurn = (pedestal.turn * Math.PI) / 360;
+const plateBodies = [
+  ...stored.map(({ kind, name, offset }) => plateBody(kind, name, [rackX + offset, rackY, rackTop + kinds[kind].outer / 2], '0.5 0.5 0.5 0.5')),
+  ...Array.from({ length: pedestal.discs }, (_, index) =>
+    plateBody('disc', `disc_${rack.discs + index + 1}`, [pedestalX, pedestalY, pedestalTop + disc.thickness / 2], row([Math.cos(lyingTurn), 0, 0, Math.sin(lyingTurn)], 6))),
+];
 
 const scene = `<mujoco model="parts">
   <compiler angle="radian" meshdir="assets/parts"/>
@@ -316,7 +334,7 @@ const scene = `<mujoco model="parts">
   </asset>
   <worldbody>
     <frame name="parts">
-    ${[...Object.entries(crates).map(crateBody), rackBody(), ...plateBodies].join('\n    ')}
+    ${[...Object.entries(crates).map(crateBody), rackBody(), pedestalBody(), ...plateBodies].join('\n    ')}
     </frame>
   </worldbody>
 </mujoco>
