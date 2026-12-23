@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { Mesh } from './mesh.mjs';
 
-const { ring, disc, edge, crate, notch, rim, slot: gap, foam, crates, rack, pedestal } = JSON.parse(readFileSync(new URL('../mjcf/parts.json', import.meta.url), 'utf8'));
+export const partSizes = JSON.parse(readFileSync(new URL('../mjcf/parts.json', import.meta.url), 'utf8'));
+const { ring, disc, edge, crate, notch, rim, slot: gap, foam, crates, rack, pedestal } = partSizes;
 
 const inside = crate.length / 2 - crate.wall;
 const pitch = (crate.width - 2 * crate.wall) / crate.slots;
@@ -19,102 +21,6 @@ const dividerAt = (index, x, z) => {
   const side = dividerSide(index);
   return slotCentre(side < 0 ? index : index - 1) + (side * (slotWidth(x, z) + crate.divider)) / 2;
 };
-
-class Mesh {
-  positions = [];
-  normals = [];
-  faces = [];
-
-  corner(position, normal) {
-    this.positions.push(position);
-    this.normals.push(normal);
-    return this.positions.length;
-  }
-
-  quad(corners, normals) {
-    const [a, b, c, d] = corners.map((corner, index) => this.corner(corner, Array.isArray(normals[0]) ? normals[index] : normals));
-    const apart = (first, second) => corners[first].some((value, axis) => value !== corners[second][axis]);
-    if (apart(0, 1)) this.faces.push([a, b, c]);
-    if (apart(2, 3)) this.faces.push([a, c, d]);
-  }
-
-  box([x, y, z], [sx, sy, sz]) {
-    const at = (i, j, k) => [x + (i * sx) / 2, y + (j * sy) / 2, z + (k * sz) / 2];
-    for (const s of [1, -1]) {
-      this.quad([at(s, -s, -1), at(s, s, -1), at(s, s, 1), at(s, -s, 1)], [s, 0, 0]);
-      this.quad([at(s, s, -1), at(-s, s, -1), at(-s, s, 1), at(s, s, 1)], [0, s, 0]);
-      this.quad([at(-1, -s, s), at(1, -s, s), at(1, s, s), at(-1, s, s)], [0, 0, s]);
-    }
-    return this;
-  }
-
-  sheet({ xs, bottom, top, side }) {
-    const [from, to] = [xs[0], xs.at(-1)];
-    const [low, high] = side;
-    xs.slice(1).forEach((right, index) => {
-      const left = xs[index];
-      const [topLeft, topRight] = [top(left), top(right)];
-      this.quad([[left, low, bottom], [right, low, bottom], [right, low, topRight], [left, low, topLeft]], [0, -1, 0]);
-      this.quad([[right, high, bottom], [left, high, bottom], [left, high, topLeft], [right, high, topRight]], [0, 1, 0]);
-      const length = Math.hypot(right - left, topRight - topLeft);
-      this.quad([[left, low, topLeft], [right, low, topRight], [right, high, topRight], [left, high, topLeft]],
-        [-(topRight - topLeft) / length, 0, (right - left) / length]);
-    });
-    this.quad([[from, high, bottom], [from, low, bottom], [from, low, top(from)], [from, high, top(from)]], [-1, 0, 0]);
-    this.quad([[to, low, bottom], [to, high, bottom], [to, high, top(to)], [to, low, top(to)]], [1, 0, 0]);
-    this.quad([[from, high, bottom], [to, high, bottom], [to, low, bottom], [from, low, bottom]], [0, 0, -1]);
-    return this;
-  }
-
-  bent({ xs, bottom, top, centre, thickness }) {
-    const slope = 1e-4;
-    const point = (x, z, side) => [x, centre(x, z) + (side * thickness) / 2, z];
-    const normal = (x, z, side) => {
-      const alongX = (centre(x + slope, z) - centre(x - slope, z)) / (2 * slope);
-      const alongZ = (centre(x, z + slope) - centre(x, z - slope)) / (2 * slope);
-      const length = Math.hypot(alongX, 1, alongZ);
-      return [(-side * alongX) / length, side / length, (-side * alongZ) / length];
-    };
-    xs.slice(1).forEach((right, index) => {
-      const left = xs[index];
-      const [topLeft, topRight] = [top(left), top(right)];
-      for (const side of [-1, 1]) {
-        const corners = [[left, bottom], [right, bottom], [right, topRight], [left, topLeft]];
-        if (side > 0) corners.reverse();
-        this.quad(corners.map(([x, z]) => point(x, z, side)), corners.map(([x, z]) => normal(x, z, side)));
-      }
-      const length = Math.hypot(right - left, topRight - topLeft);
-      this.quad([point(left, topLeft, -1), point(right, topRight, -1), point(right, topRight, 1), point(left, topLeft, 1)],
-        [-(topRight - topLeft) / length, 0, (right - left) / length]);
-    });
-    return this;
-  }
-
-  revolve(profile, segments) {
-    const around = Array.from({ length: segments }, (_, index) => [(2 * Math.PI * index) / segments, (2 * Math.PI * (index + 1)) / segments]);
-    profile.forEach(([r1, z1], index) => {
-      const [r2, z2] = profile[(index + 1) % profile.length];
-      if (r1 === 0 && r2 === 0) return;
-      const length = Math.hypot(r2 - r1, z2 - z1);
-      const [nr, nz] = [(z2 - z1) / length, (r1 - r2) / length];
-      for (const [a, b] of around) {
-        const point = (angle, r, z) => [r * Math.cos(angle), r * Math.sin(angle), z];
-        const normal = (angle) => [nr * Math.cos(angle), nr * Math.sin(angle), nz];
-        this.quad([point(a, r1, z1), point(b, r1, z1), point(b, r2, z2), point(a, r2, z2)], [normal(a), normal(b), normal(b), normal(a)]);
-      }
-    });
-    return this;
-  }
-
-  text() {
-    const row = (values) => values.map((value) => value.toFixed(5)).join(' ');
-    return [
-      ...this.positions.map((position) => `v ${row(position)}`),
-      ...this.normals.map((normal) => `vn ${row(normal)}`),
-      ...this.faces.map((face) => `f ${face.map((corner) => `${corner}//${corner}`).join(' ')}`), '',
-    ].join('\n');
-  }
-}
 
 function shell() {
   const { length, width, height, wall } = crate;
@@ -182,15 +88,17 @@ function plate({ outer, inner, thickness }) {
   return new Mesh().revolve(inner ? [...rim, ...hole] : [...rim, [0, h], [0, -h]], segments);
 }
 
-const meshes = { crate_shell: shell(), crate_dividers: dividers(), crate_frame: frame(), ring: plate(ring), disc: plate(disc) };
+export const crateMeshes = { crate_shell: shell(), crate_dividers: dividers(), crate_frame: frame() };
+export const plateMeshes = { ring: plate(ring), disc: plate(disc) };
+const meshes = { ...crateMeshes, ...plateMeshes };
 for (const [name, { sleeves: slots }] of Object.entries(crates)) if (slots.length) meshes[`${name}_sleeves`] = sleeves(slots);
 
-const row = (values, digits = 5) => values.map((value) => value.toFixed(digits)).join(' ');
-const halves = (size) => row(size.map((value) => value / 2));
-const visual = (mesh, material) => `<geom class="seen" type="mesh" mesh="${mesh}" material="${material}"/>`;
-const seenBox = (material) => ([centre, size]) => `<geom class="seen" type="box" pos="${row(centre)}" size="${halves(size)}" material="${material}"/>`;
-const solidBox = ([centre, size, turn]) => `<geom class="solid" type="box" pos="${row(centre)}" size="${halves(size)}"${turn ? ` euler="${row(turn, 6)}"` : ''}/>`;
-const bothBox = (material) => (box) => [seenBox(material)(box), solidBox(box)];
+export const row = (values, digits = 5) => values.map((value) => value.toFixed(digits)).join(' ');
+export const halves = (size) => row(size.map((value) => value / 2));
+export const visual = (mesh, material) => `<geom class="seen" type="mesh" mesh="${mesh}" material="${material}"/>`;
+export const seenBox = (material) => ([centre, size]) => `<geom class="seen" type="box" pos="${row(centre)}" size="${halves(size)}" material="${material}"/>`;
+export const solidBox = ([centre, size, turn]) => `<geom class="solid" type="box" pos="${row(centre)}" size="${halves(size)}"${turn ? ` euler="${row(turn, 6)}"` : ''}/>`;
+export const bothBox = (material) => (box) => [seenBox(material)(box), solidBox(box)];
 
 function shellBoxes() {
   const { length, width, height, wall } = crate;
@@ -222,25 +130,26 @@ const dividerBoxes = () => span(1, crate.slots - 1, crate.slots - 2).flatMap((in
   });
 });
 
-function crateBody([name, { position, open, sleeves: filled }]) {
+export function crateBody([name, { position, open, sleeves: filled, bed }]) {
   const low = spacerBoxes();
+  const beds = bed ? open.map((slot) => [[0, slotCentre(slot), crate.wall + bed / 2], [2 * inside, pitch - crate.divider, bed]]) : [];
   return `<body name="${name}" pos="${row(position)}" euler="0 0 ${(Math.PI / 2).toFixed(6)}">
       ${[
         visual('crate_shell', 'crate'), visual('crate_dividers', 'crate'), visual('crate_frame', 'frame'),
         ...(filled.length ? [visual(`${name}_sleeves`, 'foam')] : []),
-        ...low.map(seenBox('spacer')),
-        ...[...shellBoxes(), ...dividerBoxes(), ...low, ...filled.map(sleeveBox)].map(solidBox),
-        ...open.map((slot, index) => `<site name="${name}_slot_${index + 1}" pos="${row([0, slotCentre(slot), crate.wall])}" group="4"/>`),
+        ...low.map(seenBox('spacer')), ...beds.map(seenBox('foam')),
+        ...[...shellBoxes(), ...dividerBoxes(), ...low, ...filled.map(sleeveBox), ...beds].map(solidBox),
+        ...open.map((slot, index) => `<site name="${name}_slot_${index + 1}" pos="${row([0, slotCentre(slot), crate.wall + (bed ?? 0)])}" group="4"/>`),
       ].join('\n      ')}
     </body>`;
 }
 
 const kinds = { ring, disc };
-const stored = [['ring', rack.rings], ['disc', rack.discs]]
+export const storedOn = (rack) => [['ring', rack.rings], ['disc', rack.discs]]
   .flatMap(([kind, count]) => Array.from({ length: count }, (_, index) => ({ kind, name: `${kind}_${index + 1}` })))
   .map((plate, index, all) => ({ ...plate, offset: (index - (all.length - 1) / 2) * rack.pitch }));
 
-function rackBody() {
+export function rackBody(rack, turn = 0) {
   const { length, width, plate: thickness, profile, floor, pin, rail } = rack;
   const [x, y] = [(length - profile) / 2, (width - profile) / 2];
   const under = -thickness - profile / 2;
@@ -258,10 +167,10 @@ function rackBody() {
     [[0, side * rail.offset, rail.height], [length, rail.size, rail.size]],
     ...ends.map((end) => [[end * (length - rail.size) / 2, side * rail.offset, (rail.height - rail.size / 2) / 2], [rail.size, rail.size, rail.height - rail.size / 2]]),
   ]);
-  const pins = stored.flatMap(({ kind, offset }) => ends.flatMap((side) => ends.map((end) =>
+  const pins = storedOn(rack).flatMap(({ kind, offset }) => ends.flatMap((side) => ends.map((end) =>
     [offset + side * (rack.groove / 2 + pin.radius), end * pin.offset[kind], pin.height / 2])));
   const pinSize = `${pin.radius} ${pin.height / 2}`;
-  return `<body name="rack" pos="${row(rack.position)}">
+  return `<body name="rack" pos="${row(rack.position)}"${turn ? ` euler="0 0 ${turn.toFixed(6)}"` : ''}>
       ${[
         ...bothBox('foam')([[0, 0, -thickness / 2], [length, width, thickness]]),
         ...profiles.flatMap(bothBox('steel')), ...rails.flatMap(bothBox('steel')),
@@ -302,7 +211,7 @@ function inertial({ outer, inner, thickness, mass }) {
   return `<inertial pos="0 0 0" mass="${mass}" diaginertia="${row([tumble, tumble, spin], 7)}"/>`;
 }
 
-const plateBody = (kind, name, position, turn) => `<body name="${name}" pos="${row(position)}" quat="${turn}">
+export const plateBody = (kind, name, position, turn) => `<body name="${name}" pos="${row(position)}" quat="${turn}">
       <freejoint/>
       ${[inertial(kinds[kind]), visual(kind, kind), ...plateBoxes(kinds[kind])].join('\n      ')}
     </body>`;
@@ -310,31 +219,34 @@ const [rackX, rackY, rackTop] = rack.position;
 const [pedestalX, pedestalY] = pedestal.position;
 const lyingTurn = (pedestal.turn * Math.PI) / 360;
 const plateBodies = [
-  ...stored.map(({ kind, name, offset }) => plateBody(kind, name, [rackX + offset, rackY, rackTop + kinds[kind].outer / 2], '0.5 0.5 0.5 0.5')),
+  ...storedOn(rack).map(({ kind, name, offset }) => plateBody(kind, name, [rackX + offset, rackY, rackTop + kinds[kind].outer / 2], '0.5 0.5 0.5 0.5')),
   ...Array.from({ length: pedestal.discs }, (_, index) =>
     plateBody('disc', `disc_${rack.discs + index + 1}`, [pedestalX, pedestalY, pedestalTop + disc.thickness / 2], row([Math.cos(lyingTurn), 0, 0, Math.sin(lyingTurn)], 6))),
 ];
 
-const scene = `<mujoco model="parts">
-  <compiler angle="radian" meshdir="assets/parts"/>
-  <default>
-    <default class="seen"><geom contype="0" conaffinity="0" group="2" mass="0"/></default>
+export const partDefaults = `<default class="seen"><geom contype="0" conaffinity="0" group="2" mass="0"/></default>
     <default class="solid"><geom contype="2" conaffinity="2" friction="0.6 0.01 0.001" group="3"/></default>
-    <default class="plate"><geom contype="8" conaffinity="15" condim="3" friction="0.5 0.01 0.001" group="3"/></default>
-  </default>
-  <asset>
-    <material name="crate" rgba="0.12 0.27 0.72 1" specular="0.3"/>
+    <default class="plate"><geom contype="8" conaffinity="15" condim="3" friction="0.5 0.01 0.001" group="3"/></default>`;
+export const partMaterials = `<material name="crate" rgba="0.12 0.27 0.72 1" specular="0.3"/>
     <material name="frame" rgba="0.09 0.09 0.10 1" specular="0.3"/>
     <material name="foam" rgba="0.90 0.91 0.94 1" specular="0.1"/>
     <material name="spacer" rgba="0.52 0.56 0.64 1" specular="0.1"/>
     <material name="steel" rgba="0.58 0.61 0.64 1" specular="0.6"/>
     <material name="ring" rgba="0.27 0.28 0.31 1" specular="0.4"/>
-    <material name="disc" rgba="0.47 0.51 0.56 1" specular="0.4"/>
+    <material name="disc" rgba="0.47 0.51 0.56 1" specular="0.4"/>`;
+
+const scene = `<mujoco model="parts">
+  <compiler angle="radian" meshdir="assets/parts"/>
+  <default>
+    ${partDefaults}
+  </default>
+  <asset>
+    ${partMaterials}
     ${Object.keys(meshes).map((name) => `<mesh name="${name}" file="${name}.obj" inertia="shell"/>`).join('\n    ')}
   </asset>
   <worldbody>
     <frame name="parts">
-    ${[...Object.entries(crates).map(crateBody), rackBody(), pedestalBody(), ...plateBodies].join('\n    ')}
+    ${[...Object.entries(crates).map(crateBody), rackBody(rack), pedestalBody(), ...plateBodies].join('\n    ')}
     </frame>
   </worldbody>
 </mujoco>

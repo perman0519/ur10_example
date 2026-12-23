@@ -41,6 +41,14 @@ h1, h2, p, dl, dd, ol { margin: 0; padding: 0; }
 
 #help { min-width: 38px; }
 
+.modes { position: absolute; top: 178px; left: 24px; display: flex; font-size: 12.5px; }
+.modes a { display: flex; align-items: center; min-height: 30px; padding: 0 10px; border: 1px solid var(--line); background: var(--field); font-weight: 600; text-decoration: none; color: var(--muted); }
+.modes a:first-child { border-radius: 6px 0 0 6px; }
+.modes a:last-child { margin-left: -1px; border-radius: 0 6px 6px 0; }
+.modes a:hover { color: var(--ink); }
+.modes a[aria-current] { border-color: var(--ink); background: var(--ink); color: #fff; }
+.modes a:focus-visible { outline: 2px solid var(--path); outline-offset: 2px; }
+
 .readout { position: absolute; left: 16px; bottom: 16px; display: flex; gap: 22px; padding: 10px 4px 10px 14px; border-radius: 8px; background: rgb(247 249 250 / 0.88); pointer-events: none; }
 .readout table { border-spacing: 0; font: 12.5px/1.6 var(--mono); font-variant-numeric: tabular-nums; }
 .readout caption { padding-bottom: 2px; text-align: left; font: 600 12px/1.4 Pretendard, 'Apple SD Gothic Neo', system-ui, sans-serif; color: var(--muted); }
@@ -157,6 +165,7 @@ fieldset:disabled .slider, fieldset:disabled .pose { opacity: 0.55; }
   .title p { display: none; }
   .status { top: 38px; left: 16px; font-size: 12px; }
   .corner { top: 10px; right: 12px; gap: 6px; }
+  .modes { top: 84px; left: 16px; font-size: 12px; }
   .corner button { min-height: 34px; padding: 0 9px; font-size: 12.5px; }
   #help { min-width: 34px; }
   .choices { grid-template-columns: 1fr 1fr; }

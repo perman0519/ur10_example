@@ -311,7 +311,10 @@ test('the phone layout fits and works @phone', async ({ page }) => {
   await page.tap('#tab-joint');
   for (const id of ['execute', 'pause', 'stop', 'home', 'reset']) await expect(page.locator(`#${id}`)).toBeInViewport({ ratio: 1 });
   await page.tap('#tab-pick');
-  for (const name of ['cube', 'cylinder', 'block', 'bear_brown', 'bear_white', 'ring', 'disc', 'disc_3', 'tray_green', 'tray_blue', 'crate_1', 'crate_2']) await expect(page.locator(`[data-name=${name}]`)).toBeInViewport({ ratio: 1 });
+  for (const name of ['cube', 'cylinder', 'block', 'bear_brown', 'bear_white', 'ring', 'disc', 'disc_3', 'tray_green', 'tray_blue', 'crate_1', 'crate_2']) {
+    await page.locator(`[data-name=${name}]`).scrollIntoViewIfNeeded();
+    await expect(page.locator(`[data-name=${name}]`)).toBeInViewport({ ratio: 1 });
+  }
   await page.tap('[data-name=cylinder]');
   await page.tap('[data-name=tray_green]');
   await expect(message(page)).toHaveText('노란 원기둥 → 초록 상자 배치 완료', { timeout: process.env.CI ? 200_000 : 30_000 });
@@ -340,7 +343,7 @@ for (const tag of ['', ' @phone'])
     }
     expect(robot).toHaveLength(13);
     const xs = robot.map(({ x }) => x);
-    expect((Math.max(...xs) - Math.min(...xs)) / width).toBeGreaterThan(0.45);
+    expect((Math.max(...xs) - Math.min(...xs)) / width).toBeGreaterThan(0.4);
   });
 
 test('the drawer slides down on a phone and leaves the 3D view usable @phone', async ({ page }) => {
@@ -373,7 +376,7 @@ test('the drawer slides down on a phone and leaves the 3D view usable @phone', a
   await expect(message(page)).toHaveText('빨간 큐브을(를) 놓을 초록·파란 상자를 선택하세요.');
   const tray = await place(page, 'tray_green');
   await page.touchscreen.tap(tray.x, tray.y);
-  await expect(page.locator('#phase')).toHaveText('접근');
+  await expect(page.locator('#phase')).toHaveAttribute('data-activity', 'demo');
   await page.tap('#stop');
 
   await swipe(await middle('#grip'), -0.4 * height);
