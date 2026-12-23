@@ -548,6 +548,26 @@ test('the loading bar follows the download and every file is fetched once', asyn
   expect(fetched.sort()).toEqual(['arm_ik', 'models', 'mujoco']);
 });
 
+test('adds a block and drags it across the table', async ({ page }) => {
+  await page.click('[data-add=cube]');
+  await expect(page.locator('[data-name=cube_2]')).toHaveAttribute('aria-pressed', 'true');
+  const where = () => page.evaluate(() => {
+    const { simulation, viewer } = window.ur10;
+    const { position } = simulation.objectBox('cube_2');
+    return { position, screen: viewer.screenPosition(position), camera: viewer.pose().azimuth };
+  });
+  const before = await where();
+  await page.mouse.move(before.screen.x, before.screen.y);
+  await page.mouse.down();
+  await page.mouse.move(before.screen.x + 40, before.screen.y + 10, { steps: 8 });
+  await page.mouse.up();
+  const after = await where();
+  expect(Math.hypot(after.position[0] - before.position[0], after.position[1] - before.position[1])).toBeGreaterThan(0.02);
+  expect(after.camera).toBeCloseTo(before.camera, 5);
+  await page.click('#remove');
+  await expect(page.locator('[data-name=cube_2]')).toBeHidden();
+});
+
 test.describe('on a sharp display', () => {
   test.use({ deviceScaleFactor: 2 });
   test('the fur gets fewer layers when it is small on the screen', async ({ page }) => {
@@ -556,7 +576,7 @@ test.describe('on a sharp display', () => {
       const [x, y, z] = simulation.objectBox('bear_white').position;
       viewer.aim({ target: { x, y, z }, position: { x: x - away, y, z: z + 0.1 } } as Parameters<typeof viewer.aim>[0]);
       viewer.render(simulation.data);
-      return viewer['furs'].map((fur) => fur.geometry.instanceCount);
+      return viewer['furs'].filter((fur) => fur.parent!.visible).map((fur) => fur.geometry.instanceCount);
     }, distance);
     const [near, far] = [await layers(0.35), await layers(4)];
     expect(new Set(near)).toEqual(new Set([18]));

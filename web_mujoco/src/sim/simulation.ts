@@ -5,8 +5,8 @@ import { column, rotateBack, subtract, type Vec3 } from '../robot/math.ts';
 import { assistHome, assistPrefix, home, jointNames, type Joints } from '../robot/ur10.ts';
 import { idToName, nameToId, type MjData, type MjModel, type Mujoco } from './mujoco.ts';
 import {
-  bearHead, crates, crateSize, isBear, isPlate, items, places, plates, plateSize, rackSize, servo, trays,
-  type CrateName, type ItemName, type ObjectName, type PlaceName, type PlateName, type TrayName,
+  bearHead, crates, crateSize, isBear, isPlate, isSpare, items, objects, objectKind, pedestalSize, places, plates, plateSize, rackSize, servo, trays,
+  type CrateName, type ItemName, type ObjectKind, type ObjectName, type PlaceName, type PlateName, type TrayName,
 } from './scene.ts';
 
 export interface Motion<Phase extends string = string> {
@@ -32,6 +32,15 @@ const gripperSpeed = 0.08;
 const stopTime = 0.25;
 const contactGrace = 0.01;
 const singleGrace = 0.03;
+const spawnAreas = [
+  { x: [-0.52, -0.22], y: [-0.12, 0.05], room: 0.03 },
+  { x: [-0.62, -0.1], y: [-0.36, 0.3], room: 0.01 },
+] as const;
+const spawn = { step: 0.02, centre: [-0.42, -0.05], underDisc: 0.24 } as const;
+const resting = 0.001;
+const trayFloor = 0.004;
+const spawnHeading = -0.75;
+const parking = [10, 12, 5] as const;
 const trayInside = { x: 0.11, y: 0.09, rise: 0.02 } as const;
 const plateInside = { along: 0.03, rise: 0.01, lean: Math.sin((5 * Math.PI) / 180) } as const;
 
@@ -56,6 +65,7 @@ export interface SavedSimulation {
   untouched: boolean;
   lastGrip: number;
   needsReset: boolean;
+  present: ObjectName[];
 }
 
 export class Simulation {
@@ -73,6 +83,7 @@ export class Simulation {
   private assistWidth: number = widestGrip;
   private assistGoal: number = widestGrip;
   private readonly toolSite: number;
+  private readonly tableTops: number[];
   private readonly itemBody: Record<ItemName, number>;
   private readonly placeBody: Record<PlaceName, number>;
   private readonly slotSites: Record<CrateName, number[]>;
@@ -98,6 +109,7 @@ export class Simulation {
     this.mujoco = mujoco;
     this.model = model;
     this.data = new mujoco.MjData(model);
+    this.tableTops = ['table_top', 'shelf_top'].map((name) => nameToId(mujoco, model, 'GEOM', name));
     this.timestep = model.opt.timestep;
     const joints = jointNames.map((name) => nameToId(mujoco, model, 'JOINT', `ur_${name}`));
     this.jointAddress = joints.map((id) => model.jnt_qposadr[id]);
@@ -130,6 +142,7 @@ export class Simulation {
 
   reset() {
     this.mujoco.mj_resetData(this.model, this.data);
+    for (const name of objects) this.setParked(name, isSpare(name));
     this.motion = null;
     this.stopping = false;
     this.untouched = true;
@@ -160,12 +173,13 @@ export class Simulation {
     return {
       state, command: [...command], commandWidth, goalWidth, motion, motionTime, rate, stopping, nextGrip, untouched,
       assistCommand: [...this.assistCommand], assistWidth: this.assistWidth, assistGoal: this.assistGoal,
-      lastGrip: this.lastGrip, needsReset: this.needsReset,
+      lastGrip: this.lastGrip, needsReset: this.needsReset, present: objects.filter((name) => this.isPresent(name)),
     };
   }
 
-  restore({ state, command, ...rest }: SavedSimulation) {
+  restore({ state, command, present, ...rest }: SavedSimulation) {
     this.mujoco.mj_resetData(this.model, this.data);
+    for (const name of objects) this.setParked(name, !present.includes(name));
     this.mujoco.mj_setState(this.model, this.data, state, this.mujoco.mjtState.mjSTATE_INTEGRATION.value);
     this.mujoco.mj_forward(this.model, this.data);
     Object.assign(this, rest, { command: [...command], lastHeld: null });
@@ -326,8 +340,25 @@ export class Simulation {
     const geom = this.model.body_geomadr[this.itemBody[name]];
     const size = this.model.geom_size.subarray(3 * geom, 3 * geom + 3);
     const round = this.model.geom_type[geom] === this.mujoco.mjtGeom.mjGEOM_CYLINDER.value;
-    const box: BoxPose = { ...pose, halfSize: round ? [size[0], size[0], size[1]] : [size[0], size[1], size[2]] };
-    return isBear(name) ? { ...box, grasps: Object.values(bearHead) } : box;
+    const box: BoxPose = { ...pose, halfSize: round ? [size[0], size[0], size[1]] : [size[0], size[1], size[2]], round };
+    return isBear(name) ? { ...box, grasps: Object.values(bearHead), bottom: this.lowestPoint(this.itemBody[name]) } : box;
+  }
+
+  private lowestPoint(body: number): number {
+    const { geom_type, geom_size, geom_contype, body_geomadr, body_geomnum } = this.model;
+    const { geom_xpos, geom_xmat } = this.data;
+    const { mjGEOM_ELLIPSOID, mjGEOM_CYLINDER } = this.mujoco.mjtGeom;
+    let lowest = Infinity;
+    for (let geom = body_geomadr[body]; geom < body_geomadr[body] + body_geomnum[body]; ++geom) {
+      if (!geom_contype[geom]) continue;
+      const [a, b, c] = geom_size.subarray(3 * geom, 3 * geom + 3);
+      const [x, y, z] = geom_xmat.subarray(9 * geom + 6, 9 * geom + 9);
+      const reach = geom_type[geom] === mjGEOM_ELLIPSOID.value ? Math.hypot(a * x, b * y, c * z)
+        : geom_type[geom] === mjGEOM_CYLINDER.value ? a * Math.hypot(x, y) + b * Math.abs(z)
+        : a * Math.abs(x) + b * Math.abs(y) + c * Math.abs(z);
+      lowest = Math.min(lowest, geom_xpos[3 * geom + 2] - reach);
+    }
+    return lowest;
   }
 
   objectBoxes(): Record<ItemName, BoxPose> {
@@ -337,6 +368,95 @@ export class Simulation {
   objectSpeed(name: ItemName): number {
     const dof = this.model.body_dofadr[this.itemBody[name]];
     return Math.hypot(...this.data.qvel.subarray(dof, dof + 3));
+  }
+
+  isPresent(name: ObjectName): boolean {
+    return this.model.body_gravcomp[this.itemBody[name]] === 0;
+  }
+
+  private setParked(name: ObjectName, parked: boolean) {
+    this.model.body_gravcomp[this.itemBody[name]] = parked ? 1 : 0;
+  }
+
+  private writePose(name: ObjectName, position: readonly number[], quaternion: readonly number[]) {
+    const joint = this.model.body_jntadr[this.itemBody[name]];
+    const [address, dof] = [this.model.jnt_qposadr[joint], this.model.jnt_dofadr[joint]];
+    this.data.qpos.set([...position, ...quaternion], address);
+    this.data.qvel.fill(0, dof, dof + 6);
+    this.data.qacc_warmstart.fill(0, dof, dof + 6);
+  }
+
+  private trayAt(x: number, y: number, border = 0): TrayName | undefined {
+    return trays.find((name) => {
+      const { position, rotation } = this.tray(name);
+      const [dx, dy] = rotateBack(rotation, subtract([x, y, position[2]], position));
+      return Math.abs(dx) < trayInside.x + border && Math.abs(dy) < trayInside.y + border;
+    });
+  }
+
+  private surfaceAt(x: number, y: number): number | null {
+    const tray = this.trayAt(x, y);
+    if (tray) return this.tray(tray).position[2] + trayFloor;
+    const { geom_xpos } = this.data;
+    const top = this.tableTops.find((geom) =>
+      [x, y].every((value, axis) => Math.abs(value - geom_xpos[3 * geom + axis]) < this.model.geom_size[3 * geom + axis]));
+    return top === undefined ? null : geom_xpos[3 * top + 2] + this.model.geom_size[3 * top + 2];
+  }
+
+  moveObject(name: ObjectName, x: number, y: number, yaw?: number): boolean {
+    const surface = this.surfaceAt(x, y);
+    if (surface === null) return false;
+    const body = this.itemBody[name];
+    const joint = this.model.body_jntadr[body];
+    const address = this.model.jnt_qposadr[joint];
+    const before = Array.from(this.data.qpos.subarray(address, address + 7) as Float64Array);
+    const wasParked = !this.isPresent(name);
+    const { rotation, halfSize } = this.objectBox(name);
+    const heading = yaw ?? Math.atan2(rotation[3], rotation[0]);
+    this.setParked(name, false);
+    this.writePose(name, [x, y, surface + halfSize[2] + resting], [Math.cos(heading / 2), 0, 0, Math.sin(heading / 2)]);
+    this.mujoco.mj_forward(this.model, this.data);
+    const blocked = this.contactPairs().some((pair) => pair.some((geom) => this.model.geom_bodyid[geom] === body));
+    if (blocked) {
+      this.setParked(name, wasParked);
+      this.writePose(name, before.slice(0, 3), before.slice(3));
+      this.mujoco.mj_forward(this.model, this.data);
+      return false;
+    }
+    this.untouched = false;
+    this.lastHeld = null;
+    return true;
+  }
+
+  addObject(kind: ObjectKind): ObjectName | null {
+    const name = objects.find((each) => objectKind(each) === kind && !this.isPresent(each));
+    if (!name) return null;
+    const { step, centre, underDisc } = spawn;
+    const radius = (each: ObjectName) => Math.hypot(...this.objectBox(each).halfSize.slice(0, 2));
+    const others = objects.filter((each) => each !== name && this.isPresent(each));
+    const distance = ([i, j]: readonly number[]) => Math.hypot(i - centre[0], j - centre[1]);
+    for (const { x, y, room } of spawnAreas) {
+      const spots: [number, number][] = [];
+      for (let i = x[0]; i <= x[1]; i += step)
+        for (let j = y[0]; j <= y[1]; j += step)
+          if (Math.hypot(i - pedestalSize.centre[0], j - pedestalSize.centre[1]) > underDisc && !this.trayAt(i, j, radius(name))) spots.push([i, j]);
+      spots.sort((a, b) => distance(a) - distance(b));
+      const free = spots.some(([i, j]) => others.every((other) => {
+        const [ox, oy] = this.objectBox(other).position;
+        return Math.hypot(i - ox, j - oy) > radius(name) + radius(other) + room;
+      }) && this.moveObject(name, i, j, isBear(name) ? spawnHeading : 0));
+      if (free) return name;
+    }
+    return null;
+  }
+
+  removeObject(name: ObjectName) {
+    const index = objects.indexOf(name);
+    this.setParked(name, true);
+    this.writePose(name, [parking[0] + 0.5 * index, parking[1], parking[2]], [1, 0, 0, 0]);
+    this.mujoco.mj_forward(this.model, this.data);
+    this.untouched = false;
+    this.lastHeld = null;
   }
 
   tray(name: TrayName) {

@@ -4,8 +4,14 @@ import partSizes from '../../mjcf/parts.json' with { type: 'json' };
 import { gripperAngle, pad, widestGrip } from '../robot/gripper.ts';
 import { assistPrefix, jointNames, maxTorque } from '../robot/ur10.ts';
 
-export const bears = ['bear_brown', 'bear_white'] as const;
-export const objects = ['cube', 'cylinder', 'block', ...bears] as const;
+export const bearKinds = ['bear_brown', 'bear_white'] as const;
+export const objectKinds = ['cube', 'cylinder', 'block', ...bearKinds] as const;
+export type ObjectKind = (typeof objectKinds)[number];
+export type BearKind = (typeof bearKinds)[number];
+const copies = <Name extends string>(names: readonly Name[]) => names.flatMap((name) => [`${name}_2`, `${name}_3`] as const);
+export const bears = [...bearKinds, ...copies(bearKinds)] as const;
+export const spares = copies(objectKinds);
+export const objects = [...objectKinds, ...spares] as const;
 export const trays = ['tray_green', 'tray_blue'] as const;
 export const rings = ['ring_1', 'ring_2', 'ring_3', 'ring_4', 'ring_5'] as const;
 export const discs = ['disc_1', 'disc_2', 'disc_3'] as const;
@@ -31,6 +37,9 @@ export const places: readonly PlaceName[] = [...trays, ...crates];
 
 const within = <Name extends string>(names: readonly Name[]) => (name: string): name is Name => (names as readonly string[]).includes(name);
 const isRing = within(rings);
+export const isObject = within(objects);
+export const isSpare = within(spares);
+export const objectKind = (name: ObjectName) => name.replace(/_\d$/, '') as ObjectKind;
 export const isBear = within(bears);
 export const isPlate = within(plates);
 export const kindOf = (name: PlateName): PlateKind => (isRing(name) ? 'ring' : 'disc');
@@ -42,6 +51,14 @@ export const accepts = (place: PlaceName, item: ItemName) => isCrate(place) === 
 export const bearHead = {
   cheeks: { axis: 0, width: 0.046, height: 0.02, cost: 0 }, frontAndBack: { axis: 1, width: 0.036, height: 0.02, cost: 3 },
 } as const satisfies Record<string, Grasp>;
+
+export const bearBody = {
+  core: { centre: [0, 0, -0.012], halfSize: [0.023, 0.018, 0.063] },
+  spots: [
+    { centre: [0, 0, 0.02], halfSize: [0.023, 0.018, 0.0165], cost: 0 },
+    { centre: [0, 0, -0.03], halfSize: [0.021, 0.018, 0.026], cost: 1 },
+  ],
+} as const;
 
 export const plateSize = (name: PlateName) => {
   const { outer, thickness } = partSizes[kindOf(name)];

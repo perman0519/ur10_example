@@ -2,7 +2,7 @@ import type { ArmPoses } from '../robot/arm-ik.ts';
 import { fingertipRise, pad, widestGrip } from '../robot/gripper.ts';
 import { add, axes, column, dot, multiply, norm, rotate, rotateBack, scale, subtract, transpose, type Mat3, type Vec3 } from '../robot/math.ts';
 import { assistHome, type Joints } from '../robot/ur10.ts';
-import { isPlate, liesOnPedestal, rackSize, items, type ItemName } from '../sim/scene.ts';
+import { bearBody, isPlate, liesOnPedestal, rackSize, items, type ItemName } from '../sim/scene.ts';
 import type { Motion } from '../sim/simulation.ts';
 import { plannerIk, type BoxPose, type PlanningRobot, type Problem } from './planning-robot.ts';
 import { cooperativePick } from './dual.ts';
@@ -58,6 +58,7 @@ const plateSpread = 0.02;
 const slotCost = 0.5;
 const turnedAwayCost = 4;
 const tipClearance = 0.005;
+const faceLevel = Math.sin((12 * Math.PI) / 180);
 const releaseClearance = 0.002;
 const notchClearance = 0.01;
 const squeeze = 0.01;
@@ -87,6 +88,7 @@ interface Grip {
   goal: Goal;
   width: number;
   open: number;
+  command?: number;
   cost: number;
   held: BoxPose;
 }
@@ -231,10 +233,54 @@ export class Planner {
     return fail(failureOf(first!, 'move'));
   }
 
+  private fallenGrips(box: BoxPose): Result<Grip[]> {
+    const axes3 = [0, 1, 2].map((axis) => column(box.rotation, axis));
+    const [first, second, long] = axes3;
+    const core = box.round ? { centre: [0, 0, 0] as Vec3, halfSize: box.halfSize } : bearBody.core;
+    const spots = box.round ? [{ ...core, cost: 0 }] : bearBody.spots;
+    const level = ([x, y]: Vec3): Vec3 => [x / Math.hypot(x, y), y / Math.hypot(x, y), 0];
+    const directions: Vec3[] = Math.hypot(long[0], long[1]) > 0.3 ? [level([-long[1], long[0], 0])] : [];
+    if (!box.round) directions.push(...[first, second].filter((face) => Math.abs(face[2]) < faceLevel).map(level));
+    const at = (local: readonly number[]) => add(box.position, rotate(box.rotation, local as Vec3));
+    const centre = at(core.centre);
+    const half = (direction: Vec3) => {
+      if (!box.round) return axes3.reduce((sum, axis, k) => sum + Math.abs(dot(direction, axis)) * core.halfSize[k], 0);
+      const along = Math.abs(dot(direction, long));
+      return box.halfSize[2] * along + box.halfSize[0] * Math.sqrt(Math.max(0, 1 - along ** 2));
+    };
+    const top = centre[2] + half([0, 0, 1]);
+    const bottom = box.bottom ?? centre[2] - half([0, 0, 1]);
+    const result: Grip[] = [];
+    for (const spot of spots) {
+      const point = at(spot.centre);
+      const narrowest = 2 * Math.min(spot.halfSize[0], spot.halfSize[1]);
+      for (const closing of directions) {
+        const width = box.round ? 2 * box.halfSize[0]
+          : 2 * [0, 1].reduce((sum, k) => sum + Math.abs(dot(closing, axes3[k])) * spot.halfSize[k], 0);
+        const tip = Math.max(bottom + tipClearance, point[2] - pad.halfSize[2]);
+        const across: Vec3 = [-closing[1], closing[0], 0];
+        const held: BoxPose = {
+          position: [centre[0], centre[1], (top + bottom) / 2], rotation: axes(across, [0, 0, 1]),
+          halfSize: [half(across), half(closing), (top - bottom) / 2],
+        };
+        for (const side of [1, -1]) {
+          const rotation = axes(scale(across, side), down);
+          const position: Vec3 = [point[0], point[1], tip - fingertipRise(width)];
+          result.push({
+            goal: { position, rotation }, width, command: narrowest - squeeze, open: Math.min(widestGrip, width + spread),
+            cost: spot.cost, held: seenFrom({ position, rotation }, held),
+          });
+        }
+      }
+    }
+    return result.length ? { ok: true, value: result } : fail({ reason: 'tilted' });
+  }
+
   private grips(box: BoxPose): Result<Grip[]> {
+    if ((box.grasps || box.round) && (box.grasps ? box.rotation[8] : Math.abs(box.rotation[8])) < upright) return this.fallenGrips(box);
     const vertical = [0, 1, 2].find((axis) => Math.abs(box.rotation[6 + axis]) > upright);
     const { grasps } = box;
-    if (vertical === undefined || (grasps && box.rotation[8] < upright)) return fail({ reason: 'tilted' });
+    if (vertical === undefined) return fail({ reason: 'tilted' });
     const bottom = box.position[2] - box.halfSize[vertical];
     const result: Grip[] = [];
     const ways = grasps ?? [0, 1, 2].map((axis) => ({ axis, width: 2 * box.halfSize[axis], height: 0, cost: 0 }));
@@ -334,9 +380,10 @@ export class Planner {
       const turned = multiply(local, grip.held.rotation);
       const closing = grip.open / 2 + hand.closing;
       const alongX = quarter % 2 === 1;
-      const halfX = Math.max(extent(turned, box.halfSize, 0), alongX ? closing : hand.across);
-      const halfY = Math.max(extent(turned, box.halfSize, 1), alongX ? hand.across : closing);
-      const halfZ = extent(turned, box.halfSize, 2);
+      const { halfSize } = grip.held;
+      const halfX = Math.max(extent(turned, halfSize, 0), alongX ? closing : hand.across);
+      const halfY = Math.max(extent(turned, halfSize, 1), alongX ? hand.across : closing);
+      const halfZ = extent(turned, halfSize, 2);
       const limit = tray.x - tray.wallGap - halfX;
       if (limit < 0 || tray.y - tray.wallGap - halfY < 0) continue;
       const y = box.grasps && !neighbours.length && destination.position[1] > 0
@@ -352,8 +399,8 @@ export class Planner {
         const middle: Vec3 = [x, y, tray.floor + releaseClearance + halfZ];
         const rotation = multiply(destination.rotation, local);
         const position = add(destination.position, rotate(destination.rotation, middle));
-        const placed = { position, rotation: multiply(rotation, grip.held.rotation), halfSize: box.halfSize };
-        const facing = dot(column(box.rotation, 1), column(placed.rotation, 1));
+        const placed = { position, rotation: multiply(rotation, grip.held.rotation), halfSize };
+        const facing = grip.command === undefined ? dot(column(box.rotation, 1), column(placed.rotation, 1)) : 1;
         result.push({
           goal: { position: subtract(position, rotate(rotation, grip.held.position)), rotation }, placed,
           cost: (alongX ? 1.5 : 0) + 0.5 * found + (box.grasps ? turnedAwayCost * (1 - facing) : 0),
@@ -469,7 +516,7 @@ export class Planner {
     width = grip.open;
     append(this.jointMove(last(), above), 'approach');
     if (!straight(grip.goal.position[2] - height, 'descend')) return null;
-    hold(grip.width - squeeze, grip.width, 'grasp');
+    hold(grip.command ?? grip.width - squeeze, grip.width, 'grasp');
     if (!straight(height - grip.goal.position[2], 'lift')) return null;
     append(this.jointMove(last(), over), 'transfer');
     if (!straight(place.goal.position[2] - height, 'lower')) return null;

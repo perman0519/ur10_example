@@ -1,6 +1,6 @@
 import type { Destination, Planner, Goal, Failure, Phase, PickPlan, Plan, Result, TargetSolution } from '../planning/planner.ts';
 import { home, type Joints } from '../robot/ur10.ts';
-import { accepts, isCrate, kindOf, lyingDisc, plates, type ItemName, type PlaceName, type PlateKind, type PlateName } from '../sim/scene.ts';
+import { accepts, isCrate, isObject, kindOf, lyingDisc, plates, type ItemName, type ObjectKind, type ObjectName, type PlaceName, type PlateKind, type PlateName } from '../sim/scene.ts';
 import type { Outcome, SavedSimulation, Simulation } from '../sim/simulation.ts';
 import type { Words } from './text.ts';
 
@@ -128,6 +128,43 @@ export class Session {
     return this.busy || this.simulation.needsReset;
   }
 
+  get canArrange(): boolean {
+    return !this.locked && !this.paused && this.mode === 'pick';
+  }
+
+  moveObject(name: ObjectName, x: number, y: number): boolean {
+    if (!this.canArrange || !this.simulation.isPresent(name)) return false;
+    const { held, assisted } = this.simulation.touch();
+    if (held === name || assisted === name) return false;
+    if (!this.simulation.moveObject(name, x, y)) return false;
+    this.syncTarget();
+    return true;
+  }
+
+  addObject(kind: ObjectKind) {
+    if (!this.canArrange) return;
+    const name = this.simulation.addObject(kind);
+    this.selected = name;
+    this.syncTarget();
+    this.message = name
+      ? { tone: 'info', say: (words) => words.added(name) }
+      : { tone: 'error', say: (words) => words.noRoom(kind) };
+  }
+
+  removeSelected() {
+    const name = this.selected;
+    if (!this.canArrange || !name || !isObject(name)) return;
+    const { held, assisted } = this.simulation.touch();
+    if (held === name || assisted === name) {
+      this.message = { tone: 'error', say: (words) => words.handsFull };
+      return;
+    }
+    this.simulation.removeObject(name);
+    this.selected = null;
+    this.syncTarget();
+    this.message = { tone: 'info', say: (words) => words.removed(name) };
+  }
+
   private refreshScene() {
     const { held } = this.simulation.touch();
     this.planner.setScene(this.simulation.objectBoxes(), held && { name: held, tool: this.simulation.tool() });
@@ -236,6 +273,7 @@ export class Session {
 
   selectObject(name: ItemName | null) {
     if (this.locked || this.mode !== 'pick') return;
+    if (name && isObject(name) && !this.simulation.isPresent(name)) return;
     const selected = this.selected === name ? null : name;
     this.selected = selected;
     this.message = selected ? { tone: 'info', say: (words) => words.choosePlace(selected) } : this.guide();

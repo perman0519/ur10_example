@@ -10,6 +10,8 @@ export interface BoxPose {
   rotation: Mat3;
   halfSize: Vec3;
   grasps?: readonly Grasp[];
+  round?: boolean;
+  bottom?: number;
 }
 
 export interface IkOptions {
