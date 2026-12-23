@@ -111,7 +111,7 @@ export function buildFactory(scene: THREE.Scene) {
   const lane = 0.62;
   const [startX, startY] = startPose;
   const lines: Box[] = [
-    [[-9, startY + lane, 0], [startX * 2 + 24.6, 0.05, 0.001]], [[1.5, startY - lane, 0], [30, 0.05, 0.001]],
+    [[-9.3, startY + lane, 0], [16.8, 0.05, 0.001]], [[1.5, startY - lane, 0], [30, 0.05, 0.001]],
     [[4.5, startY + lane + 3.4, 0], [12, 0.05, 0.001]],
   ];
   boxes(scene, paint, lines.map(([centre, size]) => [[centre[0], centre[1], 0.0015], size]), false);

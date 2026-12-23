@@ -4,6 +4,7 @@ import type { Mission, MissionState } from './mission.ts';
 import { dockError } from './navigator.ts';
 import { kindOf, kinds, plates, type Kind, type Plate } from './plates.ts';
 import { sides } from './robot.ts';
+import { routeLength } from './route.ts';
 import type { PageText, Words } from './text.ts';
 
 const driving: MissionState[][] = [['PREPARE_TRAVEL'], ['NAVIGATE_TO_WORKSTATION'], ['ALIGN_AND_DOCK'], ['SCAN_BOXES']];
@@ -122,7 +123,7 @@ export class MissionPanel {
     set('amr-y', `${y.toFixed(3)} m`);
     set('amr-heading', `${((heading * 180) / Math.PI).toFixed(1)}°`);
     set('amr-speed', `${(clock.paused ? 0 : simulation.baseSpeed()).toFixed(2).replace('-0.00', '0.00')} m/s`);
-    set('amr-remaining', `${(mission.stage === 'IDLE' || mission.stage === 'PREPARE_TRAVEL' ? mission.route.length : mission.navigator?.remaining ?? (away < 0.05 ? 0 : away)).toFixed(2)} m`);
+    set('amr-remaining', `${(mission.stage === 'IDLE' || mission.stage === 'PREPARE_TRAVEL' ? routeLength : mission.navigator?.remaining ?? (away < 0.05 ? 0 : away)).toFixed(2)} m`);
     set('amr-offset', away < 0.05 ? `${(away * 1000).toFixed(1)} mm` : '–');
 
     element<HTMLButtonElement>('execute').disabled = !mission.canStart || clock.paused;
