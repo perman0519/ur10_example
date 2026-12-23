@@ -115,7 +115,7 @@ export function buildFactory(scene: THREE.Scene) {
     [[4.5, startY + lane + 3.4, 0], [12, 0.05, 0.001]],
   ];
   boxes(scene, paint, lines.map(([centre, size]) => [[centre[0], centre[1], 0.0015], size]), false);
-  const station = { x: 0.24, y: 0.2, length: 2.0, width: 1.9 };
+  const station = { x: 0.24, y: 0, length: 2.0, width: 1.68 };
   const warning: Box[] = dashedOutline(station.length, station.width, 0.14, 0.045).map(([[x, y], size]) => [[x + station.x, y + station.y, 0.0015], size]);
   boxes(scene, paint, warning, false);
 
@@ -164,7 +164,7 @@ export function buildFactory(scene: THREE.Scene) {
   wall.position.z = 4.5;
   scene.add(wall);
 
-  const { box, rack } = sizes;
+  const { boxes: bins, rack } = sizes;
   const place = (text: string, x: number, y: number, width: number) => {
     const board = sign(text, width, width * 0.2, '#2c3b45');
     board.position.set(x, y, 0.002);
@@ -172,6 +172,6 @@ export function buildFactory(scene: THREE.Scene) {
     scene.add(board);
   };
   place('RACK', rack.position[0] + 0.32, rack.position[1], 0.34);
-  place('BOX', box.position[0] - 0.33, box.position[1], 0.26);
+  for (const { holds, position: [x, y] } of Object.values(bins)) place(`${holds.toUpperCase()} BOX`, x - 0.33, y, 0.38);
 }
 

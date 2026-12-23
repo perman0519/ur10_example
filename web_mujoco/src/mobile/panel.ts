@@ -1,18 +1,20 @@
 import type { Clock } from './clock.ts';
 import type { Mission, MissionState } from './mission.ts';
 import { dockError } from './navigator.ts';
+import { kindOf, kinds, plates, type Kind, type Plate } from './plates.ts';
 import { sides } from './robot.ts';
-import { plates } from './scene.ts';
 import type { PageText, Words } from './text.ts';
 
 const driving: MissionState[][] = [['PREPARE_TRAVEL'], ['NAVIGATE_TO_WORKSTATION'], ['ALIGN_AND_DOCK']];
 const handling: MissionState[][] = [
-  ['PLAN_DUAL_ARM_PATH', 'DETECT_TARGET'], ['APPROACH'], ['GRASP'], ['LIFT'], ['TRANSFER_TO_LEFT_BOX'], ['ALIGN_SLOT'], ['INSERT'], ['RELEASE'], ['RETRACT'], ['CHECK_REMAINING_OBJECTS'],
+  ['PLAN_DUAL_ARM_PATH', 'DETECT_TARGET'], ['APPROACH'], ['GRASP'], ['LIFT'], ['TRANSFER_TO_LEFT_BOX', 'TRANSFER_TO_RIGHT_BOX'], ['ALIGN_SLOT'], ['INSERT'], ['RELEASE'], ['RETRACT'], ['CHECK_REMAINING_OBJECTS'],
 ];
 const all = [...driving, ...handling];
 const element = <Type extends HTMLElement>(id: string) => document.getElementById(id) as Type;
 const numberOf = (name: string) => Number(name.split('_').at(-1));
 const clockText = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+const countOf = (names: readonly Plate[]) => Object.fromEntries(kinds.map((kind) => [kind, names.filter((name) => kindOf(name) === kind).length])) as Record<Kind, number>;
+const total = countOf(plates);
 const set = (id: string, text: string) => {
   const node = element(id);
   if (node.textContent !== text) node.textContent = text;
@@ -54,11 +56,11 @@ export class MissionPanel {
       case 'NAVIGATE_TO_WORKSTATION': return ['info', words.driving((navigator?.remaining ?? 0).toFixed(1))];
       case 'ALIGN_AND_DOCK': return ['info', navigator?.retries ? words.dockingAgain : words.docking];
       case 'DETECT_TARGET': case 'CHECK_REMAINING_OBJECTS': return ['info', words.checking];
-      case 'PLAN_DUAL_ARM_PATH': return ['info', words.planning(numberOf(target!))];
-      case 'COMPLETE': return ['success', words.complete(mission.transfers.length, plates.length - mission.done)];
+      case 'PLAN_DUAL_ARM_PATH': return ['info', words.planning(target!)];
+      case 'COMPLETE': return ['success', words.complete(countOf(mission.transfers.map((transfer) => transfer.target)), countOf(plates.filter((name) => !mission.stored.includes(name))))];
       case 'STOPPED': return ['info', words.stopped];
       case 'FAILED': return ['error', words.failed(words.failures[failure!.kind](failure!.detail))];
-      default: return ['info', words.working(numberOf(target!), numberOf(slot!.name))];
+      default: return ['info', words.working(target!, slot!.box, numberOf(slot!.name))];
     }
   }
 
@@ -86,14 +88,15 @@ export class MissionPanel {
     set('contact', hit ? hit.split(', ')[0].split(' / ').map(words.part).join(' – ') : words.noContact);
     element('contact').dataset.tone = hit ? 'alert' : 'ok';
 
-    set('plates', `${mission.done} / ${plates.length}`);
+    const done = countOf(mission.stored);
+    for (const kind of kinds) set(`${kind}s`, `${done[kind]} / ${total[kind]}`);
     set('slots', `${mission.freeSlots} / ${mission.slotCount}`);
     set('elapsed', clockText(mission.elapsed));
     for (const side of sides) {
       const held = contacts.held[side];
       set(`${side}-state`, !clock.paused && simulation.jointSpeed(side) > 0.02 ? words.moving : words.still);
       set(`${side}-width`, `${(simulation.opening(side) * 1000).toFixed(0)} mm`);
-      set(`${side}-held`, held ? words.holds(numberOf(held)) : words.empty);
+      set(`${side}-held`, held ? words.plate(held) : words.empty);
       simulation.joints(side).forEach((value, joint) => set(`${side}-${joint}`, `${((value * 180) / Math.PI).toFixed(1)}°`));
     }
     const [x, y, heading] = simulation.base();

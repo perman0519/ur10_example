@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import sizes from '../../mjcf/parts.json' with { type: 'json' };
 import type { Vec3 } from '../robot/math.ts';
 import type { MjData, MjModel, Mujoco } from '../sim/mujoco.ts';
 import type { Display } from '../view/display.ts';
@@ -7,7 +6,7 @@ import { setPose } from '../view/meshes.ts';
 import { Stage } from '../view/stage.ts';
 import { buildFactory, dashedOutline } from './decor.ts';
 import { dockPose, startPose, type Pose2 } from './route.ts';
-import type { Plate } from './scene.ts';
+import { kindOf, kinds, plates, radiusOf, type Kind, type Plate } from './plates.ts';
 import { buildSolids, type Solid } from './solids.ts';
 
 type BodyPoses = Map<string, { position: Vec3; rotation: number[] }>;
@@ -15,9 +14,9 @@ type BodyPoses = Map<string, { position: Vec3; rotation: number[] }>;
 const backdrop = 0xdfe5e8;
 const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const viewpoints = {
-  start: { position: at(2.1, -2.5, 1.85), target: at(0.12, 0.08, 0.58) },
+  start: { position: at(2.35, -2.6, 2.0), target: at(0.18, 0, 0.5) },
   top: { position: at(-1.5, -0.35, 8.4), target: at(-1.499, -0.35, 0) },
-  front: { position: at(3.5, 0.1, 1.75), target: at(0.1, 0.1, 0.62) },
+  front: { position: at(3.5, 0, 1.75), target: at(0.1, 0, 0.62) },
   side: { position: at(0.3, -3.5, 1.35), target: at(0.3, 0.05, 0.62) },
 };
 export type MobileView = keyof typeof viewpoints;
@@ -36,8 +35,7 @@ export class MobileViewer extends Stage<MobileView> {
   private readonly ghostRoot = new THREE.Group();
   private readonly route = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: accent.route, transparent: true, opacity: 0.85 }));
   private readonly dock = new THREE.Group();
-  private readonly slotGhost: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-  private readonly slotRing: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private readonly seats: Record<Kind, THREE.Mesh[]>;
   private readonly base: number;
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private readonly place = at(startPose[0], startPose[1], 0);
@@ -56,17 +54,22 @@ export class MobileViewer extends Stage<MobileView> {
     for (const { mesh } of this.solids) this.scene.add(mesh);
     this.base = this.solids.find(({ body }) => body === 'mir')!.id;
     this.buildGhost();
-    const plate = this.solids.find(({ body, material }) => body === 'plate_1' && material === 'disc')!.mesh.geometry;
-    this.slotGhost = new THREE.Mesh(plate, new THREE.MeshStandardMaterial({ color: accent.ghost, transparent: true, opacity: 0.3, depthWrite: false }));
-    this.slotRing = new THREE.Mesh(new THREE.TorusGeometry(sizes.disc.outer / 2 + 0.003, 0.003, 8, 96), new THREE.MeshBasicMaterial({ color: accent.slot, transparent: true, opacity: 0.85, depthTest: false }));
-    for (const mesh of [this.slotGhost, this.slotRing]) {
+    const shade = new THREE.MeshStandardMaterial({ color: accent.ghost, transparent: true, opacity: 0.3, depthWrite: false });
+    const line = new THREE.MeshBasicMaterial({ color: accent.slot, transparent: true, opacity: 0.85, depthTest: false });
+    const seat = (kind: Kind): THREE.Mesh[] => [
+      new THREE.Mesh(this.solids.find(({ body, material }) => body === `${kind}_1` && material === kind)!.mesh.geometry, shade),
+      new THREE.Mesh(new THREE.TorusGeometry(radiusOf(kind) + 0.003, 0.003, 8, 96), line),
+    ];
+    this.seats = { disc: seat('disc'), ring: seat('ring') };
+    for (const mesh of Object.values(this.seats).flat()) {
       mesh.matrixAutoUpdate = false;
       mesh.renderOrder = 2;
       mesh.visible = false;
+      this.scene.add(mesh);
     }
     this.buildDock();
     this.route.position.z = 0.0035;
-    this.scene.add(this.slotGhost, this.slotRing, this.route, this.dock, this.ghostRoot);
+    this.scene.add(this.route, this.dock, this.ghostRoot);
     this.showGhost(null);
   }
 
@@ -145,11 +148,11 @@ export class MobileViewer extends Stage<MobileView> {
     }
   }
 
-  showSlot(pose: { position: ArrayLike<number>; rotation: ArrayLike<number> } | null) {
-    this.slotGhost.visible = this.slotRing.visible = pose !== null;
-    if (!pose) return;
-    for (const mesh of [this.slotGhost, this.slotRing]) {
-      setPose(mesh.matrix, pose.position, 0, pose.rotation, 0);
+  showSeat(seat: { target: Plate; seated: { position: ArrayLike<number>; rotation: ArrayLike<number> } } | null) {
+    for (const kind of kinds) for (const mesh of this.seats[kind]) {
+      mesh.visible = seat !== null && kindOf(seat.target) === kind;
+      if (!seat || !mesh.visible) continue;
+      setPose(mesh.matrix, seat.seated.position, 0, seat.seated.rotation, 0);
       mesh.matrixWorldNeedsUpdate = true;
     }
   }
@@ -157,7 +160,7 @@ export class MobileViewer extends Stage<MobileView> {
   highlight(plate: Plate | null) {
     const strength = this.calm.matches ? 0.35 : 0.3 + 0.15 * Math.sin(performance.now() / 260);
     for (const { body, mesh } of this.solids) {
-      if (!body.startsWith('plate_')) continue;
+      if (!plates.some((name) => name === body)) continue;
       mesh.material.emissive.setHex(accent.target);
       mesh.material.emissiveIntensity = body === plate ? strength : 0;
     }

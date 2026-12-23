@@ -89,8 +89,8 @@ function plate({ outer, inner, thickness }) {
 }
 
 export const crateMeshes = { crate_shell: shell(), crate_dividers: dividers(), crate_frame: frame() };
-export const discMesh = plate(disc);
-const meshes = { ...crateMeshes, ring: plate(ring), disc: discMesh };
+export const plateMeshes = { ring: plate(ring), disc: plate(disc) };
+const meshes = { ...crateMeshes, ...plateMeshes };
 for (const [name, { sleeves: slots }] of Object.entries(crates)) if (slots.length) meshes[`${name}_sleeves`] = sleeves(slots);
 
 export const row = (values, digits = 5) => values.map((value) => value.toFixed(digits)).join(' ');

@@ -5,9 +5,10 @@ import { column, norm, rotateBack, subtract, type Vec3 } from '../robot/math.ts'
 import { jointNames } from '../robot/ur10.ts';
 import { idToName, nameToId, type MjData, type MjModel, type Mujoco } from '../sim/mujoco.ts';
 import type { Pose } from './planning-arms.ts';
+import { kindOf, plateThickness, plates, radiusOf, type Plate } from './plates.ts';
 import { armServo, both, prefixOf, readyPose, sides, wheel, wheels, type Both, type Side } from './robot.ts';
 import { startPose, type Pose2 } from './route.ts';
-import { basePrefix, plates, type Plate } from './scene.ts';
+import { basePrefix } from './scene.ts';
 
 export interface Grip {
   point: number;
@@ -24,6 +25,7 @@ export interface ArmMotion<Phase extends string = string> {
 
 export interface Slot extends Pose {
   name: string;
+  box: Side;
 }
 
 export interface Contacts {
@@ -31,8 +33,6 @@ export interface Contacts {
   hits: string[];
 }
 
-export const plateRadius = sizes.disc.outer / 2;
-export const plateThickness = sizes.disc.thickness;
 export const openWidth = plateThickness + 0.02;
 const parkedWidth = 0.05;
 const gripperSpeed = 0.12;
@@ -93,7 +93,7 @@ export class MobileSimulation {
     this.toolSite = both((side) => id('SITE', `${prefixOf(side)}rg2_tcp`));
     this.padGeoms = both((side) => ['left', 'right'].map((finger) => id('GEOM', `${prefixOf(side)}pad_${finger}`)));
     this.plateBody = Object.fromEntries(plates.map((name) => [name, id('BODY', name)])) as Record<Plate, number>;
-    this.slotSites = Array.from({ length: model.nsite }, (_, site) => site).filter((site) => /^box_slot_\d+$/.test(idToName(mujoco, model, 'SITE', site)));
+    this.slotSites = Array.from({ length: model.nsite }, (_, site) => site).filter((site) => /^box_(left|right)_slot_\d+$/.test(idToName(mujoco, model, 'SITE', site)));
     const bodies = Array.from(model.geom_bodyid as Int32Array, (body) => idToName(mujoco, model, 'BODY', body));
     this.geomPlate = bodies.map((body) => plates.find((name) => name === body) ?? null);
     this.geomRobot = Array.from(model.geom_bodyid as Int32Array, (body) => model.body_rootid[body] === this.baseBody);
@@ -261,9 +261,9 @@ export class MobileSimulation {
     return Array.from(this.model.qpos0.subarray(address, address + 3)) as Vec3;
   }
 
-  inHand({ target, grasp, source }: { target: Plate; grasp: Both<Pose>; source: Pose }): number {
-    const tool = this.tool('left');
-    const expected = rotateBack(grasp.left.rotation, subtract(source.position, grasp.left.position));
+  inHand({ target, lead, grasp, source }: { target: Plate; lead: Side; grasp: Both<Pose>; source: Pose }): number {
+    const tool = this.tool(lead);
+    const expected = rotateBack(grasp[lead].rotation, subtract(source.position, grasp[lead].position));
     return norm(subtract(rotateBack(tool.rotation, subtract(this.plate(target).position, tool.position)), expected));
   }
 
@@ -281,17 +281,18 @@ export class MobileSimulation {
 
   slots(): Slot[] {
     const { site_xpos, site_xmat } = this.data;
-    return this.slotSites.map((site) => ({
-      name: idToName(this.mujoco, this.model, 'SITE', site),
-      position: Array.from(site_xpos.subarray(3 * site, 3 * site + 3)) as Vec3, rotation: Array.from(site_xmat.subarray(9 * site, 9 * site + 9)),
-    }));
+    return this.slotSites.map((site) => {
+      const name = idToName(this.mujoco, this.model, 'SITE', site);
+      const position = Array.from(site_xpos.subarray(3 * site, 3 * site + 3)) as Vec3;
+      return { name, box: name.split('_')[1] as Side, position, rotation: Array.from(site_xmat.subarray(9 * site, 9 * site + 9)) };
+    });
   }
 
   fromSlot(slot: Slot, name: Plate): { along: number; side: number; rise: number; lean: number } {
     const { position, rotation } = this.plate(name);
     const [along, side, height] = rotateBack(slot.rotation, subtract(position, slot.position));
     const [, normal] = rotateBack(slot.rotation, column(rotation, 2));
-    return { along: Math.abs(along), side: Math.abs(side), rise: height - plateRadius, lean: Math.sqrt(Math.max(0, 1 - normal ** 2)) };
+    return { along: Math.abs(along), side: Math.abs(side), rise: height - radiusOf(kindOf(name)), lean: Math.sqrt(Math.max(0, 1 - normal ** 2)) };
   }
 
   inSlot(slot: Slot, name: Plate): boolean {
@@ -307,7 +308,8 @@ export class MobileSimulation {
   freeSlots(): Slot[] {
     return this.slots().filter((slot) => !plates.some((name) => {
       const { along, side, rise } = this.fromSlot(slot, name);
-      return along < 2 * plateRadius && side < slotPitch && rise < 2 * plateRadius;
+      const across = 2 * radiusOf(kindOf(name));
+      return along < across && side < slotPitch && rise < across;
     }));
   }
 

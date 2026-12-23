@@ -27,7 +27,7 @@ export class Overlay {
     if (!plan) return null;
     const { held, aligned, released } = plan.marks;
     const last = plan.paths.left.length - 1;
-    const point = state === 'APPROACH' || state === 'GRASP' ? held : state === 'LIFT' || state === 'TRANSFER_TO_LEFT_BOX' || state === 'ALIGN_SLOT' ? aligned
+    const point = state === 'APPROACH' || state === 'GRASP' ? held : state === 'LIFT' || state === 'TRANSFER_TO_LEFT_BOX' || state === 'TRANSFER_TO_RIGHT_BOX' || state === 'ALIGN_SLOT' ? aligned
       : state === 'INSERT' || state === 'RELEASE' ? released : last;
     return { joints: { left: plan.paths.left[point], right: plan.paths.right[point] }, widths: { left: plan.widths.left[point], right: plan.widths.right[point] } };
   }
@@ -53,7 +53,7 @@ export class Overlay {
     viewer.planned = this.route;
     viewer.passRoute(this.passed);
     viewer.highlight(running ? target : null);
-    viewer.showSlot(running && plan && state !== 'RETRACT' && state !== 'CHECK_REMAINING_OBJECTS' ? plan.seated : null);
+    viewer.showSeat(running && plan && state !== 'RETRACT' && state !== 'CHECK_REMAINING_OBJECTS' ? plan : null);
     viewer.setLamp(state === 'FAILED' || state === 'STOPPED' ? 'failed' : this.clock.paused ? 'paused' : 'ready');
   }
 }

@@ -3,10 +3,8 @@ import type { Files } from '../sim/assets.ts';
 import type { MjModel, MjsGeom, MjSpec, Mujoco } from '../sim/mujoco.ts';
 import { addBox, addPads, addServo, attach, attachFrame, collisionGroup, compile, coupleFingers, elementsOf, geomsOf, parse, setBits } from '../sim/spec.ts';
 import { jointNames } from '../robot/ur10.ts';
+import { kindFor, plates } from './plates.ts';
 import { armServo, maxTorque, prefixOf, sides, wheel, wheels, type Side } from './robot.ts';
-
-export const plates = ['plate_1', 'plate_2', 'plate_3', 'plate_4', 'plate_5'] as const;
-export type Plate = (typeof plates)[number];
 
 export const bit = { fixture: 1, body: 2, left: 4, right: 8, leftHand: 16, rightHand: 32, plate: 64, wheel: 128 } as const;
 const arms = bit.left | bit.right;
@@ -45,7 +43,7 @@ function factory(mujoco: Mujoco, files: Files, purpose: 'physics' | 'planning'):
   for (const geom of geomsOf(mujoco, spec)) {
     const name = mujoco.mjs_getName(geom.element);
     if (name === 'floor') setBits(geom, bit.fixture, everything | bit.wheel, 0);
-    else if (geom.group === collisionGroup && bodyOf(mujoco, geom).startsWith('plate_')) setBits(geom, bit.plate, everything, 0);
+    else if (geom.group === collisionGroup && plates.some((plate) => plate === bodyOf(mujoco, geom))) setBits(geom, bit.plate, everything, 0);
     else if (geom.group === collisionGroup) setBits(geom, bit.fixture, everything & ~bit.fixture, purpose === 'planning' ? clearance.fixture : 0);
   }
   return spec;
@@ -78,14 +76,16 @@ export function mobilePlanning(mujoco: Mujoco, files: Files): MjModel {
   mujoco.mjs_findBody(scene, 'mir')!.mocap = true;
   for (const element of elementsOf(mujoco, scene, mujoco.mjtObj.mjOBJ_BODY))
     if (/^(left|right)_wheel$|_caster$/.test(mujoco.mjs_getName(element))) mujoco.mjs_delete(scene, element);
-  const samples = geomsOf(mujoco, scene).filter((geom) => geom.contype && bodyOf(mujoco, geom) === plates[0]);
-  const carried = mujoco.mjs_addBody(mujoco.mjs_findBody(scene, 'left_rg2_base')!, mujoco.mjs_getSpecDefault(scene)!)!;
-  mujoco.mjs_setName(carried.element, 'carried');
-  samples.forEach((sample, index) => {
-    const copy = addBox(mujoco, scene, 'carried', `carried_${index}`, [...sample.pos], [...sample.size]);
-    copy.quat.set([...sample.quat]);
-    copy.group = collisionGroup;
-  });
+  for (const side of sides) {
+    const samples = geomsOf(mujoco, scene).filter((geom) => geom.contype && bodyOf(mujoco, geom) === `${kindFor(side)}_1`);
+    const carried = mujoco.mjs_addBody(mujoco.mjs_findBody(scene, `${prefixOf(side)}rg2_base`)!, mujoco.mjs_getSpecDefault(scene)!)!;
+    mujoco.mjs_setName(carried.element, `carried_${side}`);
+    samples.forEach((sample, index) => {
+      const copy = addBox(mujoco, scene, `carried_${side}`, `carried_${side}_${index}`, [...sample.pos], [...sample.size]);
+      copy.quat.set([...sample.quat]);
+      copy.group = collisionGroup;
+    });
+  }
   for (const name of plates) {
     const body = mujoco.mjs_findBody(scene, name)!;
     mujoco.mjs_delete(scene, mujoco.mjs_firstChild(body, mujoco.mjtObj.mjOBJ_JOINT, 0)!);

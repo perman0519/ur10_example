@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { Mesh } from './mesh.mjs';
-import { bothBox, crateBody, crateMeshes, discMesh, halves, partDefaults, partMaterials, partSizes, plateBody, rackBody, row, storedOn } from './parts.mjs';
+import { bothBox, crateBody, crateMeshes, halves, partDefaults, partMaterials, partSizes, plateBody, plateMeshes, rackBody, row, storedOn } from './parts.mjs';
 
 export const mobileSizes = JSON.parse(readFileSync(new URL('../mjcf/mobile.json', import.meta.url), 'utf8'));
 
@@ -166,17 +166,20 @@ const standFeet = ([length, width], height) => sides.flatMap((a) => sides.map((b
 
 const crateSize = [partSizes.crate.width + 0.03, partSizes.crate.length + 0.03];
 
-function standBody({ box: { position: [x, y, z] } }) {
+function standBody([side, { position: [x, y, z] }]) {
   const top = [[0, 0, -0.009], [...crateSize, 0.018]];
-  return `<body name="stand" pos="${row([x, y, z])}">
+  return `<body name="stand_${side}" pos="${row([x, y, z])}">
       ${[...bothBox('steel')(top), ...standLegs(crateSize, z).flatMap(bothBox('profile')), ...standFeet(crateSize, z)].join('\n      ')}
     </body>`;
 }
 
-function discBodies(rack) {
+function plateBodies(rack) {
   const [x, y, z] = rack.position;
   const standing = row([Math.SQRT1_2, Math.SQRT1_2, 0, 0], 7);
-  return storedOn(rack).reverse().map(({ kind, offset }, index) => plateBody(kind, `plate_${index + 1}`, [x, y + offset, z + partSizes.disc.outer / 2], standing));
+  const stored = storedOn(rack);
+  const outsideIn = [...stored.filter(({ kind }) => kind === 'ring'), ...stored.filter(({ kind }) => kind === 'disc').reverse()];
+  const used = { ring: 0, disc: 0 };
+  return outsideIn.map(({ kind, offset }) => plateBody(kind, `${kind}_${++used[kind]}`, [x, y + offset, z + partSizes[kind].outer / 2], standing));
 }
 
 const head = `<compiler angle="radian" eulerseq="XYZ" autolimits="true" meshdir="assets"/>
@@ -252,6 +255,7 @@ const wrist = `<mujoco model="wrist">
 
 function factory(sizes, meshes) {
   const rack = { ...partSizes.rack, ...sizes.rack, floor: -sizes.rack.position[2] };
+  const boxes = Object.entries(sizes.boxes);
   return `<mujoco model="factory">
   ${head}
   <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="30" iterations="50">
@@ -264,7 +268,7 @@ function factory(sizes, meshes) {
   </asset>
   <worldbody>
     <geom name="floor" type="plane" size="20 20 0.1" contype="1" conaffinity="1" friction="0.9 0.01 0.001"/>
-    ${[rackBody(rack, Math.PI / 2), standBody(sizes), crateBody(['box', sizes.box]), ...discBodies(rack)].join('\n    ')}
+    ${[rackBody(rack, Math.PI / 2), ...boxes.map(standBody), ...boxes.map(([side, box]) => crateBody([`box_${side}`, box])), ...plateBodies(rack)].join('\n    ')}
   </worldbody>
 </mujoco>
 `;
@@ -272,7 +276,7 @@ function factory(sizes, meshes) {
 
 export function mobileParts(sizes = mobileSizes) {
   const rigMeshes = { ...enclosure(sizes.enclosure), ...frame(sizes.frame, sizes.enclosure, sizes.mast), ...electronics(sizes), camera_bracket: camera() };
-  const factoryMeshes = { ...crateMeshes, disc: discMesh };
+  const factoryMeshes = { ...crateMeshes, ...plateMeshes };
   return [
     [Buffer.from(rig(sizes, rigMeshes)), 'rig.xml'],
     [Buffer.from(factory(sizes, factoryMeshes)), 'factory.xml'],

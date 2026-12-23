@@ -4,8 +4,9 @@ import { gripperAngle, fingerJoints } from '../robot/gripper.ts';
 import { quaternionFromMatrix, type Mat3, type Vec3 } from '../robot/math.ts';
 import { jointNames, type Joints } from '../robot/ur10.ts';
 import { idToName, nameToId, type MjData, type MjModel, type Mujoco } from '../sim/mujoco.ts';
-import { both, prefixOf, sides, type Both, type Side } from './robot.ts';
-import { bit, everything, plates, type Plate } from './scene.ts';
+import { plates, type Plate } from './plates.ts';
+import { both, otherSide, prefixOf, sides, type Both, type Side } from './robot.ts';
+import { bit, everything } from './scene.ts';
 
 export interface Pose {
   position: Vec3;
@@ -23,8 +24,8 @@ export class PlanningArms {
   private readonly data: MjData;
   private readonly baseMocap: number;
   private readonly plateMocap: Record<Plate, number>;
-  private readonly carried: number;
-  private readonly toolSite: number;
+  private readonly carried: Both<number>;
+  private readonly toolSite: Both<number>;
   private readonly joints: Both<number[]>;
   private readonly fingers: Both<number[]>;
   private readonly labels: string[];
@@ -39,14 +40,14 @@ export class PlanningArms {
     const mocap = (name: string) => model.body_mocapid[nameToId(mujoco, model, 'BODY', name)] as number;
     this.baseMocap = mocap('mir');
     this.plateMocap = Object.fromEntries(plates.map((name) => [name, mocap(name)])) as Record<Plate, number>;
-    this.carried = nameToId(mujoco, model, 'BODY', 'carried');
-    this.toolSite = nameToId(mujoco, model, 'SITE', 'left_rg2_tcp');
+    this.carried = both((side) => nameToId(mujoco, model, 'BODY', `carried_${side}`));
+    this.toolSite = both((side) => nameToId(mujoco, model, 'SITE', `${prefixOf(side)}rg2_tcp`));
     const address = (name: string) => model.jnt_qposadr[nameToId(mujoco, model, 'JOINT', name)] as number;
     this.joints = both((side) => jointNames.map((name) => address(prefixOf(side) + name)));
     this.fingers = both((side) => fingerJoints.map((name) => address(`${prefixOf(side)}rg2_${name}`)));
     const bodies = Array.from(model.geom_bodyid as Int32Array, (body) => idToName(mujoco, model, 'BODY', body));
     this.labels = bodies.map((body, geom) => (body === 'world' ? idToName(mujoco, model, 'GEOM', geom) : body));
-    this.plateGeoms = bodies.map((body) => body === 'carried' || body.startsWith('plate_'));
+    this.plateGeoms = bodies.map((body) => body.startsWith('carried_') || plates.some((plate) => plate === body));
     this.armOf = bodies.map((body) => (/_(controller|wheel)$/.test(body) ? null : sides.find((side) => body.startsWith(prefixOf(side))) ?? null));
     this.setCarried(null);
     this.setPlates({});
@@ -66,19 +67,23 @@ export class PlanningArms {
     for (const name of plates) this.setMocap(this.plateMocap[name], poses[name] ?? { position: away, rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] });
   }
 
-  setCarried(fromTool: Pose | null) {
-    const { model, carried } = this;
-    const [type, affinity] = fromTool ? [bit.plate, everything & ~(bit.leftHand | bit.rightHand)] : [0, 0];
-    model.body_contype[carried] = type;
-    model.body_conaffinity[carried] = affinity;
-    const first = model.body_geomadr[carried];
-    for (let geom = first; geom < first + model.body_geomnum[carried]; ++geom) {
-      model.geom_contype[geom] = type;
-      model.geom_conaffinity[geom] = affinity;
+  setCarried(held: { side: Side; fromTool: Pose } | null) {
+    const { model } = this;
+    for (const side of sides) {
+      const [type, affinity] = held?.side === side ? [bit.plate, everything & ~(bit.leftHand | bit.rightHand)] : [0, 0];
+      const carried = this.carried[side];
+      model.body_contype[carried] = type;
+      model.body_conaffinity[carried] = affinity;
+      const first = model.body_geomadr[carried];
+      for (let geom = first; geom < first + model.body_geomnum[carried]; ++geom) {
+        model.geom_contype[geom] = type;
+        model.geom_conaffinity[geom] = affinity;
+      }
     }
-    if (!fromTool) return;
-    model.body_pos.set(fromTool.position.map((value, axis) => value + model.site_pos[3 * this.toolSite + axis]), 3 * carried);
-    model.body_quat.set(quaternionFromMatrix(fromTool.rotation), 4 * carried);
+    if (!held) return;
+    const { side, fromTool } = held;
+    model.body_pos.set(fromTool.position.map((value, axis) => value + model.site_pos[3 * this.toolSite[side] + axis]), 3 * this.carried[side]);
+    model.body_quat.set(quaternionFromMatrix(fromTool.rotation), 4 * this.carried[side]);
   }
 
   place(joints: Both<Joints>, widths: Both<number>) {
@@ -102,7 +107,7 @@ export class PlanningArms {
   }
 
   checkAlone(side: Side, joints: Joints, width: number): Problem | null {
-    const other = side === 'left' ? 'right' : 'left';
+    const other = otherSide(side);
     const problem = this.check({ [side]: joints, [other]: outstretched } as Both<Joints>, { [side]: width, [other]: width } as Both<number>);
     if (problem?.kind !== 'collision') return problem;
     const pairs = problem.pairs!.filter((pair) => !pair.split(' / ').some((name) => name.startsWith(prefixOf(other))));

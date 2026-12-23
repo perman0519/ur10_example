@@ -28,8 +28,9 @@ test('one click drives the robot to the box and moves the first plate with both 
   await expect(page.locator('#right-held')).toHaveText('1번 원형판');
   await page.locator('#pause').click();
   await paused();
-  await expect(page.locator('#plates')).toHaveText('1 / 5');
-  await expect(page.locator('#slots')).toHaveText('3 / 4');
+  await expect(page.locator('#discs')).toHaveText('1 / 5');
+  await expect(page.locator('#rings')).toHaveText('0 / 4');
+  await expect(page.locator('#slots')).toHaveText('7 / 8');
   await expect(page.locator('#contact')).toHaveText('없음');
   expect(await page.evaluate(() => window.states.slice(0, 4))).toEqual(['IDLE', 'PREPARE_TRAVEL', 'NAVIGATE_TO_WORKSTATION', 'ALIGN_AND_DOCK']);
 });
@@ -55,7 +56,7 @@ test('pause freezes, stop halts, a collision is reported and reset starts over',
   await reaches(page, 'NAVIGATE_TO_WORKSTATION');
   await page.evaluate(() => {
     const { position: [px, py, pz] } = window.mobile.simulation.tool('left');
-    window.mobile.simulation.placePlate('plate_5', [px, py, pz], [1, 0, 0, 0]);
+    window.mobile.simulation.placePlate('disc_5', [px, py, pz], [1, 0, 0, 0]);
   });
   await expect(page.locator('#phase')).toHaveText('실패');
   await expect(page.locator('#message')).toHaveAttribute('data-tone', 'error');

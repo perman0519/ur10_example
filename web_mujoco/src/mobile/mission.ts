@@ -4,12 +4,12 @@ import type { Pose } from './planning-arms.ts';
 import type { ArmPhase, MobilePlanner, Planned, TransferPlan } from './planner.ts';
 import { both, sides, travelPose, type Both } from './robot.ts';
 import { cornerReach, dockPose, smoothTrack, waypoints, wrap } from './route.ts';
-import { plates, type Plate } from './scene.ts';
-import { plateThickness, type ArmMotion, type Contacts, type MobileSimulation, type Slot } from './simulation.ts';
+import { kindOf, leadOf, plateThickness, plates, type Plate } from './plates.ts';
+import type { ArmMotion, Contacts, MobileSimulation, Slot } from './simulation.ts';
 
 export const missionStates = [
   'IDLE', 'PREPARE_TRAVEL', 'NAVIGATE_TO_WORKSTATION', 'ALIGN_AND_DOCK', 'DETECT_TARGET', 'PLAN_DUAL_ARM_PATH', 'APPROACH', 'GRASP', 'LIFT',
-  'TRANSFER_TO_LEFT_BOX', 'ALIGN_SLOT', 'INSERT', 'RELEASE', 'RETRACT', 'CHECK_REMAINING_OBJECTS', 'COMPLETE', 'STOPPED', 'FAILED',
+  'TRANSFER_TO_LEFT_BOX', 'TRANSFER_TO_RIGHT_BOX', 'ALIGN_SLOT', 'INSERT', 'RELEASE', 'RETRACT', 'CHECK_REMAINING_OBJECTS', 'COMPLETE', 'STOPPED', 'FAILED',
 ] as const;
 export type MissionState = (typeof missionStates)[number];
 
@@ -19,9 +19,10 @@ export interface Failure {
   detail: string;
 }
 
-const phaseState: Record<ArmPhase, MissionState> = {
-  approach: 'APPROACH', grasp: 'GRASP', lift: 'LIFT', transfer: 'TRANSFER_TO_LEFT_BOX', align: 'ALIGN_SLOT', insert: 'INSERT', release: 'RELEASE', retract: 'RETRACT',
+const phaseState: Record<Exclude<ArmPhase, 'transfer'>, MissionState> = {
+  approach: 'APPROACH', grasp: 'GRASP', lift: 'LIFT', align: 'ALIGN_SLOT', insert: 'INSERT', release: 'RELEASE', retract: 'RETRACT',
 };
+const transferTo = { left: 'TRANSFER_TO_LEFT_BOX', right: 'TRANSFER_TO_RIGHT_BOX' } as const;
 const watchEvery = 5;
 const gripSettle = 0.12;
 const gripPatience = 1.2;
@@ -42,7 +43,7 @@ export class Mission {
   slot: Slot | null = null;
   plan: TransferPlan | null = null;
   destination: Both<Joints> | null = null;
-  done = 0;
+  stored: readonly Plate[] = [];
   elapsed = 0;
   transfers: { target: Plate; slot: string; drift: number }[] = [];
   contacts: Contacts = { held: both(() => null), hits: [] };
@@ -95,7 +96,7 @@ export class Mission {
   reset() {
     this.simulation.reset();
     Object.assign(this, {
-      state: 'IDLE', stage: 'IDLE', failure: null, target: null, slot: null, plan: null, destination: null, done: 0, elapsed: 0, transfers: [], contacts: { held: both(() => null), hits: [] },
+      state: 'IDLE', stage: 'IDLE', failure: null, target: null, slot: null, plan: null, destination: null, stored: [], elapsed: 0, transfers: [], contacts: { held: both(() => null), hits: [] },
       freeSlots: this.simulation.freeSlots().length, navigator: null, work: null, afterMotion: null, count: 0, waited: 0, secure: 0, gate: null, lastHeld: both(() => 0),
     });
   }
@@ -201,17 +202,18 @@ export class Mission {
       return this.fail('dock');
     const stored = simulation.storedPlates();
     const waiting = plates.filter((name) => !stored.includes(name));
-    this.done = stored.length;
+    this.stored = stored;
     const free = simulation.freeSlots();
     this.freeSlots = free.length;
-    if (!waiting.length || (!free.length && this.transfers.length)) return this.enter('COMPLETE');
-    if (!free.length) return this.fail('slots');
-    const target = waiting.find((name) => this.onRack(name));
-    if (!target) return this.fail('plate', waiting[0]);
+    const slotsFor = (name: Plate) => free.filter(({ box }) => box === leadOf(kindOf(name)));
+    const movable = waiting.filter((name) => slotsFor(name).length);
+    if (!movable.length) return waiting.length && !this.transfers.length ? this.fail('slots') : this.enter('COMPLETE');
+    const target = movable.find((name) => this.onRack(name));
+    if (!target) return this.fail('plate', movable[0]);
     this.target = target;
     this.enter('PLAN_DUAL_ARM_PATH');
     const request = {
-      base: simulation.basePose(), plates: this.platePoses(), target, slots: free, start: simulation.commanded(), widths: simulation.widths(),
+      base: simulation.basePose(), plates: this.platePoses(), target, slots: slotsFor(target), start: simulation.commanded(), widths: simulation.widths(),
     };
     this.run(this.planner.planTransfer(request), (plan) => {
       this.plan = plan;
@@ -228,7 +230,8 @@ export class Mission {
     const { simulation } = this;
     const { progress } = simulation;
     if (!progress) return;
-    const next = phaseState[progress.phase as ArmPhase];
+    const phase = progress.phase as ArmPhase;
+    const next = phase === 'transfer' ? transferTo[plan.lead] : phaseState[phase];
     if (next !== this.state && this.state !== 'CHECK_REMAINING_OBJECTS') this.enter(next);
     const { target, marks, step } = plan;
     const { held } = this.contacts;
@@ -249,7 +252,7 @@ export class Mission {
     }
     if (time < at(marks.released) - 0.3) {
       const helping = time < at(marks.handoff);
-      const lost = sides.find((side) => (side === 'left' || helping) && simulation.time - this.lastHeld[side] > contactGrace);
+      const lost = sides.find((side) => (side === plan.lead || helping) && simulation.time - this.lastHeld[side] > contactGrace);
       if (lost) return this.fail('lost', lost);
       if (this.count % watchEvery !== 0) return;
       if (simulation.inHand(plan) > slipLimit) return this.fail('slip', `${(simulation.inHand(plan) * 1000).toFixed(0)} mm`);
