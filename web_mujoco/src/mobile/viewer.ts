@@ -15,13 +15,12 @@ const backdrop = 0xdfe5e8;
 const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const viewpoints = {
   start: { position: at(2.35, -2.6, 2.0), target: at(0.18, 0, 0.5) },
-  top: { position: at(-1.5, -0.35, 8.4), target: at(-1.499, -0.35, 0) },
+  top: { position: at(0, 0, 5.6), target: at(0.0005, 0, 0) },
   front: { position: at(3.5, 0, 1.75), target: at(0.1, 0, 0.62) },
   side: { position: at(0.3, -3.5, 1.35), target: at(0.3, 0.05, 0.62) },
 };
 export type MobileView = keyof typeof viewpoints;
 
-const atRobot = (view: MobileView) => view !== 'top';
 const accent = { route: 0x1b6ca8, dock: 0x137a49, ghost: 0x1fa566, slot: 0x2ee08a, target: 0xf0a020 } as const;
 const lamps = { ready: [0x19e07a, 0x0070ff], paused: [0xffb000, 0xffa000], failed: [0xff2418, 0xff1a10] } as const;
 const arm = /^(left|right)_(base_link|shoulder|upper|forearm|wrist|rg2)/;
@@ -39,7 +38,6 @@ export class MobileViewer extends Stage<MobileView> {
   private readonly base: number;
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private readonly place = at(startPose[0], startPose[1], 0);
-  private overview = false;
 
   constructor(container: HTMLElement, mujoco: Mujoco, model: MjModel, display: Display) {
     super(container, {
@@ -188,15 +186,14 @@ export class MobileViewer extends Stage<MobileView> {
 
   override look(view: MobileView) {
     const { position, target } = viewpoints[view];
-    const place = !atRobot(view) ? at(0, 0, 0) : this.place ?? at(startPose[0], startPose[1], 0);
-    this.overview = !atRobot(view);
+    const place = this.place ?? at(startPose[0], startPose[1], 0);
     this.aim({ position: position.clone().add(place), target: target.clone().add(place) });
   }
 
   private follow(place: THREE.Vector3) {
     const move = place.clone().sub(this.place);
     this.place.copy(place);
-    if (!this.following || this.overview) return;
+    if (!this.following) return;
     this.orbit.target.add(move);
     this.camera.position.add(move);
   }
