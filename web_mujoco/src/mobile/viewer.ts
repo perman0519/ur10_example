@@ -208,12 +208,21 @@ export class MobileViewer extends Stage<MobileView> {
     return this.screenPosition(data.xpos.subarray(3 * this.base, 3 * this.base + 3));
   }
 
-  render(data: MjData) {
-    const { xpos, xmat } = data;
+  private arrange({ xpos, xmat }: MjData) {
     for (const { id, mesh } of this.solids) {
       setPose(mesh.matrix, xpos, 3 * id, xmat, 9 * id);
       mesh.matrixWorldNeedsUpdate = true;
     }
+  }
+
+  shoot(data: MjData) {
+    this.arrange(data);
+    return this.cameras.shoot(data);
+  }
+
+  render(data: MjData) {
+    const { xpos } = data;
+    this.arrange(data);
     this.fadeGhost(data);
     const base = at(xpos[3 * this.base], xpos[3 * this.base + 1], 0);
     this.follow(base);

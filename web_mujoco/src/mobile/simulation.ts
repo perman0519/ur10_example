@@ -256,11 +256,6 @@ export class MobileSimulation {
     return this.body(this.plateBody[name]);
   }
 
-  homeOf(name: Plate): Vec3 {
-    const address = this.model.jnt_qposadr[this.model.body_jntadr[this.plateBody[name]]];
-    return Array.from(this.model.qpos0.subarray(address, address + 3)) as Vec3;
-  }
-
   inHand({ target, lead, grasp, source }: { target: Plate; lead: Side; grasp: Both<Pose>; source: Pose }): number {
     const tool = this.tool(lead);
     const expected = rotateBack(grasp[lead].rotation, subtract(source.position, grasp[lead].position));
@@ -298,19 +293,6 @@ export class MobileSimulation {
   inSlot(slot: Slot, name: Plate): boolean {
     const { along, side, rise, lean } = this.fromSlot(slot, name);
     return along < seated.along && side < seated.side && Math.abs(rise) < seated.rise && lean < seated.lean;
-  }
-
-  storedPlates(): Plate[] {
-    const slots = this.slots();
-    return plates.filter((name) => slots.some((slot) => this.inSlot(slot, name)));
-  }
-
-  freeSlots(): Slot[] {
-    return this.slots().filter((slot) => !plates.some((name) => {
-      const { along, side, rise } = this.fromSlot(slot, name);
-      const across = 2 * radiusOf(kindOf(name));
-      return along < across && side < slotPitch && rise < across;
-    }));
   }
 
   contacts(): Contacts {

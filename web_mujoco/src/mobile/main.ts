@@ -44,8 +44,9 @@ async function start() {
   mountMeshes(mujoco, files);
   const model = mobilePhysics(mujoco, files);
   const simulation = new MobileSimulation(mujoco, model);
-  const mission = new Mission(simulation, new MobilePlanner(new PlanningArms(mujoco, mobilePlanning(mujoco, files))));
   const viewer = new MobileViewer(element('view'), mujoco, model, readDisplay(files.get('display.bin')!));
+  const planner = new MobilePlanner(new PlanningArms(mujoco, mobilePlanning(mujoco, files)));
+  const mission = new Mission(simulation, planner, { look: () => viewer.shoot(simulation.data) });
   const clock = new Clock();
   const overlay = new Overlay(mission, viewer, clock);
   const cameras = new CameraPanel(element('cameras'), viewer.cameras, element('stage'), element('camera-block'));

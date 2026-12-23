@@ -22,3 +22,4 @@ const mirrored = (left: readonly number[]): Both<Joints> => {
 };
 export const readyPose = mirrored([137, -53, 122, -39, -53, 0]);
 export const travelPose = mirrored([130, -24, 142, -16, -45, 0]);
+export const viewPose = mirrored([109.7, -78.5, 76.2, 2.3, -70.3, 0]);
