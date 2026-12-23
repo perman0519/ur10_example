@@ -1,16 +1,16 @@
-# 모바일 양팔 로봇 시뮬레이터
+# Mobile dual-arm robot simulator
 
-MiR250 위에 UR7e 두 대를 올린 로봇이 공장 안을 스스로 이동해, 랙에 꽂힌 원형판은 왼쪽 칸막이 상자에, 링(도넛 원판)은 오른쪽 칸막이 상자에 옮겨 넣습니다. 판이 어디 있고 어느 칸이 비었는지는 뎁스카메라로 찾습니다. **Start Mission**을 한 번 누르면 끝까지 자동으로 진행합니다. AMR을 직접 조종하는 기능은 없습니다.
+A robot made of a MiR250 with two UR7e arms on top drives through a factory by itself. It moves the discs from the rack into the slotted box on the left and the rings (discs with a hole) into the slotted box on the right. Depth cameras find where the plates are and which slots are empty. Press **Start Mission** once and everything runs automatically to the end. There is no manual control of the AMR.
 
-바퀴의 구름, 판의 파지와 삽입은 모두 MuJoCo WASM의 접촉과 마찰로 계산합니다. 녹화한 관절 움직임을 재생하거나 물체를 순간이동시키지 않습니다.
+The rolling of the wheels and the grasping and insertion of the plates are all computed by MuJoCo WASM from contact and friction. Nothing plays back recorded joint motion or teleports objects.
 
-![링을 두 팔로 들고 오른쪽 상자로 옮기는 장면](docs/mobile.jpg)
+![Both arms carrying a ring to the right box](docs/mobile.jpg)
 
-| 대기 자세 | 주행 경로 (탑뷰) | 슬롯에 삽입 | 휴대폰 |
+| Ready pose | Driving route (top view) | Insertion into a slot | Phone |
 |---|---|---|---|
-| ![정면에서 본 로봇](docs/mobile-robot.jpg) | ![예정 경로를 따라 주행](docs/mobile-route.jpg) | ![슬롯에 넣는 장면](docs/mobile-insert.jpg) | ![휴대폰 화면](docs/mobile-phone.jpg) |
+| ![The robot from the front](docs/mobile-robot.jpg) | ![Driving along the planned route](docs/mobile-route.jpg) | ![Inserting a plate into a slot](docs/mobile-insert.jpg) | ![Phone screen](docs/mobile-phone.jpg) |
 
-## 실행
+## Running
 
 ```bash
 cd web_mujoco
@@ -21,164 +21,164 @@ npm test
 npm run test:e2e
 ```
 
-정적 파일만으로 동작하므로 GitHub Pages에서 서버 없이 실행됩니다. 이 페이지는 WASM과 `mobile.bin`(1.2 MB)만 받고, 고정형 셀의 모델은 받지 않습니다.
+The page consists of static files only, so it runs on GitHub Pages without a server. It downloads only the WASM and `mobile.bin` (1.2 MB), not the models of the fixed cell.
 
-## 조작
+## Controls
 
-| 버튼 | 단축키 | 동작 |
+| Button | Shortcut | Action |
 |---|---|---|
-| Start Mission | Enter | 처음부터 끝까지 자동 실행 |
-| 일시정지 / 재개 | Space | 물리 계산까지 멈춤 |
-| Stop | Esc | 바퀴와 두 팔을 0.4초 안에 부드럽게 멈춤. 들고 있던 판은 놓지 않음 |
-| Reset | 0 | 로봇과 판을 처음 배치로 되돌림 |
-| 0.5× 1× 2× 4× | | 시뮬레이션 속도 |
-| 시점 | R Z X C | 처음 시점, 탑뷰(로봇 바로 위), 정면, 옆면. 마우스와 손가락으로 회전, 확대, 이동도 가능 |
-| 뎁스 / 컬러 | | 뎁스카메라 3대의 영상 종류 |
+| Start Mission | Enter | Runs automatically from start to end |
+| Pause / Resume | Space | Also stops the physics |
+| Stop | Esc | Brings the wheels and both arms to a smooth stop within 0.4 s. A held plate is not released |
+| Reset | 0 | Puts the robot and the plates back in the initial layout |
+| 0.5× 1× 2× 4× | | Simulation speed |
+| Viewpoint | R Z X C | Initial view, top view (straight above the robot), front, side. The mouse and fingers also rotate, zoom and move the view |
+| Depth / Colour | | Kind of picture shown for the three depth cameras |
 
-`화면 표시`에서 로봇 따라가기, 예정 경로, 팔 목표 자세, 전장함 내부, 뎁스카메라를 켜고 끕니다. 로봇의 파란 표시등은 일시정지 때 노란색, 중지나 실패 때 빨간색으로 바뀝니다. 화면은 모니터 주사율이 높아도 초당 60장까지만 그립니다.
+`Display` switches these on and off: following the robot, the planned route, the arm target pose, the inside of the control box and the depth cameras. The robot's blue light turns yellow when paused and red after a stop or a failure. The page draws at most 60 frames per second, even on a monitor with a higher refresh rate.
 
-화면의 색은 다음을 뜻합니다.
+The colours on the screen mean the following.
 
-- 파란 점선: AMR이 앞으로 지나갈 경로
-- 초록 점선 사각형: 목표 정차 위치
-- 초록 반투명 팔: 지금 단계가 끝날 때의 두 팔 자세
-- 주황색 판: 지금 옮기는 판
-- 밝은 초록색 원: 판을 넣을 슬롯. 상자 벽에 가려도 보이게 그립니다.
-- 뎁스 영상 위의 흰 선: 영상에서 찾은 판의 테두리와 빈 칸. 자홍색은 지금 옮기는 판과 넣을 칸입니다.
+- Blue dashed line: the route the AMR is going to take
+- Green dashed rectangle: the target docking position
+- Translucent green arms: the pose of both arms at the end of the current step
+- Orange plate: the plate being moved now
+- Bright green circle: the slot the plate goes into. It is drawn so that it stays visible behind the box wall.
+- White lines on the depth pictures: the plate outlines and empty slots found in the picture. Magenta marks the plate being moved and the slot it goes into.
 
-## 작업 순서와 상태 머신
+## Work sequence and state machine
 
-상태는 [src/mobile/mission.ts](src/mobile/mission.ts)에 있고, 다음 조건을 만족해야 넘어갑니다.
+The states are in [src/mobile/mission.ts](src/mobile/mission.ts). Each one moves on only when its condition is met.
 
-| 상태 | 다음으로 넘어가는 조건 |
+| State | Condition for moving on |
 |---|---|
 | `IDLE` | Start Mission |
-| `PREPARE_TRAVEL` | 두 팔을 차체 쪽으로 접는 동작이 끝남 |
-| `NAVIGATE_TO_WORKSTATION` | 랙을 향해 돌고 정차 위치까지 0.3 m |
-| `ALIGN_AND_DOCK` | 위치 오차 5 mm, 방향 오차 0.3° 이내로 0.4초 동안 정지. 벗어나면 0.6 m 물러났다가 최대 두 번 다시 정차 |
-| `SCAN_BOXES` | 두 팔이 각자 맡은 상자 위에서 똑바로 내려다보며 찍고, 뎁스 영상에서 두 상자의 위치와 칸 상태, 랙의 판을 찾음 |
-| `DETECT_TARGET` | 영상에서 찾은 판 가운데 바로 서 있고, 들어갈 상자에 빈 칸이 있는 판을 고름 |
-| `PLAN_DUAL_ARM_PATH` | 두 팔 모두 IK 해가 있고, 접근부터 복귀까지 전체 경로에 충돌이 없음 |
-| `APPROACH` | 파지 위치 도착 |
-| `GRASP` | 두 그리퍼의 양쪽 손끝이 모두 판에 닿고, 벌어진 폭이 두께와 4 mm 이내로 맞는 상태를 0.12초 유지 |
-| `LIFT`, `TRANSFER_TO_LEFT_BOX`(원형판), `TRANSFER_TO_RIGHT_BOX`(링) | 두 팔이 계속 잡고 있고, 손 안에서 미끄러진 거리가 12 mm 이하 |
-| `ALIGN_SLOT` | 슬롯 중심에서 4.5 mm, 기울기 2° 이내 |
-| `INSERT`, `RELEASE` | 판이 슬롯 바닥에 놓이고 두 그리퍼에서 떨어짐 |
-| `RETRACT` | 두 팔이 준비 자세로 돌아옴 |
-| `CHECK_REMAINING_OBJECTS` | 뎁스 영상을 다시 찍어 방금 넣은 칸이 찼는지 확인. 옮길 판과 빈 슬롯이 남아 있으면 `DETECT_TARGET`으로 돌아가고, 없으면 `COMPLETE` |
+| `PREPARE_TRAVEL` | Both arms have finished folding in towards the chassis |
+| `NAVIGATE_TO_WORKSTATION` | The robot has turned towards the rack and is 0.3 m from the docking position |
+| `ALIGN_AND_DOCK` | Standing still for 0.4 s with a position error within 5 mm and a heading error within 0.3°. Otherwise the robot backs off 0.6 m and docks again, at most twice |
+| `SCAN_BOXES` | Both arms have taken pictures looking straight down from above their own box, and the depth pictures have given the position of both boxes, the state of their slots and the plates on the rack |
+| `DETECT_TARGET` | Among the plates found in the pictures, one is chosen that stands upright and has an empty slot in its box |
+| `PLAN_DUAL_ARM_PATH` | Both arms have an IK solution and the whole path from approach to return is free of collisions |
+| `APPROACH` | The grasp position is reached |
+| `GRASP` | For 0.12 s, both fingertips of both grippers touch the plate and the opening matches the thickness within 4 mm |
+| `LIFT`, `TRANSFER_TO_LEFT_BOX` (discs), `TRANSFER_TO_RIGHT_BOX` (rings) | Both arms keep their hold and the plate has slipped no more than 12 mm in the hands |
+| `ALIGN_SLOT` | Within 4.5 mm of the slot centre and 2° of tilt |
+| `INSERT`, `RELEASE` | The plate rests on the bottom of the slot and is clear of both grippers |
+| `RETRACT` | Both arms are back in the ready pose |
+| `CHECK_REMAINING_OBJECTS` | New depth pictures confirm that the slot just used is filled. If plates to move and empty slots remain, it goes back to `DETECT_TARGET`, otherwise to `COMPLETE` |
 
-랙에는 원형판 5장과 링 4장이 있고, 빈 슬롯은 상자마다 4개입니다. 원형판부터 바깥쪽 순서로 옮긴 뒤 링을 옮깁니다. 8장을 넣으면 슬롯이 모두 차므로 원형판 1장을 랙에 남기고 완료합니다. 판의 개수와 간격, 상자의 위치는 `mjcf/mobile.json`에 있습니다.
+The rack holds 5 discs and 4 rings, and each box has 4 empty slots. The discs are moved first, starting from the outside, and then the rings. After 8 plates all slots are full, so the mission completes with 1 disc left on the rack. The number and spacing of the plates and the positions of the boxes are in `mjcf/mobile.json`.
 
-다음 경우에는 `FAILED`가 되고 로봇이 멈추며, 이유를 화면에 표시합니다: IK 해 없음, 충돌 없는 경로 없음, 관절 한계, 예상하지 못한 접촉, 파지 실패, 이송 중 놓침, 미끄러짐, 슬롯 정렬 실패, 바닥에 놓이지 않음, 랙에 바로 선 판 없음, 빈 슬롯 없음, 뎁스 영상에서 상자를 찾지 못함, 정차 실패. Stop을 누르면 `STOPPED`가 됩니다. 두 상태 모두 Reset으로 다시 시작합니다.
+In the following cases the state becomes `FAILED`, the robot stops and the reason is shown on the screen: no IK solution, no collision-free path, joint limit, unexpected contact, failed grasp, plate lost on the way, slip, failed slot alignment, plate not resting on the bottom, no upright plate on the rack, no empty slot, box not found in the depth pictures, failed docking. Pressing Stop leads to `STOPPED`. Both states are left with Reset, which starts over.
 
-## 구조
+## Structure
 
-| 위치 | 역할 |
+| Location | Role |
 |---|---|
-| `../models/mir250.xml`, `../models/ur7e.xml` | 공식 메시와 치수로 만든 MJCF |
-| `mjcf/mobile.json`, `scripts/mobile-parts.mjs` | 전장함, 프레임, 배터리, 카메라 브래킷, 랙, 상자의 치수와 메시 생성 |
-| `src/mobile/plates.ts` | 판의 이름과 종류, 종류별로 주 팔과 상자를 정함 |
-| `src/mobile/scene.ts` | MiR250, 전장함, UR7e 두 대, RG2 두 대, 작업장을 `mjSpec`으로 결합. 물리용과 계획용 모델 생성 |
-| `src/mobile/simulation.ts` | 바퀴·팔·그리퍼 구동, 접촉과 파지 판정, 슬롯 상태 |
-| `src/mobile/route.ts`, `navigator.ts` | 직진과 제자리 회전으로 된 경로, 속도 계획, 경로 추종, 정밀 정차 |
-| `src/robot/ur-ik.ts` | UR7e 해석적 IK(해 최대 8개) |
-| `src/mobile/planning-arms.ts`, `planner.ts` | 두 팔의 충돌 검사와 파지·이송·삽입 경로 계획 |
-| `src/mobile/mission.ts` | 상태 머신과 실패 처리 |
-| `src/mobile/viewer.ts`, `solids.ts`, `decor.ts`, `overlay.ts` | 화면, 공장 배경, 경로와 목표 자세 표시 |
-| `src/mobile/sensors.ts`, `cameras.ts`, `camera-panel.ts` | 뎁스카메라의 위치와 사양, 뎁스·컬러 영상 생성, 영상 패널 |
-| `src/mobile/perception.ts` | 뎁스 영상에서 판의 종류와 자세, 상자의 위치, 칸 상태를 계산 |
-| `src/mobile/sight.ts` | 찾은 결과를 기억하고 판의 이름, 빈 칸, 장애물로 바꿔 미션에 전달 |
-| `src/mobile/main.ts`, `panel.ts`, `text.ts`, `clock.ts` | 페이지, 패널, 한국어·영어 문구, 배속 |
+| `../models/mir250.xml`, `../models/ur7e.xml` | MJCF made from the official meshes and dimensions |
+| `mjcf/mobile.json`, `scripts/mobile-parts.mjs` | Dimensions and mesh generation for the control box, frame, battery, camera brackets, rack and boxes |
+| `src/mobile/plates.ts` | Names and kinds of the plates, and the lead arm and box for each kind |
+| `src/mobile/scene.ts` | Combines the MiR250, the control box, two UR7e, two RG2 and the workstation with `mjSpec`. Creates the physics model and the planning model |
+| `src/mobile/simulation.ts` | Drives the wheels, arms and grippers, judges contact and grasp, tracks the slot states |
+| `src/mobile/route.ts`, `navigator.ts` | Route of straight lines and turns on the spot, speed planning, route following, precise docking |
+| `src/robot/ur-ik.ts` | Analytic IK for the UR7e (up to 8 solutions) |
+| `src/mobile/planning-arms.ts`, `planner.ts` | Collision checks for both arms and path planning for grasp, transfer and insertion |
+| `src/mobile/mission.ts` | State machine and failure handling |
+| `src/mobile/viewer.ts`, `solids.ts`, `decor.ts`, `overlay.ts` | 3D view, factory background, display of the route and the target pose |
+| `src/mobile/sensors.ts`, `cameras.ts`, `camera-panel.ts` | Position and specification of the depth cameras, creation of the depth and colour pictures, picture panel |
+| `src/mobile/perception.ts` | Computes the kind and pose of the plates, the position of the boxes and the slot states from the depth pictures |
+| `src/mobile/sight.ts` | Remembers the findings and passes them to the mission as plate names, empty slots and obstacles |
+| `src/mobile/main.ts`, `panel.ts`, `text.ts`, `clock.ts` | Page, panel, Korean and English texts, simulation speed |
 
-고정형 시뮬레이터에서 원형판, 링, 칸막이 상자, 랙, RG2, 손목 카메라, 관절 보간(`spline.ts`, `smooth.ts`), 충돌 검사 기반(`planning-robot.ts`), 손가락 연동과 마찰 패드, 화면용 메시 처리, 디자인을 그대로 씁니다. 두 페이지가 함께 쓰는 부분은 `src/sim/spec.ts`와 `src/view/stage.ts`로 옮겼습니다.
+The following are taken unchanged from the fixed simulator: discs, rings, slotted boxes, rack, RG2, wrist cameras, joint interpolation (`spline.ts`, `smooth.ts`), the base of the collision checks (`planning-robot.ts`), finger coupling and friction pads, handling of the display meshes, and the design. Parts used by both pages were moved to `src/sim/spec.ts` and `src/view/stage.ts`.
 
-### 로봇
+### Robot
 
-- 차체는 자유 물체이고, 구동 바퀴 2개와 캐스터 4개가 바닥을 굴러 움직입니다. 바퀴의 목표 각도만 명령하며 차체 위치를 직접 바꾸지 않습니다. 전장함, 프레임, 카메라, 두 팔은 차체에 고정된 자식 물체라 이동 중에 어긋나지 않습니다.
-- 바퀴 접촉은 MuJoCo 기본값보다 단단하게 둡니다(`solref` 0.005초). 기본값(0.02초)에서는 타이어가 스프링처럼 밀렸다 돌아와 206 kg의 로봇이 초당 4번쯤 좌우로 떨었고, 정차할 때 회전 속도가 최대 19°/s까지 흔들렸습니다. 지금은 정차 구간의 떨림이 0.1°/s 이하입니다.
-- 화면용 메시와 충돌 형상은 따로 있습니다. 두 팔, 두 손, 차체, 설비, 판 사이의 충돌을 모두 검사합니다.
-- 팔은 토크 한계(150, 150, 150, 28, 28, 28 Nm)가 있는 위치 서보로 움직입니다.
+- The chassis is a free body and moves because its 2 drive wheels and 4 casters roll on the floor. Only target angles for the wheels are commanded, and the chassis position is never changed directly. The control box, frame, cameras and both arms are child bodies fixed to the chassis, so they do not shift while driving.
+- The wheel contact is stiffer than the MuJoCo default (`solref` 0.005 s). With the default (0.02 s) the tyres were pushed in and sprang back, the 206 kg robot swayed from side to side about 4 times per second, and its turning rate swung by up to 19°/s while docking. The sway during docking is now 0.1°/s or less.
+- Display meshes and collision shapes are separate. Collisions between the two arms, the two hands, the chassis, the equipment and the plates are all checked.
+- The arms are moved by position servos with torque limits (150, 150, 150, 28, 28, 28 Nm).
 
-### 주행
+### Driving
 
-AMR은 통로를 곧게 달려 작업장 옆에 멈추고, 제자리에서 90° 돌아 노란 점선을 직각으로 넘어 초록 칸으로 곧게 들어갑니다. 랙이 진입 방향의 옆쪽에 있으므로 칸 안에서 랙 쪽으로 한 번 더 돌고, 마지막 0.3 m를 0.2 m/s로 다가가 정차합니다. 직진과 회전을 섞지 않으며, 직진은 가속도 0.5 m/s²와 최고 속도 0.85 m/s, 회전은 최고 0.9 rad/s입니다. SLAM, Nav2, 라이다 인식은 없고, 위치는 시뮬레이터의 값을 씁니다.
+The AMR drives straight along the aisle, stops beside the workstation, turns 90° on the spot, crosses the yellow dashed line at a right angle and goes straight into the green bay. The rack is to the side of the direction of entry, so the robot turns once more towards the rack inside the bay and docks by covering the last 0.3 m at 0.2 m/s. Straight driving and turning are never mixed. Straight driving uses an acceleration of 0.5 m/s² and a top speed of 0.85 m/s, and turning goes up to 0.9 rad/s. There is no SLAM, Nav2 or lidar perception, and the position is taken from the simulator.
 
-달리는 동안 두 팔은 차체 위로 접습니다. 왼팔은 앞쪽, 오른팔은 뒤쪽에 접어 서로 5 cm 이상 떨어지고, 앞뒤로는 차체(800 mm) 안에 들어옵니다. 옆으로는 프레임에 고정된 어깨 관절만 차체보다 24 mm 나옵니다. 접은 높이는 바닥에서 1.25 m입니다.
+While driving, both arms are folded above the chassis. The left arm is folded at the front and the right arm at the back, at least 5 cm apart, and lengthwise they stay within the chassis (800 mm). Sideways, only the shoulder joints fixed to the frame stick out 24 mm beyond the chassis. The folded height is 1.25 m above the floor.
 
-### 양팔 이송
+### Dual-arm transfer
 
-상자가 있는 쪽 팔이 주 팔입니다. 원형판은 왼팔이, 링은 오른팔이 판 위쪽 가운데를 잡고, 반대쪽 팔은 로봇 쪽으로 45° 내려간 가장자리를 잡습니다. 두 팔의 준비 자세와 이동 자세는 좌우 대칭입니다. 그래서 원형판에서 링으로 넘어갈 때 팔꿈치 방향을 바꾸지 않고 두 팔의 역할만 바꿉니다.
+The arm on the side of the box is the lead arm. The left arm for discs, or the right arm for rings, holds the top centre of the plate, and the other arm holds the rim 45° further down on the robot's side. The ready poses and the travel poses of the two arms are mirror images. When the mission moves on from discs to rings, the elbows therefore keep their direction and the arms only swap roles.
 
-두 손이 판에 대해 움직이지 않도록 경로 전체에서 두 팔의 IK를 함께 풀고, 움직임이 작고 특이 자세에서 먼 조합부터 관절이 2° 움직일 때마다 충돌을 검사합니다. 계획은 한 장마다 0.2초쯤 걸리며 화면이 멈추지 않도록 나눠서 계산합니다.
+To keep both hands still relative to the plate, the IK of both arms is solved together along the whole path. Combinations with little motion and far from singular poses are tried first, and collisions are checked for every 2° of joint motion. Planning takes about 0.2 s per plate and is split into small pieces so that the page does not freeze.
 
-상자는 가운데에만 손이 들어갈 홈이 있어, 판이 슬롯에 3분의 1쯤 들어가 칸막이가 받쳐 주는 높이부터는 보조 팔이 놓고 주 팔이 끝까지 넣습니다.
+The box has a notch for the hand only in the middle. Once the plate is about a third of the way into the slot and the dividers support it, the helper arm lets go and the lead arm inserts it the rest of the way.
 
-### 뎁스로 판과 빈 칸 찾기
+### Finding plates and empty slots by depth
 
-![두 팔이 상자를 위에서 내려다보는 장면](docs/mobile-scan.jpg)
+![Both arms looking down into the boxes from above](docs/mobile-scan.jpg)
 
-판의 위치, 상자의 위치, 빈 칸은 시뮬레이터에서 읽지 않고 뎁스 영상 세 장에서 계산합니다. 시뮬레이터의 실제 위치는 인식 오차를 계산할 때, 그리고 옮기는 동안 미끄러짐·정렬·안착을 감시할 때만 씁니다.
+The positions of the plates and boxes and the empty slots are not read from the simulator but computed from three depth pictures. The true positions in the simulator are used only to calculate the perception error, and to monitor slip, alignment and seating during the transfer.
 
-1. **위에서 보기**: 정차하면 두 팔이 자기 쪽 상자 위로 동시에 가서 손목 카메라를 상자 윗면 40 cm 위에서 수직으로 내려다보게 합니다. 머리 카메라는 두 팔에 가리지 않고 랙 전체를 봅니다. 준비 자세에서 비스듬히 보면 상자 위치가 5 mm 틀리지만, 위에서 보면 0.2 mm입니다.
-2. **상자 위치**: 테두리 윗면과 네 안쪽 벽에 찍힌 점을 상자 치수에 맞춰 위치와 방향을 구합니다.
-3. **칸 상태**: 칸마다 판이 꽂혀 있을 자리를 지나는 광선을 살핍니다. 광선이 그 자리에서 막히면 판이 있고, 더 깊은 곳까지 지나가면 빈 칸이고, 막아 둔 폼의 윗면에 닿으면 쓸 수 없는 칸입니다. 잘 보이지 않는 칸은 빈 칸으로 치지 않습니다.
-4. **판 위치**: 랙의 꽂이 핀보다 위에 있는 점을 판마다 나눈 뒤, 원형판과 링의 모양을 각각 맞춰 보고 더 잘 맞는 쪽을 고릅니다. 중심과 기울기를 함께 구하며, 다시 카메라에서 본 모양과 비교해 맞지 않으면 버립니다.
+1. **Looking from above**: After docking, both arms move over their own boxes at the same time and point the wrist cameras straight down from 40 cm above the top of the box. The head camera sees the whole rack without the arms in the way. Looking at an angle from the ready pose gives a box position that is off by 5 mm, compared with 0.2 mm from above.
+2. **Box position**: The points on the top of the rim and on the four inner walls are fitted to the box dimensions to get the position and direction.
+3. **Slot state**: For each slot, the rays passing through the place where a plate would stand are examined. If the rays are blocked there, the slot holds a plate. If they pass on to a greater depth, the slot is empty. If they hit the top of the blocking foam, the slot cannot be used. A slot that is not clearly visible does not count as empty.
+4. **Plate position**: The points above the rack pins are separated by plate. The shapes of a disc and a ring are both fitted, and the better fit is chosen. Centre and tilt are found together, compared again with the shape seen by the cameras, and rejected if they do not match.
 
-판을 하나 넣을 때마다 준비 자세에서 다시 찍어 칸과 판을 새로 확인합니다. 상자는 움직이지 않으므로 상자 위치는 처음에 위에서 본 값을 계속 씁니다. 넣은 칸이 비어 보이면 `FAILED`로 멈춥니다. 한 번 찾는 데 0.05초쯤 걸립니다.
+After each inserted plate, new pictures are taken from the ready pose to check the slots and plates again. The boxes do not move, so their positions from the first look from above are kept. If the slot just filled looks empty, the mission stops with `FAILED`. One search takes about 0.05 s.
 
-상자와 판의 치수, 랙과 상자가 대략 어디 있는지는 미리 압니다. 처음 보는 물체를 알아보는 기능은 아닙니다.
+The dimensions of the boxes and plates and the rough locations of the rack and boxes are known in advance. This is not recognition of objects never seen before.
 
-### 뎁스카메라
+### Depth cameras
 
-![상자를 내려다보는 두 손목 카메라와 머리 카메라의 뎁스 영상. 흰 선은 찾은 판과 빈 칸](docs/mobile-depth.jpg)
+![Depth pictures of the two wrist cameras looking down into the boxes and of the head camera. White lines are the plates and empty slots found](docs/mobile-depth.jpg)
 
-머리 D435i와 손목 D435 두 대의 영상을 초당 30장씩 실시간으로 보여줍니다. 넓은 화면에서는 3D 화면 오른쪽에, 휴대폰에서는 패널의 `작업 현황` 아래에 있습니다.
+The pictures of the head D435i and the two wrist D435 are shown live at 30 frames per second. On a wide screen they are to the right of the 3D view, and on a phone they are below `Progress` in the panel.
 
-- 세 대 모두 MuJoCo 모델의 카메라(`mjCamera`)입니다. 위치와 방향은 MuJoCo가 매 스텝 계산한 `cam_xpos`, `cam_xmat`를 쓰므로 팔과 차체를 따라 움직입니다. 붙는 위치와 사양은 [src/mobile/sensors.ts](src/mobile/sensors.ts)에 있습니다.
-- 뎁스는 424×240 픽셀, 세로 화각 58°입니다. 카메라 위치에서 장면을 그려 픽셀마다 거리를 mm 단위 16비트 값으로 읽습니다. RealSense의 Z16처럼 렌즈부터의 직선거리가 아니라 광축 방향 거리입니다. 0.105 m보다 가깝거나 10 m보다 먼 곳은 값이 없고 검게 표시됩니다.
-- 색은 0.2 m(파랑)에서 4 m(빨강)까지이며 가까운 쪽을 더 잘게 나눕니다. 이름 옆 숫자는 영상 가운데 점의 거리입니다.
-- 컬러는 세로 화각 42°입니다. 예정 경로나 목표 자세처럼 화면에만 그리는 표시는 카메라 영상에 나오지 않습니다.
-- MuJoCo의 뎁스 렌더링은 WASM 판에 없습니다. 광선으로 재는 `mj_multiRay`는 424×240 한 장에 200~260 ms가 걸려 실시간으로 쓸 수 없었습니다. 그래서 GPU로 그리고, `mj_ray`로 잰 거리와 비교해 확인했습니다.
-- 화면이 느려지면 한 프레임에 카메라를 한 대씩만 그려 미션 속도를 지킵니다. 보이지 않는 영상은 그리지 않습니다.
+- All three are cameras of the MuJoCo model (`mjCamera`). Their position and direction come from `cam_xpos` and `cam_xmat`, which MuJoCo computes at every step, so they move with the arms and the chassis. Mounting positions and specifications are in [src/mobile/sensors.ts](src/mobile/sensors.ts).
+- Depth is 424×240 pixels with a vertical field of view of 58°. The scene is drawn from the camera position and the distance at each pixel is read as a 16-bit value in mm. As with the Z16 format of RealSense, this is the distance along the optical axis, not the straight-line distance from the lens. Anything closer than 0.105 m or farther than 10 m has no value and is shown in black.
+- The colours run from 0.2 m (blue) to 4 m (red), with finer steps at close range. The number next to the name is the distance of the point in the middle of the picture.
+- Colour has a vertical field of view of 42°. Marks that are only drawn on the screen, such as the planned route or the target pose, do not appear in the camera pictures.
+- The WASM version has no MuJoCo depth rendering. `mj_multiRay`, which measures with rays, took 200–260 ms for one 424×240 picture and was too slow for live use. The pictures are therefore drawn by the GPU and were checked against distances measured with `mj_ray`.
+- When the page slows down, only one camera is drawn per frame to keep the mission speed. Pictures that are not visible are not drawn.
 
-## 검증 결과 (2026-12-23)
+## Test results (2026-12-23)
 
-환경: M1 Pro, macOS, Node.js 26, Chromium, MuJoCo 4.0.1.
+Environment: M1 Pro, macOS, Node.js 26, Chromium, MuJoCo 4.0.1.
 
-단위 테스트 98개(이 페이지용 13개)와 이 페이지의 Chromium 브라우저 테스트 4개가 통과했습니다. 브라우저 테스트는 GPU 없는 소프트웨어 렌더링에서도 통과했습니다. 화면은 데스크톱(1360×820)과 휴대폰 세로(393×659) 두 가지로 시험합니다.
+98 unit tests (13 of them for this page) and the 4 Chromium browser tests of this page passed. The browser tests also passed with software rendering without a GPU. Two screens are tested: desktop (1360×820) and phone in portrait (393×659).
 
-| 항목 | 결과 |
+| Item | Result |
 |---|---|
-| 전체 미션, 1배속, 배포용 빌드 | 116.4초에 완료. 원형판 4장과 링 4장을 슬롯 8개에 하나씩 넣음 |
-| 그리기 | 뎁스카메라를 켠 채 60 FPS. 6,982프레임 모두 16.8 ms 이내. 4배속에서도 60 FPS |
-| 뎁스카메라 | 세 대 모두 초당 30장. 켜도 화면은 60 FPS, 1.00배속 |
-| 뎁스 값과 MuJoCo 광선(`mj_ray`)의 차이 | 약 1,660개 점의 중앙값 0.3~0.6 mm. 바닥, 상자, 랙, 원형판은 0.5 mm 이하. 팔은 충돌 형상이 겉모양보다 단순해서 일부가 2 cm쯤 다름 |
-| 판 찾기, 잡음 없는 영상 | 12가지 상황의 70장을 모두 찾고 종류도 맞음. 중심 오차 중앙값 0.1 mm, 최대 0.4 mm |
-| 판 찾기, D435 수준의 잡음 | 420장을 모두 찾음. 중심 오차 중앙값 0.6 mm, 95% 2.0 mm, 최대 4.3 mm. 두께 방향은 최대 0.7 mm |
-| 칸 찾기, D435 수준의 잡음 | 열린 칸을 576번 살펴 모두 맞힘. 위에서 본 칸의 옆 방향 오차 최대 0.12 mm |
-| 잡음을 넣은 전체 미션 | 잡음 두 가지에서 8장을 모두 넣고 완료. 슬롯 중심에서 벗어난 거리는 잡음이 없을 때와 비슷한 0.3~1.7 mm |
-| 점선을 넘는 구간의 주행 | 경로에서 0.1 mm, 직각에서 0.02° 이내 |
-| 정차 오차 | 약 1 mm, 0.02° |
-| 정차하는 동안 차체의 좌우 떨림 | 회전 속도로 0.1°/s 이하 |
-| 정차 중 옆으로 30 mm 밀었을 때 | 물러났다가 다시 정차해 3.1 mm |
-| 슬롯 중심에서 벗어난 거리 | 원형판 1.2~1.7 mm, 링 0.3~0.4 mm |
-| 손 안에서 미끄러진 거리 | 최대 0.9 mm |
-| 예상하지 못한 접촉 | 0회 |
-| 바퀴만 구동한 주행 시험 | 전진 1.60 m, 후진 1.60 m(명령 1.6 m), 제자리 회전 1.60 rad(명령 1.6 rad) |
-| 경로 계획 | 원형판 5장과 왼쪽 슬롯, 링 4장과 오른쪽 슬롯의 조합 36가지 모두 성공. 조합마다 0.2~0.3초. 실제로 옮겨 본 것은 미션에 나오는 8가지 |
+| Full mission, 1× speed, production build | Completed in 116.4 s. 4 discs and 4 rings placed one by one in the 8 slots |
+| Drawing | 60 FPS with the depth cameras on. All 6,982 frames within 16.8 ms. 60 FPS at 4× speed as well |
+| Depth cameras | All three at 30 frames per second. With them on, the page keeps 60 FPS and 1.00× speed |
+| Difference between depth values and MuJoCo rays (`mj_ray`) | Median 0.3–0.6 mm over about 1,660 points. Floor, boxes, rack and discs 0.5 mm or less. The collision shapes of the arms are simpler than their looks, so some points differ by about 2 cm |
+| Finding plates, pictures without noise | All 70 plates in 12 situations found, with the right kind. Centre error: median 0.1 mm, maximum 0.4 mm |
+| Finding plates, D435-level noise | All 420 plates found. Centre error: median 0.6 mm, 95% 2.0 mm, maximum 4.3 mm. Along the thickness at most 0.7 mm |
+| Finding slots, D435-level noise | Open slots were examined 576 times and every answer was right. Sideways error of slots seen from above at most 0.12 mm |
+| Full mission with noise | With two different noise samples, all 8 plates were placed and the mission completed. The offset from the slot centre was 0.3–1.7 mm, similar to the runs without noise |
+| Driving across the dashed line | Within 0.1 mm of the route and 0.02° of the right angle |
+| Docking error | About 1 mm, 0.02° |
+| Sideways sway of the chassis while docking | Turning rate of 0.1°/s or less |
+| Pushed 30 mm sideways while docking | Backed off, docked again and ended at 3.1 mm |
+| Offset from the slot centre | Discs 1.2–1.7 mm, rings 0.3–0.4 mm |
+| Slip in the hands | At most 0.9 mm |
+| Unexpected contacts | 0 |
+| Driving test with the wheels only | Forward 1.60 m, backward 1.60 m (commanded 1.6 m), turn on the spot 1.60 rad (commanded 1.6 rad) |
+| Path planning | All 36 combinations succeeded: 5 discs with the left slots and 4 rings with the right slots. 0.2–0.3 s per combination. Only the 8 that occur in the mission were actually carried out |
 
-실패 처리는 상황을 일부러 만들어 시험했습니다: 이송 중 팔 앞에 물체가 나타남, 슬롯이 팔이 닿지 않는 곳에 있음(IK 실패), 잡기 직전에 판이 사라짐, 두 상자가 이미 가득 참(뎁스로 확인), 정차할 때마다 20 mm씩 밀림. 모두 해당 이유로 `FAILED`가 되고 로봇이 멈췄습니다. 판 3장을 미리 상자에 꽂아 두면 그 칸을 피해 빈 칸에만 넣는 것도 확인했습니다. 이송 중 Stop을 누르면 판을 든 채 멈추고, Reset 뒤 처음부터 다시 시작했습니다.
+Failure handling was tested by creating the situations on purpose: an object appearing in front of an arm during the transfer, a slot out of reach of the arms (IK failure), a plate vanishing just before the grasp, both boxes already full (seen by depth), and a push of 20 mm at every docking. Each one led to `FAILED` with the matching reason and the robot stopped. With 3 plates put into a box beforehand, the robot avoided those slots and used only the empty ones. Pressing Stop during a transfer stopped the robot with the plate still held, and after Reset it started over from the beginning.
 
-## 알려진 제한
+## Known limits
 
-- **3.5 kg 원형판은 실물 RG2로 들면 안 됩니다.** RG2의 마찰 파지 하중은 약 2 kg입니다. 고정형 셀과 같은 패드 마찰계수 1.1을 써서 들립니다.
-- 공식 CAD가 없는 전장함, 프레임, 배터리, 브래킷은 근사 모델입니다. 질량과 관성도 가정한 값입니다. 자세한 구분은 [MODELS.md](MODELS.md)에 있습니다.
-- 마지막 삽입은 주 팔 혼자 합니다(위의 이유).
-- 정차했을 때 차체와 양쪽 상자 받침 사이의 틈은 45 mm입니다. 옆으로 30 mm보다 많이 밀리면 받침에 닿아 멈출 수 있습니다.
-- 화면의 뎁스 영상에는 실물 센서의 잡음, 빈 구멍, 반사면 오류가 없습니다. 인식은 D435 사양에 맞춰 만든 잡음(0.6 m 거리에서 표준편차 2.7 mm, 빈 픽셀 3%, 모서리 번짐)을 넣어 따로 시험했지만, 실물 영상으로는 시험하지 않았습니다. 번들거리는 판과 파란 상자에서 실제 뎁스가 얼마나 비는지는 확인하지 못했습니다. 컬러와 뎁스 렌즈의 위치 차이도 넣지 않았고, D435i의 IMU는 없습니다.
-- SLAM과 장애물 회피 주행은 없습니다. 카메라로는 정해진 랙과 상자에서 판과 빈 칸만 찾습니다. 주행 중 예상하지 못한 물체에 닿으면 피하지 않고 멈춥니다.
-- 로봇의 보호정지, 프레임과 전장함의 휨, 케이블의 움직임은 없습니다. 상자의 칸막이는 휘지 않습니다.
-- 바퀴는 바닥에 한 점으로 닿는 구로 계산합니다. 타이어의 변형과 미끄럼은 실제와 다릅니다.
-- 중지하거나 실패한 뒤에는 이어서 할 수 없고 Reset으로 처음부터 시작합니다.
-- **시뮬레이션에서 통과한 경로가 실제 로봇에서 안전하다는 뜻이 아닙니다.** 실물에 연결하는 기능은 없습니다.
-- Chromium에서만 시험했습니다. Safari, Firefox, 실제 휴대폰은 확인하지 않았고, 휴대폰 화면은 기기 에뮬레이션 결과입니다.
+- **Do not lift the 3.5 kg disc with a real RG2.** The friction grip payload of the RG2 is about 2 kg. The disc can be lifted here because the pads use the same friction coefficient of 1.1 as in the fixed cell.
+- The control box, frame, battery and brackets, for which there is no official CAD, are approximate models. Their mass and inertia are assumed as well. [MODELS.md](MODELS.md) lists which is which.
+- The last part of the insertion is done by the lead arm alone (for the reason above).
+- When docked, the gap between the chassis and the box stands on both sides is 45 mm. If the robot is pushed more than 30 mm sideways, it can touch a stand and stop.
+- The depth pictures on the screen have none of the noise, holes or reflection errors of a real sensor. Perception was tested separately with noise modelled on the D435 specification (standard deviation 2.7 mm at 0.6 m, 3% empty pixels, smeared edges), but not with real pictures. How much of the real depth would be missing on the shiny plates and the blue boxes is not known. The offset between the colour and depth lenses is not modelled, and the IMU of the D435i is missing.
+- There is no SLAM and no driving around obstacles. The cameras only find plates and empty slots in the given rack and boxes. If the robot touches something unexpected while driving, it stops instead of avoiding it.
+- Protective stops of the robot, bending of the frame and the control box, and cable motion are not simulated. The dividers in the boxes do not bend.
+- The wheels are computed as spheres that touch the floor at one point. Tyre deformation and slip differ from reality.
+- After a stop or a failure the mission cannot be continued and starts from the beginning after Reset.
+- **A path that passes in the simulation is not proven safe on the real robot.** There is no function for connecting to real hardware.
+- Tested in Chromium only. Safari, Firefox and real phones were not checked, and the phone screen is the result of device emulation.

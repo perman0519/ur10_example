@@ -1,342 +1,342 @@
-# UR10 웹 시뮬레이터
+# UR10 web simulator
 
-UR10 CB3 두 대에 OnRobot RG2를 하나씩 장착한 양팔 로봇과 프로파일 작업대를 브라우저에서 조작합니다. 물리는 공식 MuJoCo WebAssembly 바인딩의 `mj_step`으로 계산하고, 화면은 Three.js(WebGL2)로 그립니다. 정적 파일만으로 동작하므로 Python 서버, ROS 2, Docker, SSH가 필요 없습니다. **실물 로봇에 연결하는 기능은 없습니다.**
+A dual-arm robot made of two UR10 CB3, each with an OnRobot RG2, and a table built from aluminium profiles, operated in the browser. The physics is computed with `mj_step` of the official MuJoCo WebAssembly bindings, and the view is drawn with Three.js (WebGL2). It runs from static files only, so no Python server, ROS 2, Docker or SSH is needed. **There is no function for connecting to a real robot.**
 
-**바로 실행: https://perman0519.github.io/ur10_example/** (WebGL2를 지원하는 PC나 휴대폰 브라우저, 첫 접속 때 약 5 MB 다운로드)
+**Run it now: https://perman0519.github.io/ur10_example/** (a PC or phone browser with WebGL2 support, about 5 MB to download on the first visit)
 
-페이지는 두 개이고, 화면 왼쪽 위의 버튼으로 오갑니다.
+There are two pages, and the buttons at the top left of the screen switch between them.
 
-| 페이지 | 내용 |
+| Page | Content |
 |---|---|
-| 고정형 셀 (`index.html`) | 이 문서에서 설명하는 UR10 두 대와 작업대. 직접 조작합니다. |
-| 모바일 양팔 (`mobile.html`) | MiR250 위에 UR7e 두 대를 올린 로봇이 스스로 이동해 원형판과 링을 두 상자에 나눠 옮깁니다. [MOBILE.md](MOBILE.md)에서 설명합니다. |
+| Fixed cell (`index.html`) | Two UR10 and a table, described in this document. You operate it yourself. |
+| Mobile robot (`mobile.html`) | A robot made of a MiR250 with two UR7e on top drives by itself and sorts discs and rings into two boxes. Described in [MOBILE.md](MOBILE.md). |
 
-![모바일 양팔 로봇이 링을 상자로 옮기는 장면](docs/mobile.jpg)
+![The mobile dual-arm robot carrying a ring to a box](docs/mobile.jpg)
 
-아래 이미지는 고정형 셀의 기존 단일 팔 버전 화면입니다.
+The pictures below show the fixed cell.
 
-![링을 칸막이 상자의 빈칸에 넣는 장면](docs/ring.jpg)
+![Inserting a ring into a free slot of a crate](docs/ring.jpg)
 
-| 작은 물체 | Joint | IK (막힌 목표) | 휴대폰 | 휴대폰, 패널을 내렸을 때 |
+| Small objects | Joint | IK (blocked target) | Phone | Phone with the panel folded |
 |---|---|---|---|---|
-| ![작은 물체](docs/pick.jpg) | ![Joint](docs/joint.jpg) | ![IK](docs/ik-blocked.jpg) | ![휴대폰](docs/phone.jpg) | ![패널을 내린 휴대폰](docs/phone-closed.jpg) |
+| ![Small objects](docs/pick.jpg) | ![Joint](docs/joint.jpg) | ![IK](docs/ik-blocked.jpg) | ![Phone](docs/phone.jpg) | ![Phone with the panel folded](docs/phone-closed.jpg) |
 
-## 처음 방문했을 때의 튜토리얼
+## Tutorial on the first visit
 
-처음 접속하면 4단계 튜토리얼이 열립니다. 설명만 읽는 것이 아니라 시뮬레이터를 직접 조작하고, 그 결과를 확인해야 다음으로 넘어갑니다.
+A 4-step tutorial opens on the first visit. It is not only text to read: you operate the simulator yourself, and the next step opens once the result has been checked.
 
-![튜토리얼에서 빨간 큐브를 고르는 단계](docs/tour.jpg)
+![The tutorial step for choosing the red cube](docs/tour.jpg)
 
-| 단계 | 하는 일 | 완료로 보는 기준 |
+| Step | What you do | Counts as done when |
 |---|---|---|
-| 1 환영 | 한국어/English를 고르고 시작하거나 건너뜁니다. | 시작 버튼 |
-| 2 카메라 움직이기 | 3D 화면을 회전, 확대·축소, 이동합니다. 안내는 마지막에 쓴 입력(마우스 또는 손가락)에 맞춰 바뀝니다. | 카메라의 방향 9°, 거리 약 12%, 중심(거리의 2%)이 실제로 바뀜. 시점 버튼으로 바꾼 것은 세지 않음 |
-| 3 물체 옮기기 | 빨간 큐브와 초록 상자를 3D 화면이나 패널에서 고르고 로봇이 옮기는 것을 봅니다. | `Session.deliveries`가 늘어남(물체가 실제로 상자 안에 있을 때만). 끝나면 자동으로 다음 단계 |
-| 4 완료 | 링과 원형판, Reset을 짧게 소개합니다. | 마치기 버튼 |
+| 1 Welcome | Choose Korean or English, then start or skip. | The start button is pressed |
+| 2 Move the camera | Rotate, zoom and move the 3D view. The instructions match the input used last (mouse or fingers). | The camera has really changed: direction by 9°, distance by about 12%, centre by 2% of the distance. Changes made with the viewpoint buttons do not count |
+| 3 Move an object | Choose the red cube and the green tray in the 3D view or the panel, and watch the robot move it. | `Session.deliveries` increases (only when the object is really in the tray). The next step then follows automatically |
+| 4 Finish | A short introduction to rings, discs and Reset. | The finish button is pressed |
 
-- 단계마다 `이전`, `건너뛰기`, `종료`가 있습니다. 화면 오른쪽 위의 `?` 버튼으로 다시 열 수 있습니다.
-- 마치거나 건너뛰면 브라우저의 `localStorage`에 `ur10-tour-v1`로 기록하고 다시 자동으로 열지 않습니다. 언어 설정(`ur10-language`)과는 따로 저장합니다. 내용을 크게 바꿔 모두에게 다시 보여주려면 `src/tour/visits.ts`에서 키의 버전을 올리세요.
-- 이미 무언가를 조작한 뒤 다시 열면 그 장면을 보관하고 처음 배치에서 연습합니다. 끝나면 물체, 로봇, 움직이던 동작, 모드, 카메라가 모두 원래대로 돌아옵니다. 처음 상태에서 열었다면 옮긴 결과가 그대로 남습니다.
-- 어두운 부분 중 패널은 눌리지 않지만 3D 화면, 일시정지, 중지, 패널 손잡이는 항상 쓸 수 있습니다. 단축키도 그대로 동작합니다.
-- 다음으로 갈 수 없는 상황(일시정지, 다른 탭, 가려진 큐브, 파지 실패, 접힌 패널)에서는 무엇을 눌러야 하는지 알려 줍니다.
+- Every step has `Back`, `Skip step` and `Exit`. The `?` button at the top right of the screen opens the tutorial again.
+- After it is finished or skipped, this is recorded as `ur10-tour-v1` in the `localStorage` of the browser and the tutorial no longer opens by itself. It is stored separately from the language setting (`ur10-language`). To show it to everyone again after a large change, raise the version in the key in `src/tour/visits.ts`.
+- If it is opened again after something has been operated, the scene is set aside and you practise on the initial layout. At the end the objects, robot, running motion, mode and camera all return to how they were. If it was opened from the initial state, the result of the move stays.
+- In the dimmed area the panel cannot be pressed, but the 3D view, Pause, Stop and the panel handle always work. The shortcuts work as usual.
+- When the next step cannot be reached (paused, another tab, hidden cube, failed grasp, folded panel), the tutorial says what to press.
 
-안내 화면은 라이브러리 없이 만들었습니다. Driver.js 1.14.0(MIT)도 검토했지만 강조 대상이 DOM 요소뿐이라 3D 화면 안에서 움직이는 큐브를 따라갈 수 없고, 활성화된 동안 화면 전체의 포인터 입력을 막습니다. 튜토리얼 때문에 늘어난 크기는 gzip 기준 약 10 KB입니다.
+The tutorial display is made without a library. Driver.js 1.14.0 (MIT) was considered, but it can only highlight DOM elements, so it cannot follow a cube moving in the 3D view, and it blocks pointer input on the whole screen while active. The tutorial adds about 10 KB with gzip.
 
-## 실행
+## Running
 
-Node.js 22.12 이상이 필요합니다.
+Node.js 22.12 or newer is required.
 
 ```bash
 cd web_mujoco
 npm ci
 npm run dev        # http://127.0.0.1:5173
-npm run build      # dist/ 에 정적 사이트 생성
-npm run preview    # 빌드 결과 확인
-npm test           # 단위 테스트와 native C++ 비교 (Node)
-npx playwright install chromium   # 처음 한 번
-npm run test:e2e   # 빌드 결과를 /ur10_example/ 하위 경로에 띄워 브라우저로 시험
-SITE_URL=https://perman0519.github.io/ur10_example/ npm run test:e2e   # 배포된 사이트를 시험
-SOFTWARE_GL=1 CI=1 npm run test:e2e   # GPU 없는 CI와 같은 소프트웨어 렌더링으로 시험
+npm run build      # creates the static site in dist/
+npm run preview    # check the build result
+npm test           # unit tests and comparison with native C++ (Node)
+npx playwright install chromium   # once, the first time
+npm run test:e2e   # serves the build under /ur10_example/ and tests it in the browser
+SITE_URL=https://perman0519.github.io/ur10_example/ npm run test:e2e   # tests the deployed site
+SOFTWARE_GL=1 CI=1 npm run test:e2e   # tests with the same software rendering as the CI without a GPU
 ```
 
-브라우저 테스트의 화면은 데스크톱(1360×820)과 iPhone 15 세로(393×659) 두 가지입니다. 튜토리얼 시험은 2026-12-23부터 꺼 두었습니다. 다시 켜려면 `tests/e2e/tour.spec.ts`의 주석을 풀고 `tests/unit/tour.test.ts`의 `describe.skip`을 `describe`로 바꾸세요.
+The browser tests use two screens: desktop (1360×820) and iPhone 15 in portrait (393×659). The tutorial tests have been switched off since 2026-12-23. To switch them back on, uncomment `tests/e2e/tour.spec.ts` and change `describe.skip` to `describe` in `tests/unit/tour.test.ts`.
 
 ```bash
 sed -i.bak -E 's|^// ?||' tests/e2e/tour.spec.ts && rm tests/e2e/tour.spec.ts.bak
 ```
 
-`npm run dev`, `build`, `test`는 먼저 `scripts/pack-assets.mjs`를 실행합니다. 이 스크립트는 `../models`의 MJCF와 충돌 메시, 화면용 메시를 `generated/models.bin`(gzip, 1.5 MB) 하나로 묶습니다. 칸막이 상자, 랙, 받침, 링, 원형판은 `scripts/parts.mjs`가 `mjcf/parts.json`의 치수로 이때 만듭니다. 브라우저는 이 파일을 풀어 충돌 메시만 WASM 가상 파일시스템에 씁니다.
+`npm run dev`, `build` and `test` first run `scripts/pack-assets.mjs`. This script packs the MJCF, the collision meshes and the display meshes from `../models` into one file, `generated/models.bin` (gzip, 1.5 MB). The crates, rack, support, rings and discs are created at this point by `scripts/parts.mjs` from the dimensions in `mjcf/parts.json`. The browser unpacks this file and writes only the collision meshes to the virtual file system of the WASM.
 
-### 로딩과 그리기 최적화
+### Faster loading and drawing
 
-- **화면용 메시는 MuJoCo를 거치지 않습니다.** 물리에 쓰지 않는 메시를 브라우저에서 MuJoCo로 읽으면 물리 모델 준비 시간의 대부분을 차지합니다. 그래서 `scripts/display.mjs`가 빌드할 때 위치와 법선을 16비트 정수로 바꿔 `display.bin`으로 굽고, `src/view/display.ts`가 바로 Three.js 메시로 풉니다.
-- **큰 파일은 먼저 받습니다.** `vite.config.ts`가 `index.html`에 WASM과 `models.bin`의 `preload`를 넣어 JavaScript를 읽는 동안 함께 내려받습니다.
-- **진행 막대는 빌드할 때 적어 둔 파일 크기로 계산합니다.** GitHub Pages는 압축해서 보내므로 응답의 `Content-Length`로는 진행률을 알 수 없습니다.
-- **인형 털은 화면에서 작을수록 겹 수를 줄입니다**(18 → 12 → 9겹). 줄인 만큼 털을 조금 굵게 그리지만 멀리서는 털 색이 약간 짙어 보입니다.
+- **Display meshes do not go through MuJoCo.** Reading meshes that the physics does not use with MuJoCo in the browser takes up most of the time for preparing the physics model. `scripts/display.mjs` therefore converts positions and normals to 16-bit integers at build time and bakes them into `display.bin`, and `src/view/display.ts` unpacks them directly into Three.js meshes.
+- **Large files are fetched first.** `vite.config.ts` adds a `preload` for the WASM and `models.bin` to `index.html`, so they download while the JavaScript is being read.
+- **The progress bar uses the file sizes noted at build time.** GitHub Pages sends compressed files, so the `Content-Length` of the response does not tell the progress.
+- **The fur of the teddy bears gets fewer layers the smaller they are on the screen** (18 → 12 → 9 layers). The hairs are drawn a little thicker to make up for it, but from far away the fur colour looks slightly darker.
 
-| 항목 (M1 Pro, 로컬 서버, 세 번 중 가운데 값) | 이전 | 이후 |
+| Item (M1 Pro, local server, middle value of three runs) | Before | After |
 |---|---|---|
-| 첫 접속 다운로드 | 7.9 MB | 5.0 MB |
-| 조작할 수 있을 때까지, 제한 없음 | 1.10초 | 0.54초 |
-| 조작할 수 있을 때까지, 20 Mbps와 CPU 1/4로 제한 | 7.4초 | 4.0초 |
-| 첫 화면 한 장 그리는 시간, 1440×900 2배 화면 | 7.5 ms | 6.3 ms |
+| Download on the first visit | 7.9 MB | 5.0 MB |
+| Time until it can be operated, no throttling | 1.10 s | 0.54 s |
+| Time until it can be operated, limited to 20 Mbps and 1/4 CPU | 7.4 s | 4.0 s |
+| Time to draw one frame of the first view, 1440×900 at 2× pixel density | 7.5 ms | 6.3 ms |
 
-## 모드
+## Modes
 
-| 모드 | 할 수 있는 일 |
+| Mode | What it does |
 |---|---|
-| Pick & Place | 물체와 놓을 곳을 3D 화면이나 패널에서 고르면 접근 → 하강 → 파지 → 상승 → 이동 → 놓기 → 복귀를 실행합니다. 링과 원형판은 양팔로 칸막이 상자에 넣고, 받침 위에 눕힌 원형판은 먼저 세웁니다. 작은 물체는 주 팔로 옮깁니다. |
-| Joint | 주 팔의 관절 6개와 RG2 폭을 슬라이더나 숫자로 조절합니다. 관절은 ghost로 미리 보고 **실행**을 눌러야 움직입니다. RG2 폭은 바로 적용됩니다. |
-| IK | 주 팔의 3D 핸들을 끌거나 XYZ/RPY를 입력합니다. 도달할 수 없거나 관절 제한을 넘거나 충돌하는 목표는 이유를 표시하고 실행을 막습니다. |
+| Pick & Place | Choose an object and its destination in the 3D view or the panel, and the robot runs approach → descend → grasp → lift → transfer → release → return. Both arms insert rings and discs into crates, and a disc lying flat on the support is stood up first. The lead arm moves the small objects. |
+| Joint | Sets the 6 joints of the lead arm and the RG2 opening with sliders or numbers. The joints are previewed as a ghost and move only after you press **Execute**. The RG2 opening is applied at once. |
+| IK | Drag the 3D handle of the lead arm or enter XYZ/RPY. A target that is out of reach, exceeds a joint limit or collides is refused, and the reason is shown. |
 
-- **일시정지**는 물리를 그 순간 멈추고, **중지**는 검사한 경로 위에서 0.25초 동안 감속해 멈춥니다. **Reset**은 즉시 처음 상태로 돌립니다.
-- 데모가 도는 동안 수동 조작은 잠깁니다.
-- TCP는 기존 C++ 프로그램과 같이 **닫힌 손끝**(플랜지에서 231.2 mm)입니다. 그리퍼를 열면 손끝은 최대 55 mm 위로 올라갑니다.
-- 화면의 좌표는 작업대 기준입니다. 해석적 IK에 전달할 때만 주 팔의 베이스 좌표로 변환합니다. 회전은 `Rz(Yaw)·Ry(Pitch)·Rx(Roll)`입니다.
+- **Pause** freezes the physics at that moment, and **Stop** slows down to a halt on the checked path within 0.25 s. **Reset** returns to the initial state at once.
+- Manual control is locked while a demo is running.
+- As in the existing C++ programs, the TCP is at the **closed fingertips** (231.2 mm from the flange). When the gripper opens, the fingertips move up by as much as 55 mm.
+- The coordinates on the screen are relative to the table. They are converted to the base frame of the lead arm only when passed to the analytic IK. Rotation is `Rz(Yaw)·Ry(Pitch)·Rx(Roll)`.
 
-### 단축키
+### Shortcuts
 
-각 버튼에 키가 표시됩니다(터치 화면과 좁은 창에서는 숨김). 한글 입력 상태에서도 동작하고, 숫자 칸에 입력하는 동안에는 `Esc`만 동작합니다.
+Each button shows its key (hidden on touch screens and in narrow windows). The keys also work with the Korean input method on, and while typing in a number field only `Esc` works.
 
-| 키 | 동작 | 키 | 동작 |
+| Key | Action | Key | Action |
 |---|---|---|---|
-| `Space` | 일시정지 / 재개 | `1` `2` `3` | Pick & Place / Joint / IK |
-| `Esc` | 중지 | `Q` `W` `E` | 빨간 큐브 / 노란 원기둥 / 보라 블록 |
-| `Enter` | 실행 (Joint, IK) | `B` `N` | 갈색 인형 / 흰 인형 |
-| `H` | Home | `A` `S` | 초록 상자 / 파란 상자 |
-| `0` | Reset | `O` `P` | 링 / 원형판 (랙에 남은 다음 것) |
-| `G` `T` | 이동 핸들 / 회전 핸들 (IK) | `I` | 눕힌 원형판 |
-| `L` | 한국어 / English | `D` `F` | 칸막이 상자 1 / 2 |
-| `R` | 시점 초기화 | `Z` `X` `C` | 탑뷰 / 정면 / 옆면 |
+| `Space` | Pause / Resume | `1` `2` `3` | Pick & Place / Joint / IK |
+| `Esc` | Stop | `Q` `W` `E` | Red cube / Yellow cylinder / Purple block |
+| `Enter` | Execute (Joint, IK) | `B` `N` | Brown teddy / White teddy |
+| `H` | Home | `A` `S` | Green tray / Blue tray |
+| `0` | Reset | `O` `P` | Ring / Disc (the next one left on the rack) |
+| `G` `T` | Move handle / Rotate handle (IK) | `I` | Flat disc |
+| `L` | Korean / English | `D` `F` | Crate 1 / 2 |
+| `R` | Reset view | `Z` `X` `C` | Top / Front / Side |
 
-`Tab`으로 버튼을 옮겨 다니는 동안에는 `Space`와 `Enter`가 선택된 버튼을 누릅니다.
+While you move between buttons with `Tab`, `Space` and `Enter` press the selected button.
 
-정면은 물체와 상자가 놓인 쪽(-X)에서, 옆면은 거기서 90° 돌아간 -Y 쪽에서 로봇을 봅니다. 탑뷰는 정면에서 본 방향 그대로 위에서 내려다봅니다.
+Front looks at the robot from the side where the objects and trays are (-X), and Side looks from -Y, turned 90° from there. Top looks down from above in the same direction as Front.
 
-첫 화면에서는 두 팔과 랙, 칸막이 상자를 함께 볼 수 있습니다. Joint와 IK 모드에서 보조 팔은 랙 위에 대기합니다. 양팔 이송 중에 일시정지하면 그대로 재개할 수 있습니다. 중지하거나 파지에 실패하면 **Reset**으로 두 팔과 물체를 초기화하세요.
+The first view shows both arms, the rack and the crates together. In the Joint and IK modes the helper arm waits above the rack. A dual-arm transfer can be paused and resumed where it was. After a stop or a failed grasp, bring both arms and the objects back with **Reset**.
 
-### 물체 추가와 배치
+### Adding and arranging objects
 
-- Pick & Place 패널 아래 **물체 추가**에서 큐브, 원기둥, 블록, 곰 인형을 종류마다 2개까지 더 꺼냅니다. 작업대에 빈자리가 없으면 알려 줍니다.
-- 작은 물체와 인형은 3D 화면에서 끌어 옮깁니다. 다른 물체나 상자 벽, 로봇에 겹치는 자리와 작업대 밖으로는 가지 않습니다. 넘어진 물체는 끌면 다시 섭니다.
-- 고른 물체는 **고른 물체 치우기**로 없앱니다. Reset은 처음 배치로 되돌립니다.
-- 팔이 닿지 않거나 주변에 부딪히는 자리에 놓으면, 옮기기를 시켰을 때 이유를 표시하고 실행하지 않습니다.
-- 여분의 물체는 모델에 미리 넣어 두고 화면 밖에 세워 둡니다(`mjcf/cell.xml`의 `gravcomp="1"` 몸체).
+- **Add an object** at the bottom of the Pick & Place panel brings out up to 2 more of each kind: cubes, cylinders, blocks and teddy bears. If there is no free spot on the table, a message says so.
+- Small objects and teddy bears can be dragged in the 3D view. They do not go where they would overlap another object, a tray wall or the robot, nor off the table. An object that has fallen over stands up again when dragged.
+- **Remove selected** takes the chosen object away. Reset restores the initial layout.
+- If an object is put where the arm cannot reach it or would hit something, the move is not carried out when requested, and the reason is shown.
+- The spare objects are in the model from the start and stand outside the view (the bodies with `gravcomp="1"` in `mjcf/cell.xml`).
 
-화면은 모니터 주사율이 높아도 초당 60장까지만 그립니다.
+The page draws at most 60 frames per second, even on a monitor with a higher refresh rate.
 
-### 언어와 휴대폰
+### Language and phones
 
-- 브라우저 언어가 한국어면 한국어, 아니면 영어로 시작합니다. 튜토리얼 첫 화면이나 화면 위의 버튼으로 바꾸면 그 브라우저에 기억됩니다.
-- 휴대폰에서는 패널 위쪽 손잡이나 탭 줄을 아래로 밀면 패널이 접히고 3D 화면이 넓어집니다. 안내 문구와 일시정지·중지·Home·Reset은 남습니다. 접은 상태에서도 물체와 상자를 3D 화면에서 골라 옮길 수 있습니다. 화면이 작으면 FPS와 배속은 표시하지 않습니다.
+- The page starts in Korean if the browser language is Korean, and otherwise in English. A change made on the first tutorial screen or with the button at the top of the page is remembered in that browser.
+- On a phone, pushing the handle at the top of the panel or the row of tabs down folds the panel and enlarges the 3D view. The message and Pause, Stop, Home and Reset stay. Objects and trays can still be chosen in the 3D view while the panel is folded. On a small screen, FPS and speed are not shown.
 
-### 곰 인형
+### Teddy bears
 
-![붙어 서 있는 갈색 인형과 흰 인형, 그리퍼가 볼을 잡고 들어 올린 갈색 인형](docs/bear.jpg)
+![The brown and the white teddy standing side by side, and the brown teddy lifted by a gripper holding its cheeks](docs/bear.jpg)
 
-산타 모자와 목도리를 한 봉제 인형 두 개가 나란히 붙어 서 있습니다. 하나의 크기는 발끝부터 모자 끝까지 높이 150 mm, 폭 69 mm, 무게 50 g입니다. 다른 작은 물체처럼 초록·파란 상자에 놓습니다.
+Two plush bears with Santa hats and scarves stand side by side. Each one is 150 mm tall from the feet to the tip of the hat, 69 mm wide and weighs 50 g. Like the other small objects, they go into the green and blue trays.
 
-- 두 손가락으로 머리를 잡습니다. 둘이 붙어 있으면 사이에 손가락이 들어갈 틈이 없으므로 **머리 앞뒤**를 잡고, 옆이 비어 있으면 **양 볼**을 잡습니다. 어느 쪽이든 옆에 있는 인형은 건드리지 않습니다. 놓을 때는 얼굴이 원래 보던 방향에 가깝도록 돌립니다.
-- 그리퍼 손바닥이 손끝에서 약 86 mm 위에 있어서, 모자가 손바닥에 닿지 않는 높이를 잡습니다.
-- 털과 뜨개질은 모델 파일이나 사진 없이 코드로 만듭니다. 털은 몸통 위에 얇은 껍질을 최대 18겹 겹치고 털이 없는 자리를 비워서 그립니다(`src/view/fabric.ts`). 멀리서는 자잘한 무늬를 흐리게 해 화면이 반짝거리지 않습니다.
-- **솜의 탄성은 물리로 계산하지 않습니다.** 물리에서는 겉모양보다 작은 딱딱한 심을 잡고(머리 심은 폭 46 mm, 앞뒤 36 mm), 그 사이의 솜과 털이 눌리는 모양은 화면에서만 손가락 패드 위치에 맞춰 그립니다. 붙어 선 두 인형의 털도 화면에서만 겹치고 서로 밀지 않습니다.
-- 넘어지거나 뒤집힌 인형은 몸의 긴 축에 직각인 방향에서 머리나 몸통을 위에서 잡습니다. 상자에도 누운 채로 놓습니다. 다시 세우려면 3D 화면에서 끌면 됩니다.
-- 처음 놓인 자리(`mjcf/cell.xml`)를 바꿀 때는 링 시험을 다시 돌리세요. 로봇 베이스에 더 가까운 곳에 두었더니 팔이 인형을 피해 다른 자세로 돌아가면서 링과 원형판을 놓쳤습니다.
+- Two fingers hold the head. When the bears stand together there is no gap for a finger between them, so the gripper holds the **front and back of the head**. When the sides are free, it holds **both cheeks**. Either way the bear next to it is not touched. When it is put down, it is turned so that the face looks close to its original direction.
+- The palm of the gripper is about 86 mm above the fingertips, so the bear is held at a height where the hat does not touch the palm.
+- The fur and the knitting are made in code, without model files or photos. The fur is drawn as up to 18 thin shells over the body, with the places between the hairs left out (`src/view/fabric.ts`). From far away the fine patterns are blurred so that the screen does not flicker.
+- **The softness of the stuffing is not part of the physics.** In the physics, the gripper holds a hard core smaller than the visible shape (the head core is 46 mm wide and 36 mm deep). The way the stuffing and fur between them are squeezed is only drawn on the screen, following the position of the finger pads. The fur of two bears standing together also overlaps only on the screen, and they do not push each other.
+- A bear that has fallen over or is upside down is held from above by the head or body, at a right angle to the long axis of the body. It is also put into the tray lying down. To stand it up again, drag it in the 3D view.
+- Run the ring tests again after changing the starting place (`mjcf/cell.xml`). When the bears were put closer to the robot base, the arm took a different pose to avoid them and dropped the rings and discs.
 
-### 링과 원형판을 칸막이 상자에 넣기
+### Inserting rings and discs into crates
 
-로봇 앞에서 볼 때 왼쪽에는 같은 프로파일 작업대를 하나 더 놓고 칸막이 상자 두 개를 올렸습니다. 오른쪽 랙에는 링 다섯 개와 구멍 없는 원형판 두 개가 세워져 있고, 작업대의 낮은 받침 위에는 원형판 하나가 수평으로 놓여 있습니다.
+Seen from the front of the robot, a second profile table of the same kind stands on the left with two crates on it. The rack on the right holds five upright rings and two discs without a hole, and one more disc lies flat on a low support on the table.
 
-| | 바깥지름 | 안지름 | 두께 | 무게 |
+| | Outer diameter | Inner diameter | Thickness | Weight |
 |---|---|---|---|---|
-| 링 | 360 mm | 280 mm | 12 mm | 1 kg |
-| 원형판 | 310 mm | 없음 | 12 mm | 3.5 kg |
+| Ring | 360 mm | 280 mm | 12 mm | 1 kg |
+| Disc | 310 mm | None | 12 mm | 3.5 kg |
 
-랙에서 상자로 옮길 때는 한 번에 한 장씩 잡습니다.
+From the rack to a crate, the robot takes one plate at a time.
 
-1. 주 그리퍼는 맨 위 중앙을, 보조 그리퍼는 거기서 둘레를 따라 20° 떨어진 곳을 잡습니다. 두 RG2가 동시에 닫히고 두 쌍의 패드가 같은 물체에 50 ms 동안 닿아야 상승합니다.
-2. 물체를 세운 채 들어 올려 상자 위로 옮깁니다. 물체 아랫면이 이웃 판을 넘으면 올라가는 도중에 옆으로 움직이기 시작하고, 상자 테두리에 닿기 전에 칸과 정렬을 끝내면서 내려갑니다. 두 팔의 손끝 목표는 같은 중심 경로에서 계산합니다. 화면의 접촉란에 **양팔 파지**가 표시됩니다.
-3. 물체 아랫면이 칸 바닥에서 약 165 mm 남았을 때 정렬과 파지를 확인하고 보조 그리퍼를 엽니다. 주 팔은 멈추지 않고 천천히 계속 내려가고, 보조 팔은 위로 빠져 바로 출발 자세로 돌아갑니다.
-4. 주 그리퍼가 칸막이의 반원 홈까지 내려갑니다. 링은 바닥 약 2 mm 위에서, 원형판은 약 45 mm 위에서 놓고 돌아갑니다.
+1. The lead gripper takes the plate at the top centre, and the helper gripper takes it 20° further along the rim. Both RG2 close at the same time, and the lift starts only after both pairs of pads have touched the same object for 50 ms.
+2. The plate is lifted upright and moved above the crate. Once its lower edge has cleared the neighbouring plates, it starts to move sideways while still rising. On the way down it finishes lining up with the slot before it reaches the rim of the crate. The fingertip targets of both arms are computed from the same path of the plate centre. The Contact field on the screen shows **Both holding**.
+3. When the lower edge is about 165 mm above the slot bottom, the alignment and the grasp are checked and the helper gripper opens. The lead arm keeps moving down slowly without stopping, and the helper arm pulls out upwards and returns straight to its starting pose.
+4. The lead gripper goes down to the semicircular notch in the dividers. It releases a ring about 2 mm and a disc about 45 mm above the bottom, and then returns.
 
-패드와 물체의 마찰로 하중을 지탱합니다. 이송 중 필요한 접촉이 10 ms 이상 끊기거나 놓기 전에 칸 정렬에 실패하면 양팔의 경로 진행을 멈춥니다. 물체는 계속 물리 법칙을 따르므로 손에서 빠진 물체는 떨어질 수 있습니다.
+The load is carried by the friction between the pads and the object. If a required contact is lost for 10 ms or more during the transfer, or if the slot alignment fails before the release, both arms stop following the path. The object keeps obeying physics, so one that slips out of the hands can fall.
 
-#### 눕혀 놓은 원형판
+#### A disc lying flat
 
-받침 윗면은 170 × 200 mm로 원형판(지름 310 mm)보다 작아서, 가장자리 아래로 손가락이 들어갑니다.
+The top of the support is 170 × 200 mm, smaller than the disc (diameter 310 mm), so a finger fits under the edge.
 
-1. 주 팔이 비스듬히 위에서 내려온 뒤 옆으로 40 mm 들어가 가장자리를 위아래로 집습니다.
-2. 반대쪽 받침 모서리를 축으로 원형판을 90° 세웁니다. 무게의 일부를 받침이 받는 동안 돌리므로 한 손으로도 버팁니다. 그동안 보조 팔은 원형판이 설 자리 위로 내려옵니다.
-3. 다 서면 보조 그리퍼가 닫히고, 두 쌍의 패드가 모두 닿은 것을 확인한 뒤 양팔로 들어 올립니다. 이후는 랙에서 집은 판과 같습니다.
+1. The lead arm comes down at an angle, moves 40 mm sideways and grips the edge from above and below.
+2. It stands the disc up by 90° about the opposite edge of the support. The support carries part of the weight during the turn, so one hand is enough. Meanwhile the helper arm comes down above the place where the disc is going to stand.
+3. When the disc is upright, the helper gripper closes, and both arms lift the disc after contact of both pairs of pads has been confirmed. The rest is the same as for a plate taken from the rack.
 
-누운 채로 두 그리퍼가 같은 가장자리를 함께 집는 방법은 쓰지 않습니다. 팔뚝과 손목이 지지대나 서로에게 부딪혀, 시험한 배치에서는 되는 자세가 없었습니다. 받침 자리는 초록 상자에 물건을 넣는 그리퍼와 주 팔 뒤의 지지대 기둥을 모두 피해 정했습니다. 원형판이 받침 중심에서 20 mm 넘게 벗어나거나 기울어져 있으면 집지 않습니다.
+Gripping the same edge with both grippers while the disc lies flat is not used. The forearms and wrists hit the stand or each other, and no pose worked in the layouts that were tried. The place of the support was chosen to stay clear of both the gripper putting objects into the green tray and the stand post behind the lead arm. If the disc is more than 20 mm away from the centre of the support or tilted, it is not picked up.
 
-빈칸은 상자 1에 세 개, 상자 2에 네 개이고, 링과 원형판을 아무 칸에나 넣을 수 있습니다. 흰 봉투가 꽂힌 칸과 회색 스펀지가 든 칸은 쓰지 않습니다. 그리퍼 손가락이 옆 칸까지 차지해서 빈칸은 한 칸씩 건너 있습니다.
+Crate 1 has three free slots and crate 2 has four, and rings and discs can go into any of them. Slots with a white sleeve or a grey sponge are not used. The gripper fingers also take up the neighbouring slots, so only every other slot is free.
 
-원형판은 링보다 작아서 칸 바닥에 서면 꼭대기가 반원 홈보다 5 mm 낮습니다. 손가락이 칸막이에 막혀 따라 내려갈 수 없으므로, 홈 바로 위에서 놓고 나머지 약 45 mm는 칸막이 사이로 떨어뜨립니다(바닥에 닿는 속도 약 0.7 m/s). 같은 이유로 **넣은 원형판은 이 그리퍼로 다시 꺼낼 수 없고**, 시도하면 실행하지 않고 이유를 표시합니다.
+A disc is smaller than a ring, and when it stands on the slot bottom its top is 5 mm below the semicircular notch. The dividers block the fingers from following it down, so it is released just above the notch and drops the remaining 45 mm or so between the dividers (it reaches the bottom at about 0.7 m/s). For the same reason, **an inserted disc cannot be taken out again with this gripper**. An attempt is not carried out, and the reason is shown.
 
-빈칸은 실물처럼 **안으로 들어갈수록 좁아집니다.** 칸막이가 아래로 갈수록, 또 가운데로 갈수록 안쪽으로 휜 모양입니다. 대표 치수로 입구 양 끝은 26 mm, 바닥 가운데는 15.5 mm이고 링 두께는 12 mm입니다. 화면의 메시와 충돌 형상이 같은 식에서 나오고, 충돌 형상은 칸막이 한 장을 기울인 상자 7개로 근사합니다. 벽 사이 폭의 차이는 1 mm 이내이고, 반원 홈의 충돌 형상은 보이는 곡선보다 조금 높은 계단 모양입니다.
+As in reality, the free slots **get narrower towards the inside.** The dividers are curved inwards more and more towards the bottom and towards the middle. With representative dimensions, the two ends of the opening are 26 mm wide and the middle of the bottom is 15.5 mm wide, while a ring is 12 mm thick. The mesh on the screen and the collision shape come from the same formula, and the collision shape approximates one divider with 7 tilted boxes. The width between the walls differs by 1 mm at most, and the collision shape of the notch is a staircase slightly higher than the visible curve.
 
-상자에 들어간 링은 주 팔로 다시 꺼내 다른 상자로 옮길 수 있습니다. 성공 메시지는 링이나 원형판이 칸 바닥에 똑바로 서 있을 때만 나옵니다.
+The lead arm can take a ring out of a crate again and move it to the other one. The success message appears only when the ring or disc stands upright on the slot bottom.
 
-**상자, 링, 원형판, 랙, 받침의 치수는 실제 부품이 아니라 이 팔이 닿는 범위에 맞춰 정한 대표값입니다.** `mjcf/parts.json`에서 바꿀 수 있습니다.
+**The dimensions of the crates, rings, discs, rack and support are not those of real parts but representative values chosen for the reach of this arm.** They can be changed in `mjcf/parts.json`.
 
-### 파지는 실제 접촉으로 합니다
+### Grasping uses real contact
 
-물체는 질량과 관성이 있는 자유 강체이고, 손가락 고무 패드와의 마찰만으로 들립니다. 위치를 덮어쓰거나 용접하는 코드는 없습니다. 이송 중 양쪽 패드가 물체에 닿아 있는지 계속 확인하고, 놓치면 멈춘 뒤 `파지 실패`를 표시합니다. 성공 메시지도 물체가 실제로 상자 안에 있을 때만 나옵니다. 따라서 별도의 kinematic 데모 모드는 만들지 않았습니다.
+The objects are free rigid bodies with mass and inertia, and they are lifted only by friction with the rubber pads of the fingers. No code overwrites their position or welds them. During a transfer it is checked all the time that both pads touch the object. If it is lost, the robot stops and shows `Grasp failed`. The success message, too, appears only when the object is really in the tray. For this reason there is no separate kinematic demo mode.
 
-## 구조
+## Structure
 
-| 위치 | 역할 |
+| Location | Role |
 |---|---|
-| `mjcf/cell.xml` | 웹 전용 장면: 작은 상자, 작은 물체, 접촉 설정 |
-| `mjcf/d435.xml`, `mjcf/d435/` | 손목 카메라 RealSense D435의 모양과 붙는 위치 |
-| `mjcf/parts.json`, `scripts/parts.mjs` | 칸막이 상자, 랙, 받침, 링, 원형판의 치수와 무게, 메시·충돌 형상 생성 |
-| `scripts/pack-assets.mjs`, `scripts/display.mjs`, `src/view/display.ts` | 모델 묶음 생성, 화면용 메시 굽기와 풀기 |
-| `src/sim/scene.ts` | `ur10_cb3.xml`, `rg2.xml`, `profile_table.xml`(두 번), 생성한 부품을 `mjSpec`으로 결합. 물리용과 계획용 모델 생성 |
-| `src/sim/simulation.ts` | 2 ms 고정 timestep `mj_step`, 궤적 추종, 접촉 판정 |
-| `src/planning/` | 충돌 검사, 수치 IK, 보간, 경로 계획 |
-| `src/robot/arm-ik.ts`, `wasm/` | `mac/cpp/src/arm_ik.cpp`를 그대로 컴파일한 WASM |
-| `src/tour/` | 튜토리얼: 단계와 완료 조건(`steps.ts`), 진행과 장면 보관(`tour.ts`), 강조와 말풍선(`overlay.ts`, `boxes.ts`), 문구(`text.ts`), 방문 기록(`visits.ts`) |
-| `src/view/bear.ts`, `fabric.ts`, `pinch.ts` | 곰 인형의 모양, 털·뜨개질 재질, 손가락에 눌린 모양 |
-| `src/mobile/`, `mobile.html` | 모바일 양팔 페이지. [MOBILE.md](MOBILE.md) 참고 |
-| `src/view/`, `src/app/` | Three.js 화면, 상태 관리, 패널, 단축키, 한국어·영어 문구(`text.ts`) |
+| `mjcf/cell.xml` | Scene for the web only: trays, small objects, contact settings |
+| `mjcf/d435.xml`, `mjcf/d435/` | Shape and mounting position of the RealSense D435 wrist camera |
+| `mjcf/parts.json`, `scripts/parts.mjs` | Dimensions and weights of the crates, rack, support, rings and discs, creation of their meshes and collision shapes |
+| `scripts/pack-assets.mjs`, `scripts/display.mjs`, `src/view/display.ts` | Packing the models, baking and unpacking the display meshes |
+| `src/sim/scene.ts` | Combines `ur10_cb3.xml`, `rg2.xml`, `profile_table.xml` (twice) and the generated parts with `mjSpec`. Creates the physics model and the planning model |
+| `src/sim/simulation.ts` | `mj_step` with a fixed timestep of 2 ms, trajectory tracking, contact checks |
+| `src/planning/` | Collision checks, numerical IK, interpolation, path planning |
+| `src/robot/arm-ik.ts`, `wasm/` | WASM compiled from `mac/cpp/src/arm_ik.cpp` without changes |
+| `src/tour/` | Tutorial: steps and completion conditions (`steps.ts`), progress and setting the scene aside (`tour.ts`), highlight and speech bubble (`overlay.ts`, `boxes.ts`), texts (`text.ts`), record of visits (`visits.ts`) |
+| `src/view/bear.ts`, `fabric.ts`, `pinch.ts` | Shape of the teddy bears, fur and knitting materials, shape when squeezed by the fingers |
+| `src/mobile/`, `mobile.html` | Mobile dual-arm page. See [MOBILE.md](MOBILE.md) |
+| `src/view/`, `src/app/` | Three.js view, state management, panel, shortcuts, Korean and English texts (`text.ts`) |
 
-물리는 `setInterval`에서 실제 시간만큼 고정 timestep으로 진행하고, 화면은 `requestAnimationFrame`에서 몸체 자세(`xpos`, `xmat`)를 읽기만 합니다.
+The physics advances in `setInterval` with a fixed timestep by the amount of real time that has passed. The view only reads the body poses (`xpos`, `xmat`) in `requestAnimationFrame`.
 
-### 기존 장면과 다른 점
+### Differences from the existing scene
 
-`ur10_control_scene.xml`은 로봇 두 대를 겹쳐 놓은 표시용 장면이고 actuator gain이 0이라 물리 시뮬레이션에 쓸 수 없습니다. 웹 장면은 중앙 지지대 양쪽에 로봇을 장착하고 다음을 추가했습니다.
+`ur10_control_scene.xml` is a scene for display with two robots placed over each other, and its actuator gains are 0, so it cannot be used for a physics simulation. The web scene mounts a robot on each side of the centre stand and adds the following.
 
-- 관절마다 위치 서보. 토크 한계는 330/330/150/56/56/56 Nm이고 로봇 자중은 보상합니다.
-- RG2 한 축을 최대 3.3 Nm(손끝에서 약 35 N)로 구동. 나머지 다섯 관절은 기존 equality 제약으로 따라갑니다.
-- 메시에 없는 고무 패드(한쪽 4.6 mm)를 접촉용 상자로 추가
-- 손목 카메라는 상자 대신 D435 메시로 표시. 컬러 렌즈의 방향과 위치는 `wrist_camera.yaml`의 보정값과 6 mm 이내로 맞고, 충돌 검사는 기존과 같은 상자(`camera_hull`, `camera_plug`)로 합니다. 고정한 끈과 케이블은 없어서 그리퍼에서 약 13 mm 떠 보입니다.
-- 고무 패드의 접촉은 조금 눌리게(`solimp 0.8 0.95 0.001`), 마찰은 덜 밀리게(`impratio 30`) 설정했습니다. 더 딱딱했을 때는 눌리는 깊이가 0.01 mm도 되지 않아 접촉이 순간순간 끊겼고, 원형판을 세우는 동안 4 mm 미끄러졌습니다. 마찰계수와 집는 힘은 그대로입니다.
-- 작업대 충돌 여유 3 cm는 계획용 모델에만 적용. 물리 모델의 margin은 0입니다.
-- 링의 충돌 형상은 상자 16개를 둥글게 이은 것이고, 원형판은 가운데를 지나는 상자 8개를 돌려 겹친 것입니다. 그래서 충돌 계산에서는 정16각형이고, 눕힌 원형판은 세웠을 때 평평한 변이 아래로 오도록 놓았습니다. 무게와 관성은 충돌 형상이 아니라 실제 모양의 식으로 넣습니다. 가만히 서 있는 링과 원형판은 MuJoCo의 sleep으로 계산에서 빠집니다.
+- A position servo for each joint. The torque limits are 330/330/150/56/56/56 Nm, and the weight of the robot itself is compensated.
+- One axis of the RG2 is driven with up to 3.3 Nm (about 35 N at the fingertips). The other five joints follow through the existing equality constraints.
+- The rubber pads (4.6 mm on each side), which are missing from the mesh, are added as boxes for contact
+- The wrist camera is shown with the D435 mesh instead of a box. The direction and position of the colour lens match the calibration in `wrist_camera.yaml` within 6 mm, and the collision checks use the same boxes as before (`camera_hull`, `camera_plug`). The strap and cable that hold it are missing, so it appears to float about 13 mm away from the gripper.
+- The contact of the rubber pads is set to give a little (`solimp 0.8 0.95 0.001`), and the friction is set to creep less (`impratio 30`). When the pads were stiffer, they were pressed in by less than 0.01 mm, the contact broke off for moments, and a disc slipped 4 mm while being stood up. The friction coefficient and the grip force are unchanged.
+- The collision clearance of 3 cm to the table applies only to the planning model. The margin of the physics model is 0.
+- The collision shape of a ring is 16 boxes joined in a circle, and that of a disc is 8 boxes through the centre, each turned against the others. In the collision computation both are therefore regular 16-sided polygons, and the flat disc is laid so that a flat side is at the bottom when it stands up. Weight and inertia come from the formulas of the real shape, not from the collision shape. Rings and discs that stand still are left out of the computation by the MuJoCo sleep feature.
 
-### C++ 코드 재사용
+### Reuse of the C++ code
 
-| C++ | 웹 | 이유 |
+| C++ | Web | Reason |
 |---|---|---|
-| `arm_ik.cpp` | **수정 없이 WASM으로 컴파일** (22 KB) | Eigen만 사용 |
-| `controller.cpp`의 IK, 충돌 검사, 보간 | TypeScript 포팅 | 공식 `@mujoco/mujoco`는 `mj_*` C 심볼을 export하지 않고 메모리도 분리돼 있어 별도로 컴파일한 C++을 링크할 수 없음 |
-| `pick_plan.cpp`, `into_box.cpp` | 수직 이동, 후보 자세 선택을 포팅. 속도 프로파일, 상자 안 자리 찾기, 링 파지·삽입은 새로 작성 | 위와 같음 |
+| `arm_ik.cpp` | **Compiled to WASM without changes** (22 KB) | Uses only Eigen |
+| IK, collision checks and interpolation of `controller.cpp` | Ported to TypeScript | The official `@mujoco/mujoco` does not export the `mj_*` C symbols and has its own memory, so separately compiled C++ cannot be linked to it |
+| `pick_plan.cpp`, `into_box.cpp` | Vertical motion and the choice of candidate poses were ported. The speed profile, the search for a place in the tray, and the grasping and insertion of rings are newly written | Same as above |
 
-`wasm/arm_ik.wasm`은 저장소에 들어 있어 Emscripten 없이 빌드됩니다. `arm_ik.cpp`를 고치면 `npm run build:wasm`으로 다시 만드세요(Emscripten 4.0.10에서 확인). 다시 만들지 않으면 해시 테스트가 실패합니다.
+`wasm/arm_ik.wasm` is in the repository, so the build works without Emscripten. After changing `arm_ik.cpp`, rebuild it with `npm run build:wasm` (checked with Emscripten 4.0.10). Without a rebuild the hash test fails.
 
-### 재생 경로와 충돌 검사
+### Playback path and collision checks
 
-재생과 충돌 검사는 `src/planning/spline.ts`의 같은 3차 Hermite 함수를 씁니다. 경로는 0.05초 간격으로 만듭니다. 양팔은 관절 12개 중 가장 많이 움직이는 관절을 기준으로 구간을 2° 이하로 나누어 같은 시점에 충돌을 검사합니다. 수동 이동에서 직선 경로가 막히면 관절 이동 순서를 바꾸거나 출발점과 도착점 위를 지나는 경로도 검사합니다.
+Playback and collision checks use the same cubic Hermite function in `src/planning/spline.ts`. Paths are made at intervals of 0.05 s. For both arms, the segments are divided by the joint that moves most among the 12 joints into parts of 2° or less, and collisions are checked at the same moments in time. When the straight path of a manual move is blocked, other joint orders and paths over the start and end points are checked as well.
 
-### 멈추지 않고 이어지는 동작
+### Motion that flows without stopping
 
-구간마다 최소 저크(5차) 속도 곡선을 쓰고, 앞 구간이 끝나기 전에 다음 구간을 겹쳐 시작합니다(`src/planning/smooth.ts`). 겹치는 동안 두 변위를 더하므로 모서리가 둥글어지고 속도가 0으로 떨어지지 않습니다. 완전히 멈추는 곳은 집을 때와 놓을 때뿐입니다.
+Each segment uses a minimum-jerk (quintic) speed curve, and the next segment starts before the previous one ends (`src/planning/smooth.ts`). During the overlap the two displacements are added, which rounds the corners and keeps the speed from dropping to 0. The robot comes to a full stop only at the grasp and the release.
 
-- 양팔은 두 손의 거리를 지키도록 관절이 아니라 물체 중심의 경로에서 겹칩니다. 겹치는 양은 이웃 판과 상자 테두리를 지날 때 남은 옆 이동(두께 방향 4 mm, 폭 방향 30 mm)으로 정합니다.
-- 랙과 칸 위의 수직 구간은 손목이 빨리 돌아야 하는 자리일수록 느리게 움직입니다. 관절 명령은 2.1 rad/s를 넘지 않습니다.
-- 한 팔 동작과 Joint·IK의 이동은 짧은 쪽 구간의 절반까지 겹칩니다. 둥글린 경로가 충돌하면 겹치지 않은 경로로 다시 검사합니다.
+- For both arms, the overlap is applied to the path of the object centre rather than to the joints, so that the distance between the two hands is kept. The amount of overlap is set by the sideways motion still left when passing the neighbouring plates and the crate rim (4 mm along the thickness, 30 mm along the width).
+- The vertical segments above the rack and the slots are slower where the wrist has to turn faster. Joint commands do not exceed 2.1 rad/s.
+- One-arm motions and the moves in Joint and IK overlap by up to half of the shorter segment. If the rounded path collides, the path without overlap is checked instead.
 
-## 양팔 버전 검증 결과 (2026-12-23)
+## Test results of the dual-arm version (2026-12-23)
 
-- 단위 테스트 82개와 Chromium 브라우저 테스트 49개가 통과했습니다. 모바일 화면은 기기 에뮬레이션으로 확인했습니다.
-- 별도 MuJoCo 시험에서 매번 초기화한 뒤 판 여덟 장(랙의 일곱 장과 눕힌 원형판)과 두 상자의 빈칸 일곱 개를 조합해 총 56회 옮겼습니다. 모든 조합에서 이송 중 양팔 파지를 유지하고 지정한 칸에 넣었습니다. 초기화 없이 일곱 칸을 차례로 채우는 시험도 통과했습니다.
-- 이 56회에서 물체는 이송 중 손끝에서 최대 1.6 mm 미끄러졌고, 한 번 옮기는 시간은 평균 15.4초, 최대 18.5초였습니다. 눕힌 원형판은 17.1~18.5초가 걸리고, 세우는 동안 1.4 mm 미끄러졌습니다. 멈추지 않고 이어지게 바꾸기 전에는 1번 링을 상자 1에 넣는 데 26.2초(정지 15번), 지금은 14.2초(출발, 집기, 놓기 때만 정지)가 걸립니다.
-- 눕힌 원형판을 받침 위에서 앞뒤, 좌우, 대각선으로 11~12 mm 밀어 놓은 6가지에서도 모두 상자에 넣었습니다.
-- 보조 그리퍼가 처음부터 열려 있는 경우, 이동 중 열리는 경우, 놓기 전 칸 정렬이 어긋난 경우, 세우는 도중 손에서 빠진 경우에 모두 이송이 중지됐습니다.
+- 82 unit tests and 49 Chromium browser tests passed. The mobile screen was checked with device emulation.
+- In a separate MuJoCo test, eight plates (the seven on the rack and the flat disc) were combined with the seven free slots of both crates, with a reset before each move, for a total of 56 moves. In every combination both arms kept their hold during the transfer and the plate went into the chosen slot. A test that fills the seven slots one after another without a reset also passed.
+- In these 56 moves the object slipped at most 1.6 mm at the fingertips during the transfer, and one move took 15.4 s on average and 18.5 s at most. The flat disc takes 17.1–18.5 s and slipped 1.4 mm while being stood up. Before the motion was made to flow without stopping, inserting ring 1 into crate 1 took 26.2 s (15 stops), and now it takes 14.2 s (stopping only at the start, the grasp and the release).
+- The flat disc was also inserted into a crate in all 6 cases where it had been moved 11–12 mm on the support forwards, backwards, sideways or diagonally.
+- The transfer was stopped in all of these cases: helper gripper open from the start, helper gripper opening on the way, slot alignment off before the release, and the disc slipping out of the hand while being stood up.
 
-## 기존 단일 팔 버전의 검증 결과 (2026-12-22)
+## Test results of the earlier single-arm version (2026-12-22)
 
-환경: M1 Pro, macOS, Chromium 161, MuJoCo 4.0.1. 단위 테스트 73개와 브라우저 테스트 54개가 통과했습니다. 브라우저 테스트는 로컬 빌드를 GPU로 실행한 결과이고, 그 뒤 화면 크기만 바꿔 반복하던 튜토리얼 시험 6개를 빼서 지금은 48개입니다. GPU 없는 소프트웨어 렌더링 시험은 GitHub Actions가 PR마다 실행합니다. Safari, Firefox, 실제 휴대폰에서는 시험하지 않았습니다(휴대폰 화면은 Chromium의 Pixel 7 에뮬레이션).
+Environment: M1 Pro, macOS, Chromium 161, MuJoCo 4.0.1. 73 unit tests and 54 browser tests passed. The browser tests were run on a local build with a GPU. Since then, 6 tutorial tests that only repeated others at different window sizes were removed, which leaves 48. GitHub Actions runs the software rendering tests without a GPU for every PR. Safari, Firefox and real phones were not tested (the phone screen is the Pixel 7 emulation of Chromium).
 
-### native C++과 비교
+### Comparison with native C++
 
-기준값은 `reference/native_reference.cpp`가 기존 C++ 코드를 직접 호출해 만듭니다(`npm run reference`, 방 벽은 제외). 비교용 모델은 원래 베이스에 한 팔을 장착하고, 웹에만 있는 상자와 랙, 두 번째 작업대를 충돌 검사에서 제외합니다.
+The reference values are made by `reference/native_reference.cpp`, which calls the existing C++ code directly (`npm run reference`, without the room walls). The model for the comparison has one arm mounted on the original base, and the trays, rack and second table that exist only on the web are left out of the collision checks.
 
-| 항목 | 표본 | 최대 차이 |
+| Item | Samples | Largest difference |
 |---|---|---|
-| FK 위치 / 회전 | 60 자세 | 5.0e-16 m / 7.8e-16 |
-| 해석적 IK (`armPoses`) | 60 목표, 해 378개 | 2.4e-14 rad |
-| 수치 IK (`solve`) | 도달 50개 | 5.7e-15 rad |
-| 수치 IK, 도달 불가 | 10개 | 양쪽 모두 실패로 판정 |
-| 경로 보간 | 388 점 | 4.4e-16 rad |
-| 자세 허용/거부와 사유 | 400 자세 (허용 246) | 불일치 0 |
+| FK position / rotation | 60 poses | 5.0e-16 m / 7.8e-16 |
+| Analytic IK (`armPoses`) | 60 targets, 378 solutions | 2.4e-14 rad |
+| Numerical IK (`solve`) | 50 reached | 5.7e-15 rad |
+| Numerical IK, out of reach | 10 | Both report failure |
+| Path interpolation | 388 points | 4.4e-16 rad |
+| Pose accepted/refused, and the reason | 400 poses (246 accepted) | 0 mismatches |
 
-### 시뮬레이션
+### Simulation
 
-| 항목 | 결과 |
+| Item | Result |
 |---|---|
-| Pick & Place (물체 5 × 상자 2) | 10/10 성공, 2초 뒤에도 상자 안에서 1 mm 이내 유지 |
-| 한 상자에 네 개를 넣고 하나를 다시 옮기기 | 성공 |
-| 붙어 있는 인형 두 개를 하나씩 같은 상자로 옮기기 (두 순서 × 상자 2) | 8/8 성공, 옆 인형은 움직이지 않음 |
-| 두 인형을 상자로 옮긴 뒤 링과 원형판 옮기기 | 성공, 인형은 넘어지지 않음 |
-| (링 5개 + 원형판 2개) × 칸막이 상자 2개 | 14/14 성공, 2초 뒤에도 0.1 mm 이내 유지 |
-| 링 다섯 개와 원형판 두 개로 빈칸 일곱 개를 모두 채우기, 넣은 링을 다른 상자로 옮기기 | 성공 |
-| 옮기고 내리는 동안 로봇이 상자·랙·다른 판에 닿음 | 없음 |
-| 패드 마찰계수를 낮춰 원형판 들기 (각 1회) | 0.53 이상 성공, 0.5 놓침 (기본값 1.1) |
-| 링 빈칸의 위치를 두께 방향으로 잘못 알 때 (한쪽으로 0~8, 10 mm, 각 1회) | 5 mm까지는 벽을 타고 들어감. 6, 7 mm는 손에서 미끄러지며 억지로 밀려 들어감(7 mm에서 관절이 7° 밀림). 8, 10 mm는 실패로 표시 |
-| 원형판 빈칸의 위치를 같은 방법으로 잘못 알 때 | 6 mm까지는 들어가지만 4 mm부터 손에서 잠깐 놓침. 7 mm부터 실패로 표시 |
-| 이송 중 미끄러짐 | 작은 물체 0.8 mm 이하, 곰 인형 1.8 mm 이하, 링 0.4 mm 이하, 원형판 0.6 mm 이하 |
-| 놓은 위치 오차 (수평) | 0.5 mm 이하, 곰 인형 1.2 mm 이하 |
-| 궤적 추종 오차 | 약 0.1°, 원형판을 들었을 때 약 0.2° |
-| 패드 마찰을 없앤 대조 시험 | 놓친 것을 감지하고 실패로 표시 |
-| IK 목표 도달 (시뮬레이션된 TCP) | 0.5 mm 이내 |
-| 화면 | 60 FPS, 실시간 1.00배속 (GPU 없는 소프트웨어 렌더링은 약 5 FPS) |
+| Pick & Place (5 objects × 2 trays) | 10/10 succeeded, still in the tray and within 1 mm after 2 s |
+| Putting four objects into one tray and moving one of them again | Succeeded |
+| Moving two bears standing together into the same tray one by one (two orders × 2 trays) | 8/8 succeeded, the other bear did not move |
+| Moving rings and discs after both bears were moved to a tray | Succeeded, the bears did not fall over |
+| (5 rings + 2 discs) × 2 crates | 14/14 succeeded, still within 0.1 mm after 2 s |
+| Filling all seven free slots with five rings and two discs, moving an inserted ring to the other crate | Succeeded |
+| Robot touching a crate, the rack or another plate while carrying and lowering | None |
+| Lifting a disc with a lower pad friction coefficient (once each) | Succeeded at 0.53 and above, dropped at 0.5 (default 1.1) |
+| Slot position of a ring assumed wrongly along the thickness (0–8 and 10 mm to one side, once each) | Up to 5 mm the ring slides in along the wall. At 6 and 7 mm it slips in the hand and is forced in (at 7 mm the joints are pushed 7° off). 8 and 10 mm are reported as failures |
+| Slot position of a disc assumed wrongly in the same way | It goes in up to 6 mm, but from 4 mm the hand loses it for a moment. Reported as a failure from 7 mm |
+| Slip during the transfer | Small objects 0.8 mm or less, teddy bears 1.8 mm or less, rings 0.4 mm or less, discs 0.6 mm or less |
+| Error of the final position (horizontal) | 0.5 mm or less, teddy bears 1.2 mm or less |
+| Trajectory tracking error | About 0.1°, about 0.2° while holding a disc |
+| Control test without pad friction | The loss was detected and reported as a failure |
+| Reaching the IK target (simulated TCP) | Within 0.5 mm |
+| Screen | 60 FPS, 1.00× real-time speed (about 5 FPS with software rendering without a GPU) |
 
-### 튜토리얼
+### Tutorial
 
-| 항목 | 결과 |
+| Item | Result |
 |---|---|
-| 1920×1080, 1440×900(마우스), 768×1024, 390×844(터치)에서 실제 조작으로 처음부터 끝까지 | 4/4 완료 |
-| 말풍선이 화면을 벗어나거나 강조한 곳을 가림 (위 네 크기와 1360×820, 375×667, 360×640, 844×390, 두 언어) | 없음 |
-| 열고 닫기를 6번 반복한 뒤 남은 이벤트 리스너와 DOM 노드 | 늘지 않음 |
-| FPS / 배속, 튜토리얼을 연 상태와 닫은 상태 | 둘 다 60 FPS / 1.00배속 |
+| From start to end with real input at 1920×1080, 1440×900 (mouse), 768×1024, 390×844 (touch) | 4/4 completed |
+| Speech bubble leaving the screen or covering the highlighted place (the four sizes above and 1360×820, 375×667, 360×640, 844×390, both languages) | None |
+| Event listeners and DOM nodes left after opening and closing 6 times | No increase |
+| FPS / speed with the tutorial open and closed | 60 FPS / 1.00× in both cases |
 
 ## GitHub Pages
 
-https://perman0519.github.io/ur10_example/ 에 배포돼 있습니다. 정적 파일만 올리고, 계산은 모두 접속한 사람의 브라우저에서 합니다. Vite `base`가 상대 경로(`./`)라 fork한 저장소의 하위 경로에서도 그대로 동작합니다.
+The simulator is deployed at https://perman0519.github.io/ur10_example/. Only static files are uploaded, and everything is computed in the visitor's browser. The Vite `base` is a relative path (`./`), so it also works unchanged in the subpath of a forked repository.
 
-`.github/workflows/web-mujoco-pages.yml`이 시험과 배포를 자동으로 합니다.
+`.github/workflows/web-mujoco-pages.yml` tests and deploys automatically.
 
-| 언제 | 하는 일 |
+| When | What it does |
 |---|---|
-| Pull Request를 만들거나 새로 push할 때 | 단위 테스트, 빌드, 브라우저 테스트(작업 4개로 나눠 동시에 실행). 배포하지 않음 |
-| `main`에 합칠 때 | 단위 테스트와 빌드만 하고 배포. 브라우저 테스트는 PR에서 이미 했으므로 다시 하지 않음 |
-| Actions → web-mujoco-pages → Run workflow | `main`이면 단위 테스트와 빌드 후 배포, 다른 브랜치면 시험만 |
+| A pull request is opened or gets a new push | Unit tests, build, browser tests (split into 4 jobs that run at the same time). No deployment |
+| Merged into `main` | Only unit tests and the build, then the deployment. The browser tests already ran on the PR and are not repeated |
+| Actions → web-mujoco-pages → Run workflow | On `main`, unit tests and build followed by the deployment. On other branches, tests only |
 
-`web_mujoco/`(문서 제외), `models/`, `mac/cpp/**/arm_ik.*`, 워크플로 파일이 바뀐 경우에만 실행됩니다. `main`의 단위 테스트나 빌드가 실패하면 이전에 배포한 사이트가 그대로 유지됩니다. PR 없이 `main`에 직접 올린 코드는 브라우저 테스트를 거치지 않고 배포됩니다. `mac/`, `linux/`, `ros2_ws/`의 기존 프로그램은 시험하지 않습니다.
+It runs only when `web_mujoco/` (except documents), `models/`, `mac/cpp/**/arm_ik.*` or the workflow file has changed. If the unit tests or the build fail on `main`, the site deployed before stays up. Code pushed directly to `main` without a PR is deployed without browser tests. The existing programs in `mac/`, `linux/` and `ros2_ws/` are not tested.
 
-fork한 저장소에서는 먼저 Settings → Pages → Source를 **GitHub Actions**로 바꿔야 합니다.
+In a forked repository, first change Settings → Pages → Source to **GitHub Actions**.
 
-## 알려진 제한
+## Known limits
 
-- **3.5 kg 원형판은 실물 RG2로 들면 안 됩니다.** RG2의 마찰 파지 하중은 약 2 kg입니다. 시뮬레이션에서 들리는 것은 패드 마찰계수를 1.1로 정했기 때문이고, 0.5에서는 떨어뜨립니다.
-- 시뮬레이션의 서보는 로봇 자중만 보상하고 든 물체의 무게는 보상하지 않습니다. 원형판을 들면 팔이 약 3 mm 처지므로, 손가락이 홈에 닿지 않게 여유를 10 mm 두었습니다.
-- 링 데모는 순서를 보여주는 시뮬레이션입니다. 실제 부품의 치수, 봉투, 휘어짐, 칸막이의 탄성은 없습니다. 칸막이와 상자는 움직이지 않는 강체이고, 좁아지는 모양도 고정돼 있어 링에 밀려 벌어지지 않습니다. 로봇의 보호정지도 없어서, 벽에 걸리면 실제보다 세게 밀어붙입니다.
-- `into_box.cpp`의 **물체를 세워 좁은 상자에 넣기**는 없습니다. 웹 데모는 위에서 잡아 낮은 상자에 내려놓습니다. 이 동작은 기존 `mujoco_control --into-box`로 미리 볼 수 있습니다.
-- 카메라 인식, 손동작 제어, 실물 로봇 미러링은 없습니다. 기존 `mac/`, `linux/` 프로그램을 쓰세요.
-- 한 팔로 파지하는 도중에 중지하면 손끝이 물체나 작업대에 너무 가까워 Home이 거부될 수 있습니다. Joint 모드에서 RG2를 연 뒤 Home을 누르거나 Reset을 누르세요.
-- 누운 원기둥과 인형, 뒤집힌 큐브·블록은 집습니다. 다른 물체에 기대 비스듬히 선 큐브·블록과 작업대 밖으로 떨어진 물체는 집지 않습니다. 작업대 위라면 3D 화면에서 끌어 다시 세우고, 아니면 Reset을 누르세요.
-- 우회 경로 후보는 한정되어 있습니다. 갈 수 있는 길이 있어도 거부할 수 있습니다.
-- `workspace.xml`의 방 벽은 넣지 않았습니다. **웹에서 통과한 경로가 실제 작업 공간에서 안전하다는 뜻이 아닙니다.**
-- 작업대 상판은 모델 값(z = -6.5 mm, 수평)입니다. 실측 기울기는 반영하지 않았습니다.
-- 서보 gain, 마찰, 물체 질량은 시뮬레이션용으로 정한 값이며 실물에서 측정하지 않았습니다.
-- 브라우저 탭을 가리면 타이머가 느려져 시뮬레이션도 느려집니다.
-- Chromium에서만 시험했습니다. Safari, Firefox, 실제 휴대폰은 확인하지 않았습니다. 휴대폰 화면은 Chromium의 기기 에뮬레이션 결과입니다.
-- `ur10_cb3.xml`에 들어 있는 이 로봇의 공장 보정값은 빌드에도 포함됩니다. 이미 이 공개 저장소에 있는 값입니다.
+- **Do not lift the 3.5 kg disc with a real RG2.** The friction grip payload of the RG2 is about 2 kg. The disc can be lifted in the simulation because the friction coefficient of the pads is set to 1.1, and at 0.5 it is dropped.
+- The servos in the simulation compensate only the weight of the robot itself, not that of the held object. The arm sags about 3 mm when it lifts a disc, so a clearance of 10 mm was left to keep the fingers from touching the notch.
+- The ring demo is a simulation that shows the sequence. It has none of the dimensions, sleeves or bending of the real parts, nor the elasticity of the dividers. The dividers and crates are rigid bodies that do not move, and their narrowing shape is fixed, so a ring does not push them apart. There is no protective stop of the robot either, so when it gets caught on a wall it pushes harder than in reality.
+- **Standing an object up to put it into a narrow box**, as in `into_box.cpp`, is not included. The web demo grips from above and puts the object down in a low tray. That motion can be previewed with the existing `mujoco_control --into-box`.
+- There is no camera perception, hand motion control or mirroring of a real robot. Use the existing programs in `mac/` and `linux/`.
+- If you stop during a one-arm grasp, the fingertips may be too close to the object or the table and Home may be refused. Open the RG2 in Joint mode and press Home again, or press Reset.
+- Cylinders and bears lying down and cubes and blocks turned over are picked up. Cubes and blocks leaning against another object and objects that fell off the table are not. If they are still on the table, drag them in the 3D view to stand them up, otherwise press Reset.
+- The number of candidate detours is limited. A move may be refused even though a way exists.
+- The room walls of `workspace.xml` are not included. **A path that passes on the web is not proven safe in the real workspace.**
+- The table top uses the model value (z = -6.5 mm, level). The measured tilt is not included.
+- Servo gains, friction and object masses are values chosen for the simulation and were not measured on real hardware.
+- When the browser tab is hidden, the timers slow down and so does the simulation.
+- Tested in Chromium only. Safari, Firefox and real phones were not checked. The phone screen is the result of device emulation in Chromium.
+- The factory calibration of this robot contained in `ur10_cb3.xml` is also part of the build. These values are already in this public repository.
 
-## 라이선스
+## Licences
 
-빌드 결과의 `generated/licenses.txt`에 전문이 들어가고, 화면의 "오픈소스 라이선스"에서 열 수 있습니다. 모바일 양팔 페이지의 모델(MiR250, UR7e, CB5 컨트롤러)은 [MODELS.md](MODELS.md)에 따로 정리했습니다.
+The full texts are in `generated/licenses.txt` of the build and can be opened with "Open-source licenses" on the screen. The models of the mobile dual-arm page (MiR250, UR7e, CB5 controller) are listed separately in [MODELS.md](MODELS.md).
 
-| 대상 | 라이선스 |
+| Item | Licence |
 |---|---|
-| UR10 메시 (Universal_Robots_ROS2_Description) | BSD-3-Clause |
-| RG2 메시 (tonydle/OnRobot_ROS2_Description) | MIT |
-| RealSense D435 메시 (Intel, [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/realsense_d435i)의 `realsense_d435i`). 밖에서 안 보이는 면을 빼고 오차 0.08 mm 안에서 단순화 | Apache-2.0 |
+| UR10 meshes (Universal_Robots_ROS2_Description) | BSD-3-Clause |
+| RG2 meshes (tonydle/OnRobot_ROS2_Description) | MIT |
+| RealSense D435 meshes (Intel, `realsense_d435i` of the [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/realsense_d435i)). Faces that cannot be seen from outside removed, simplified within an error of 0.08 mm | Apache-2.0 |
 | MuJoCo, `@mujoco/mujoco` | Apache-2.0 |
 | three.js | MIT |
-| Eigen (`arm_ik.wasm`에 포함) | MPL-2.0 |
+| Eigen (contained in `arm_ik.wasm`) | MPL-2.0 |
 
-작업대 메시는 이 저장소의 `tools/make_profile_table.py`가 만든 것입니다. 이 저장소 자체에는 아직 라이선스 파일이 없습니다. 참고한 [rebot-b601-pingpong](https://github.com/Welt-liu/rebot-b601-pingpong)(Apache-2.0)에서는 코드, 디자인, 애셋을 가져오지 않았습니다.
+The table meshes were made by `tools/make_profile_table.py` of this repository. The repository itself does not have a licence file yet. No code, design or assets were taken from [rebot-b601-pingpong](https://github.com/Welt-liu/rebot-b601-pingpong) (Apache-2.0), which served as a reference.
