@@ -8,6 +8,7 @@ import { slotMouth } from './perception.ts';
 import type { Pose } from './planning-arms.ts';
 import { kindOf, radiusOf } from './plates.ts';
 import type { Both } from './robot.ts';
+import { routeLength, routePoses } from './route.ts';
 import type { MobileViewer } from './viewer.ts';
 
 const marking = { found: '#ffffff', chosen: '#ff3bd4' } as const;
@@ -30,7 +31,7 @@ export class Overlay {
     this.mission = mission;
     this.viewer = viewer;
     this.clock = clock;
-    viewer.showRoute(mission.route.poses);
+    viewer.showRoute(routePoses);
   }
 
   private goal(): { joints: Both<Joints>; widths: Both<number> } | null {
@@ -74,11 +75,11 @@ export class Overlay {
 
   update() {
     const { mission, viewer } = this;
-    const { state, stage, navigator, route, running, plan, target } = mission;
+    const { state, stage, navigator, running, plan, target } = mission;
     this.pose();
     this.mark();
     if (stage === 'IDLE' || stage === 'PREPARE_TRAVEL') this.passed = 0;
-    else if (navigator) this.passed = navigator.travelled / route.length;
+    else if (navigator) this.passed = navigator.travelled / routeLength;
     else if (running) this.passed = 1;
     viewer.planned = this.route;
     viewer.passRoute(this.passed);

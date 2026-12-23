@@ -103,14 +103,15 @@ export class MobileViewer extends Stage<MobileView> {
     this.dock.rotation.z = heading;
   }
 
-  showRoute(points: readonly Pose2[]) {
+  showRoute(legs: readonly (readonly Pose2[])[]) {
     const width = 0.045;
     const positions: number[] = [];
     const index: number[] = [];
-    points.forEach(([x, y, heading], at) => {
+    const ends = legs.map((_, leg) => legs.slice(0, leg + 1).flat().length - 1);
+    legs.flat().forEach(([x, y, heading], at) => {
       const [dx, dy] = [(-Math.sin(heading) * width) / 2, (Math.cos(heading) * width) / 2];
       positions.push(x + dx, y + dy, 0, x - dx, y - dy, 0);
-      if (at === points.length - 1) return;
+      if (ends.includes(at)) return;
       const drawn = at % 30 < 20;
       index.push(...(drawn ? [2 * at, 2 * at + 1, 2 * at + 2, 2 * at + 1, 2 * at + 3, 2 * at + 2] : [0, 0, 0, 0, 0, 0]));
     });

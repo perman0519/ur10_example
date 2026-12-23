@@ -5,7 +5,7 @@ import type { Eyes } from './perception.ts';
 import type { Pose } from './planning-arms.ts';
 import type { ArmPhase, MobilePlanner, Planned, TransferPlan } from './planner.ts';
 import { both, sides, travelPose, viewPose, type Both } from './robot.ts';
-import { cornerReach, dockPose, smoothTrack, waypoints, wrap } from './route.ts';
+import { dockPose, wrap } from './route.ts';
 import { kindOf, leadOf, plateThickness, plates, type Plate } from './plates.ts';
 import { Sight } from './sight.ts';
 import type { ArmMotion, Contacts, MobileSimulation, Slot } from './simulation.ts';
@@ -57,7 +57,6 @@ export class Mission {
   contacts: Contacts = { held: both(() => null), hits: [] };
   navigator: Navigator | null = null;
   readonly slotCount: number;
-  readonly route = smoothTrack(waypoints, cornerReach);
   readonly simulation: MobileSimulation;
   readonly planner: MobilePlanner;
   private readonly eyes: Eyes;

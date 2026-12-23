@@ -5,10 +5,11 @@ import { MobilePlanner } from '../../src/mobile/planner.ts';
 import { PlanningArms } from '../../src/mobile/planning-arms.ts';
 import { kindFor, kindOf, plates, radiusOf, type Plate } from '../../src/mobile/plates.ts';
 import { readyPose, sides } from '../../src/mobile/robot.ts';
+import { dockLength } from '../../src/mobile/route.ts';
 import { mobilePhysics, mobilePlanning } from '../../src/mobile/scene.ts';
 import { MobileSimulation } from '../../src/mobile/simulation.ts';
 import type { Vec3 } from '../../src/robot/math.ts';
-import { nameToId } from '../../src/sim/mujoco.ts';
+import { idToName, nameToId } from '../../src/sim/mujoco.ts';
 import { softwareEyes } from './depth.ts';
 import { loadMobile } from './load.ts';
 
@@ -17,17 +18,19 @@ const acrossBox = [0.5, 0.5, 0.5, 0.5];
 let simulation: MobileSimulation;
 let mission: Mission;
 let sideways: number;
+let arms: number[];
 
 beforeAll(async () => {
   const { mujoco, files } = await loadMobile();
   simulation = new MobileSimulation(mujoco, mobilePhysics(mujoco, files));
   sideways = simulation.model.jnt_qposadr[nameToId(mujoco, simulation.model, 'JOINT', 'mir')] + 1;
+  arms = Array.from({ length: simulation.model.nbody }, (_, body) => body).filter((body) => /^(left|right)_(?!wheel)/.test(idToName(mujoco, simulation.model, 'BODY', body)));
   mission = new Mission(simulation, new MobilePlanner(new PlanningArms(mujoco, mobilePlanning(mujoco, files))), softwareEyes(mujoco, simulation, files, true));
 });
 beforeEach(() => mission.reset());
 
 function advance(until: () => boolean, each?: () => void) {
-  for (const end = simulation.time + 120; simulation.time < end && !until(); ) {
+  for (const end = simulation.time + 150; simulation.time < end && !until(); ) {
     mission.think(Infinity);
     mission.step();
     each?.();
@@ -36,6 +39,13 @@ function advance(until: () => boolean, each?: () => void) {
 }
 const reach = (state: MissionState) => advance(() => mission.state === state || !mission.running);
 const ended = () => !mission.running;
+const armReach = () => {
+  const [x, y, heading] = simulation.base();
+  const from = arms.map((body) => [simulation.data.xpos[3 * body] - x, simulation.data.xpos[3 * body + 1] - y]);
+  const along = from.map(([dx, dy]) => Math.abs(dx * Math.cos(heading) + dy * Math.sin(heading)));
+  const across = from.map(([dx, dy]) => Math.abs(dy * Math.cos(heading) - dx * Math.sin(heading)));
+  return [Math.max(...along), Math.max(...across)];
+};
 const settle = () => {
   for (let count = 0; count < 0.6 / simulation.timestep; ++count) mission.step();
 };
@@ -47,11 +57,14 @@ it('drives to the workstation and fills every slot of both boxes with both arms'
   let docked: ReturnType<typeof dockError> | null = null;
   let fastest = 0;
   let sway = 0;
+  let astray = 0;
+  let folded = [1, 1];
   const missed = { plates: 0, slots: 0 };
   mission.start();
   expect(mission.freeSlots).toBeNull();
   let before = simulation.base();
   advance(ended, () => {
+    if (mission.state === 'NAVIGATE_TO_WORKSTATION' && seen.at(-1) !== mission.state) folded = armReach();
     if (seen.at(-1) !== mission.state) seen.push(mission.state);
     if (mission.state === 'PLAN_DUAL_ARM_PATH') docked ??= dockError(simulation.base());
     if (mission.state === 'LIFT' && sides.every((side) => mission.contacts.held[side] === mission.target)) together.add(mission.target!);
@@ -59,6 +72,7 @@ it('drives to the workstation and fills every slot of both boxes with both arms'
     for (const part of ['plates', 'slots'] as const) missed[part] = Math.max(missed[part], mission.accuracy?.[part] ?? 0);
     const now = simulation.base();
     fastest = Math.max(fastest, Math.hypot(now[0] - before[0], now[1] - before[1]) / simulation.timestep);
+    if (mission.stage === 'NAVIGATE_TO_WORKSTATION' && now[1] > -1.3 && now[1] < -0.1) astray = Math.max(astray, Math.abs(now[0] + dockLength), Math.abs(now[2] - Math.PI / 2));
     if (mission.state === 'ALIGN_AND_DOCK') sway = Math.max(sway, Math.abs(now[2] - before[2]) / simulation.timestep);
     before = now;
   });
@@ -71,6 +85,10 @@ it('drives to the workstation and fills every slot of both boxes with both arms'
   expect(Math.hypot(docked!.along, docked!.across)).toBeLessThan(0.005);
   expect(Math.abs(docked!.heading)).toBeLessThan((0.3 * Math.PI) / 180);
   expect(fastest).toBeLessThan(1);
+  expect(folded[0]).toBeLessThan(0.35);
+  expect(folded[1]).toBeLessThan(0.29);
+  expect(astray).toBeGreaterThan(0);
+  expect(astray).toBeLessThan(0.003);
   expect(sway).toBeLessThan((2 * Math.PI) / 180);
   expect(together.size).toBe(8);
   expect([...hits]).toEqual([]);
