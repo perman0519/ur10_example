@@ -100,7 +100,7 @@ it('drives to the workstation and fills every slot of both boxes with both arms'
   expect(missed.slots).toBeLessThan(0.0005);
   expect(mission.freeSlots).toBe(0);
   for (const side of sides) simulation.joints(side).forEach((value, joint) => expect(Math.abs(value - readyPose[side][joint])).toBeLessThan(0.02));
-}, 120_000);
+});
 
 it('stops at once, keeps the plate and starts over after a reset', () => {
   mission.start();

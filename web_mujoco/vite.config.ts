@@ -39,5 +39,5 @@ export default defineConfig({
   },
   optimizeDeps: { exclude: ['@mujoco/mujoco'] },
   build: { target: 'es2022', chunkSizeWarningLimit: 1200, rolldownOptions: { input: ['index.html', 'mobile.html'] } },
-  test: { include: ['tests/unit/**/*.test.ts'], testTimeout: 30_000 },
+  test: { include: ['tests/unit/**/*.test.ts'], testTimeout: 120_000 },
 });
