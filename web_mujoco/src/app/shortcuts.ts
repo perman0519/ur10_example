@@ -7,13 +7,8 @@ const camera: Shortcut[] = [
   { key: 'c', label: 'C', target: '[data-view=side]' },
   { key: 'l', label: 'L', target: '#language' },
 ];
-const running: Shortcut[] = [
-  { key: 'enter', label: 'Enter', target: '#execute' },
-  { key: 'space', label: 'Space', target: '#pause' },
-  { key: 'escape', label: 'Esc', target: '#stop' },
-  { key: '0', label: '0', target: '#reset' },
-];
-export const missionShortcuts: readonly Shortcut[] = [...running, ...camera];
+const reset: Shortcut = { key: '0', label: '0', target: '#reset' };
+export const missionShortcuts: readonly Shortcut[] = [{ key: 'space', label: 'Space', target: '#execute' }, reset, ...camera];
 const cellShortcuts: readonly Shortcut[] = [
   { key: '1', label: '1', target: '#tab-pick' },
   { key: '2', label: '2', target: '#tab-joint' },
@@ -33,7 +28,10 @@ const cellShortcuts: readonly Shortcut[] = [
   { key: 'g', label: 'G', target: '[data-gizmo=translate]' },
   { key: 't', label: 'T', target: '[data-gizmo=rotate]' },
   { key: 'h', label: 'H', target: '#home' },
-  ...running,
+  { key: 'enter', label: 'Enter', target: '#execute' },
+  { key: 'space', label: 'Space', target: '#pause' },
+  { key: 'escape', label: 'Esc', target: '#stop' },
+  reset,
   ...camera,
 ];
 

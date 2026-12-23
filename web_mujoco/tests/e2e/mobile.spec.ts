@@ -20,14 +20,14 @@ test('one click drives the robot to the box and moves the first plate with both 
       clock.paused = true;
     }, 2);
   });
-  const paused = () => expect(page.locator('#pause')).toHaveAttribute('aria-pressed', 'true', { timeout: slow });
+  const paused = () => expect(page.locator('#execute')).toHaveAttribute('data-action', 'resume', { timeout: slow });
   await page.getByRole('button', { name: '4×' }).click();
   await page.getByRole('button', { name: 'Start Mission' }).click();
-  await expect(page.locator('#execute')).toBeDisabled();
+  await expect(page.locator('#execute')).toContainText('일시정지');
   await paused();
   await expect(page.locator('#left-held')).toHaveText('1번 원형판');
   await expect(page.locator('#right-held')).toHaveText('1번 원형판');
-  await page.locator('#pause').click();
+  await page.locator('#execute').click();
   await paused();
   await expect(page.locator('#discs')).toHaveText('1 / 5');
   await expect(page.locator('#rings')).toHaveText('0 / 4');
@@ -40,24 +40,22 @@ test('one click drives the robot to the box and moves the first plate with both 
   expect(await page.evaluate(() => window.states.slice(0, 5))).toEqual(['IDLE', 'PREPARE_TRAVEL', 'NAVIGATE_TO_WORKSTATION', 'ALIGN_AND_DOCK', 'SCAN_BOXES']);
 });
 
-test('pause freezes, stop halts, a collision is reported and reset starts over', async ({ page }) => {
+test('pause freezes, a collision is reported and reset starts over', async ({ page }) => {
   const x = () => page.evaluate(() => window.mobile.simulation.base()[0]);
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
   await reaches(page, 'NAVIGATE_TO_WORKSTATION');
   await page.keyboard.press('Space');
-  await expect(page.locator('#pause')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#execute')).toContainText('재개');
   const paused = await x();
   await page.waitForTimeout(400);
   expect(await x()).toBe(paused);
   await page.keyboard.press('Space');
   await expect.poll(x).toBeGreaterThan(paused + 0.05);
-  await page.keyboard.press('Escape');
-  await expect(page.locator('#phase')).toHaveText('중지');
   await page.keyboard.press('0');
   await expect(page.locator('#phase')).toHaveText('대기');
   expect(await x()).toBeCloseTo(-3.6, 2);
 
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
   await reaches(page, 'NAVIGATE_TO_WORKSTATION');
   await page.evaluate(() => {
     const { position: [px, py, pz] } = window.mobile.simulation.tool('left');
@@ -65,6 +63,7 @@ test('pause freezes, stop halts, a collision is reported and reset starts over',
   });
   await expect(page.locator('#phase')).toHaveText('실패');
   await expect(page.locator('#message')).toHaveAttribute('data-tone', 'error');
+  await expect(page.locator('#execute')).toBeDisabled();
   await expect(page.locator('#contact')).toHaveAttribute('data-tone', 'alert');
   await page.getByRole('button', { name: 'Reset' }).click();
   await expect(page.locator('#execute')).toBeEnabled();
@@ -86,7 +85,7 @@ test('the mission runs on a phone and every control is reachable @phone', async 
   await reaches(page, 'NAVIGATE_TO_WORKSTATION');
   const { width, height } = page.viewportSize()!;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  for (const id of ['execute', 'pause', 'stop', 'reset', 'language', 'camera']) {
+  for (const id of ['execute', 'reset', 'language', 'camera']) {
     const box = (await page.locator(`#${id}`).boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
@@ -96,6 +95,6 @@ test('the mission runs on a phone and every control is reachable @phone', async 
   await page.locator('#inside').check();
   await page.locator('#grip').tap();
   await expect(page.locator('#panel')).toHaveAttribute('data-drawer', 'closed');
-  await page.locator('#stop').tap();
-  await expect(page.locator('#phase')).toHaveText('중지');
+  await page.locator('#execute').tap();
+  await expect(page.locator('#execute')).toContainText('재개');
 });

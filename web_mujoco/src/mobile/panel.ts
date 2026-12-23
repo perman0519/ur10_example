@@ -126,10 +126,11 @@ export class MissionPanel {
     set('amr-remaining', `${(mission.stage === 'IDLE' || mission.stage === 'PREPARE_TRAVEL' ? routeLength : mission.navigator?.remaining ?? (away < 0.05 ? 0 : away)).toFixed(2)} m`);
     set('amr-offset', away < 0.05 ? `${(away * 1000).toFixed(1)} mm` : '–');
 
-    element<HTMLButtonElement>('execute').disabled = !mission.canStart || clock.paused;
-    element<HTMLButtonElement>('stop').disabled = !mission.running;
-    element('pause').setAttribute('aria-pressed', String(clock.paused));
-    element('pause').querySelector('span')!.textContent = clock.paused ? words.page.resume : words.page.pause;
+    const execute = element<HTMLButtonElement>('execute');
+    const action = !mission.running ? 'start' : clock.paused ? 'resume' : 'pause';
+    execute.disabled = !mission.running && !mission.canStart;
+    execute.dataset.action = action;
+    execute.querySelector('span')!.textContent = words.page[action];
     for (const button of document.querySelectorAll<HTMLElement>('[data-factor]')) button.setAttribute('aria-pressed', String(Number(button.dataset.factor) === clock.factor));
     set('rate', clock.paused ? '–' : `${clock.realTime.toFixed(2)}×`);
   }
